@@ -24,6 +24,7 @@ var busy := false ## true while a panel or board is open
 var cranking := false
 var step_dist := 0.0
 var bump_cool := 0.0
+var crank_noise := 0.0
 var wet := false
 var loudness := 0.0 ## last noise made, fades out; shown on the HUD
 var body_mesh := Node3D.new()
@@ -91,6 +92,9 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e.is_action_pressed("interact"):
 		var target := find_interactable()
 		if target:
+			# Swallow the key press, or the screen it opens would see it too
+			# and close again at once.
+			get_viewport().set_input_as_handled()
 			target.call("interact", game)
 
 func select(t: Tool) -> void:
@@ -120,9 +124,26 @@ func _physics_process(dt: float) -> void:
 	cranking = can_use and tool == Tool.LIDAR and not using and Input.is_action_pressed("crank")
 	lidar.tick(dt, using and tool == Tool.LIDAR, cranking)
 	radar.tick(dt, using and tool == Tool.RADAR)
+	if not busy and not game.paused and Input.is_action_pressed("interact"):
+		_crank_door(dt)
 	if using and tool == Tool.PINGER and ping_cool <= 0.0:
 		ping_cool = Tuning.PINGER_COOLDOWN
 		game.ping_team()
+
+## Lift a closed blast door by hand: slow and noisy, but always possible.
+func _crank_door(dt: float) -> void:
+	var door := find_interactable() as BlastDoor
+	if door == null:
+		return
+	door.lift += dt * (1.0 / Tuning.DOOR_LIFT_TIME + 0.1) # it slips back at 0.1
+	crank_noise -= dt
+	if crank_noise <= 0.0:
+		crank_noise = 0.45
+		game.shared_sound("crank", global_position, -8.0)
+		make_noise(Tuning.NOISE_DOOR_CRANK)
+	if door.lift >= 1.0:
+		door.lift = 0.0
+		game.request_door(door.index, false)
 
 func _follow_network(dt: float) -> void:
 	var from := global_position

@@ -3,12 +3,14 @@ extends Control
 ## Speaker switchboard with a floor plan of the facility.
 var game: Game
 var board: SecurityBoard
+var note := ""
 
 func _ready() -> void:
 	visible = false
 
 func open(b: SecurityBoard) -> void:
 	board = b
+	note = ""
 	visible = true
 
 func close() -> void:
@@ -21,10 +23,17 @@ func _process(_dt: float) -> void:
 	if visible:
 		queue_redraw()
 
+## Speakers come first, then blast doors, numbered straight through.
 func toggle(i: int) -> void:
-	if i >= 0 and i < board.speakers.size():
+	note = ""
+	var door := i - board.speakers.size()
+	if i >= 0 and door < 0:
 		game.request_speaker(board.speakers[i].index, not board.speakers[i].on)
-		Sfx.play("swap", -8.0)
+	elif door >= 0 and door < board.doors.size():
+		game.request_door(board.doors[door].index, not board.doors[door].closed)
+	else:
+		return
+	Sfx.play("swap", -8.0)
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not visible or (game.state != Game.State.PLAY or game.paused):
@@ -44,7 +53,7 @@ func _draw() -> void:
 	var teal := Color(0.5, 0.9, 0.85)
 	draw_rect(Rect2(c - Vector2(380, 200), Vector2(760, 400)), Color(0.02, 0.04, 0.05, 0.95))
 	draw_rect(Rect2(c - Vector2(380, 200), Vector2(760, 400)), teal * 0.5, false, 2.0)
-	draw_string(font, c + Vector2(-350, -160), "PUBLIC ADDRESS SYSTEM", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, teal)
+	draw_string(font, c + Vector2(-350, -160), "SECURITY CONTROL", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, teal)
 	var map := Rect2(c + Vector2(40, -150), Vector2(300, 300))
 	draw_rect(map, Color(0.05, 0.09, 0.1))
 	var fac := game.facility
@@ -70,11 +79,24 @@ func _draw() -> void:
 		var s := board.speakers[i]
 		var col := Color(0.4, 0.4, 0.4) if s.dead else (Color(1, 0.4, 0.3) if s.on else teal)
 		var status := "DESTROYED" if s.dead else ("ON" if s.on else "off")
-		var y := -110 + i * 55
+		var y := -120 + i * 42
 		draw_string(font, c + Vector2(-350, y), "[%d]  %s   %s" % [i + 1, s.label, status], HORIZONTAL_ALIGNMENT_LEFT, -1, 20, col)
 		if s.near_panel:
-			draw_string(font, c + Vector2(-310, y + 20), "beside a lockdown panel", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col * 0.8)
+			draw_string(font, c + Vector2(-310, y + 16), "beside a lockdown panel", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col * 0.8)
 		var p := origin + Vector2(s.global_position.x, s.global_position.z) * k
 		draw_rect(Rect2(p - Vector2(5, 5), Vector2(10, 10)), col)
 		draw_string(font, p + Vector2(8, 5), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
-	draw_string(font, c + Vector2(-350, 180), "Number keys toggle speakers     [E] or [Esc] step away", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, teal * 0.8)
+	var top := -120 + board.speakers.size() * 42 + 12
+	if board.doors.is_empty():
+		draw_string(font, c + Vector2(-350, top), "No blast door control on this board", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, teal * 0.6)
+	for i in board.doors.size():
+		var d := board.doors[i]
+		var col := Color(0.4, 0.4, 0.4) if d.broken else (Color(1, 0.4, 0.3) if d.closed else Color(1.0, 0.75, 0.2))
+		var key := board.speakers.size() + i + 1
+		draw_string(font, c + Vector2(-350, top + i * 27), "[%d]  DOOR %s   %s" % [key, "ABCDEFGH"[d.index % 8], "WRECKED" if d.broken else ("CLOSED" if d.closed else "open")], HORIZONTAL_ALIGNMENT_LEFT, -1, 18, col)
+		var p := origin + Vector2(d.global_position.x, d.global_position.z) * k
+		var half := (Vector2(0, 1) if d.cells[0].y == d.cells[1].y else Vector2(1, 0)) * px * 0.6
+		draw_line(p - half, p + half, col, 4.0)
+		draw_string(font, p + Vector2(5, -5), str(key), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+	draw_string(font, c + Vector2(-350, 158), note, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1, 0.5, 0.4))
+	draw_string(font, c + Vector2(-350, 182), "Number keys switch speakers and doors (doors are loud)     [E] or [Esc] step away", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, teal * 0.8)

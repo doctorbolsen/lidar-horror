@@ -21,6 +21,7 @@ func _ready() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.albedo_color = Color.WHITE
+	mat.disable_fog = true # readings stay crisp in smoke and haze
 	var ball := SphereMesh.new()
 	ball.radius = 0.011
 	ball.height = 0.022
@@ -35,6 +36,7 @@ func _ready() -> void:
 	var dots := MultiMeshInstance3D.new()
 	dots.multimesh = mm
 	dots.top_level = true
+	dots.layers = Looks.DATA_LAYER
 	dots.custom_aabb = AABB(Vector3(-10, -5, -10), Vector3(130, 15, 130))
 	dots.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(dots)
@@ -115,6 +117,13 @@ func add_dot(p: Vector3) -> void:
 	next = (next + 1) % Tuning.LIDAR_MAX_DOTS
 	count = mini(count + 1, Tuning.LIDAR_MAX_DOTS)
 	mm.visible_instance_count = count
+
+## Forget dots on something that has moved, such as a blast door.
+func forget(box: AABB) -> void:
+	for i in count:
+		if box.has_point(pos[i]):
+			pos[i] = Vector3(0, -50, 0)
+			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pos[i]))
 
 ## Forget dots on floor that has just flooded.
 func wash_away() -> void:

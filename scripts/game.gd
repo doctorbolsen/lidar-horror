@@ -37,10 +37,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_bind_keys()
 	var env := WorldEnvironment.new()
-	env.environment = Environment.new()
-	env.environment.background_mode = Environment.BG_COLOR
-	env.environment.background_color = Color.BLACK
-	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+	env.environment = Looks.environment()
 	add_child(env)
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -400,6 +397,7 @@ func _panel_down(index: int) -> void:
 	escaping = true
 	say("LOCKDOWN LIFTED. GET TO THE EXIT BEFORE IT DOES.", 8.0)
 	facility.open_exit()
+	player.lidar.forget(AABB(facility.door.global_position - Vector3(2, 1.5, 0.5), Vector3(4, 3, 1)))
 	Sfx.play("power_down", 0.0, 0.6)
 	for s in facility.speakers:
 		s.set_on(true)
@@ -425,6 +423,54 @@ func entity_broke_speaker(index: int) -> void:
 func _speaker_down(index: int) -> void:
 	facility.speakers[index].destroy()
 
+# --- Blast doors ---
+
+func request_door(index: int, closed: bool) -> void:
+	_door_wanted.rpc_id(1, index, closed)
+
+@rpc("any_peer", "call_local", "reliable")
+func _door_wanted(index: int, closed: bool) -> void:
+	if state == State.PLAY and not move_door(index, closed):
+		_door_refused.rpc_id(multiplayer.get_remote_sender_id())
+
+@rpc("authority", "call_local", "reliable")
+func _door_refused() -> void:
+	board.note = "That door is blocked, moving or wrecked."
+
+## Host only. Returns false if the door cannot move right now.
+func move_door(index: int, closed: bool) -> bool:
+	var d := facility.blast_doors[index]
+	if d.broken or d.closed == closed or d.settle > 0.0:
+		return false
+	if closed: # never come down on anybody
+		var near: Array[Node3D] = [monster]
+		near.append_array(living())
+		for n in near:
+			if Vector2(n.global_position.x - d.global_position.x, n.global_position.z - d.global_position.z).length() < 1.3:
+				return false
+	_door_moved.rpc(index, closed)
+	NoiseBus.emit_noise(d.global_position, Tuning.NOISE_DOOR)
+	return true
+
+@rpc("authority", "call_local", "reliable")
+func _door_moved(index: int, closed: bool) -> void:
+	var d := facility.blast_doors[index]
+	facility.set_blast_door(index, closed)
+	player.lidar.forget(d.opening())
+	Sfx.play_at("blast_door", world, d.global_position, 4.0, 50.0)
+
+func entity_hit_door(index: int) -> void:
+	var d := facility.blast_doors[index]
+	d.hits += 1
+	world_sound("door_hit", d.global_position, 6.0, 60.0, randf_range(0.85, 1.05))
+	if d.hits >= Tuning.DOOR_HITS:
+		_door_wrecked.rpc(index)
+
+@rpc("authority", "call_local", "reliable")
+func _door_wrecked(index: int) -> void:
+	facility.blast_doors[index].broken = true
+	_door_moved(index, false)
+
 func request_battery(index: int) -> void:
 	_battery_wanted.rpc_id(1, index)
 
@@ -446,7 +492,7 @@ func _battery_taken(index: int, by: int) -> void:
 func _maybe_break(chance: float) -> void:
 	if randf() >= chance:
 		return
-	var options := ["sprinklers", "ventilation"]
+	var options := ["sprinklers", "ventilation", "doors"]
 	if not events.lights_broken and not escaping:
 		options.append("lights")
 	break_system(options.pick_random())
@@ -469,6 +515,9 @@ func _system_broke(kind: String, layout_seed: int) -> void:
 		"lights":
 			events.break_lights()
 			text = "EMERGENCY LIGHTING FAULT."
+		"doors":
+			events.break_doors()
+			text = "BLAST DOOR CONTROL FAULT." if events.door_faults == 1 else "BLAST DOORS GETTING WORSE. Fault level %d." % events.door_faults
 	randomize()
 	if not escaping:
 		say(text, 5.0)

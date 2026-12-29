@@ -41,7 +41,7 @@ func _ready() -> void:
 func _host() -> void:
 	g.events.timer = 1e9
 	var f := g.facility
-	print("MAP ", hash([f.cells, f.edges, f.panels.map(func(p: Panel3D) -> Vector3: return p.position)]))
+	print("MAP ", hash([f.cells, f.edges, f.panels.map(func(p: Panel3D) -> Vector3: return p.position), f.blast_doors.map(func(d: BlastDoor) -> Vector3: return d.position)]))
 	g.monster.set_physics_process(false)
 	g.monster.global_position = f.cell_pos(f.cells[-1])
 	var heard := []
@@ -53,6 +53,8 @@ func _host() -> void:
 	check(await until(func() -> bool: return heard.count(Tuning.NOISE_PINGER) >= 3, 6.0), "pinging makes all three devices chirp")
 	check(await until(func() -> bool: return f.panels[0].cooldown > 0.0, 6.0), "guest's failed hack reaches everyone")
 	check(await until(func() -> bool: return f.batteries[0] == null, 6.0) and g.player.radar.battery < 0.7, "guest took a battery, host did not get it")
+	check(await until(func() -> bool: return f.blast_doors[1].closed, 6.0), "guest closed a blast door")
+	g.break_system("doors")
 	g.break_system("sprinklers")
 	print("PUDDLES ", hash(f.puddles))
 	await wait(1.0)
@@ -74,7 +76,7 @@ func _host() -> void:
 
 func _guest() -> void:
 	var f := g.facility
-	print("MAP ", hash([f.cells, f.edges, f.panels.map(func(p: Panel3D) -> Vector3: return p.position)]))
+	print("MAP ", hash([f.cells, f.edges, f.panels.map(func(p: Panel3D) -> Vector3: return p.position), f.blast_doors.map(func(d: BlastDoor) -> Vector3: return d.position)]))
 	var me := g.player.number
 	check(g.players.size() == 3 and g.living().size() == 3, "three players in the run")
 	if me == 2:
@@ -87,10 +89,14 @@ func _guest() -> void:
 		await wait(0.5)
 		g.report_hack(0, false)
 		g.request_battery(0)
+		g.request_door(1, true)
 		await wait(0.5)
 		check(g.player.radar.battery > 0.9, "picked up a battery")
-	check(await until(func() -> bool: return not f.puddles.is_empty(), 12.0), "sprinklers reached guest")
+	check(await until(func() -> bool: return not f.puddles.is_empty() and g.events.door_faults > 0, 12.0), "sprinkler and door failures reached guest")
+	await wait(0.4)
 	print("PUDDLES ", hash(f.puddles))
+	# The failed hack may have broken the doors as well, and a faulty door moves.
+	check(f.blast_doors[1].closed or g.events.door_faults > 1, "door closed here too")
 	check(await until(func() -> bool: return not g.player.alive, 12.0), "caught by the host's entity")
 	check(await until(func() -> bool: return g.state == Game.State.WON, 12.0), "sees the win")
 	check(await until(func() -> bool: return g.state == Game.State.PLAY and g.player.alive, 6.0), "in the next run")

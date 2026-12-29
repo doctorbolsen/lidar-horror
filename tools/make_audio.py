@@ -64,3 +64,5 @@ x = t(0.45); save("splash", band(noise(x), 300, 3500) * np.exp(-x * 11) + 0.5 * 
 x = t(0.35); save("chirp", sine(np.where(x < 0.12, 1250, 1650), x) * np.exp(-((x % 0.12) * 12)) * (x < 0.3), 0.6)
 x = t(2.2); save("caught", sine(46, x) * np.exp(-x * 1.8) + 0.35 * band(noise(x), 40, 260) * np.exp(-x * 2.5), 0.7)
 x = t(0.4); save("flicker", band(noise(x), 90, 2500) * ((x * 25) % 1 < 0.4) * np.exp(-x * 5), 0.6)
+x = t(1.5); save("blast_door", (0.7 * band(noise(x), 40, 400) + 0.4 * saw(33, x) + 0.25 * band(noise(x), 1200, 2600) * (0.5 + 0.5 * sine(9, x))) * (x < 0.9) + 1.6 * (x >= 0.9) * (sine(52, x) + 0.6 * band(noise(x), 80, 2500)) * np.exp(-np.maximum(0, x - 0.9) * 9), 0.9)
+x = t(1.0); save("door_hit", sine(61, x) * np.exp(-x * 7) + 0.5 * sine(187, x) * np.exp(-x * 5) + 0.35 * sine(293, x) * np.exp(-x * 6) + band(noise(x), 60, 1500) * np.exp(-x * 22), 0.95)

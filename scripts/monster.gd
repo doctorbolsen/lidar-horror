@@ -19,6 +19,7 @@ var stride := 0.0
 var limbs: Array[Node3D] = []
 var eyes := StandardMaterial3D.new()
 var growl: AudioStreamPlayer3D
+var bash_wait := 0.0
 var prey: Player = null ## who it is chasing
 # In co-op only the host thinks; everyone else just follows these.
 var net_pos := Vector3.ZERO
@@ -254,13 +255,25 @@ func move_to(p: Vector3, speed: float, dt: float) -> bool:
 	var goal := p
 	if a != b:
 		var next := b
-		if not fac.is_open(a, b):
-			var path := fac.path_cells(global_position, p)
+		if not fac.is_open(a, b) or fac.blast_door_at(a, b):
+			var path := fac.route(global_position, p)
 			if path.size() < 2:
 				return true # nowhere to go
 			next = Vector2i(path[1])
 			goal = fac.cell_pos(next)
-		if fac.is_door(a, next):
+		var barrier := fac.blast_door_at(a, next)
+		if barrier:
+			# Idle or searching, it turns back. With a purpose, it breaks through.
+			if state == S.WANDER or state == S.SEARCH:
+				return true
+			goal = fac.cell_pos(a).lerp(fac.cell_pos(next), 0.3)
+			if global_position.distance_to(goal) < 0.2:
+				bash_wait -= dt
+				if bash_wait <= 0.0:
+					bash_wait = Tuning.DOOR_HIT_TIME
+					game.entity_hit_door(barrier.index)
+				return false
+		elif fac.is_door(a, next):
 			goal = fac.cell_pos(a).lerp(fac.cell_pos(next), 0.6)
 	var to := goal - global_position
 	to.y = 0.0

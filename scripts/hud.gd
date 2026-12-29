@@ -5,10 +5,10 @@ var end_time := 0.0
 var font: Font
 
 const CONTROLS := [
-	"WASD  move          Shift  sprint (loud)          Ctrl / C  crouch (silent, even against walls)",
+	"WASD  move          Shift  sprint (loud)          Ctrl / C  crouch (silent)",
 	"1  lidar     2  radar     3  pinger (co-op)     Q  swap          Hold left mouse  use tool",
 	"Hold R  crank the lidar (noisy)          Mouse wheel  beam spread",
-	"E  interact          Esc  pause",
+	"E  interact (hold to crank blast doors)          Esc  pause",
 ]
 
 func _ready() -> void:

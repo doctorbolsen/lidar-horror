@@ -1,6 +1,7 @@
 class_name SecurityBoard
 extends StaticBody3D
 var speakers: Array[Speaker] = []
+var doors: Array[BlastDoor] = [] ## empty on boards without door control
 
 func _ready() -> void:
 	add_to_group("interactable")

@@ -1,7 +1,7 @@
 extends Node
 ## Rules check. Run everything:
 ##   godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn
-## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, systems, finish)
+## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, systems, doors, finish)
 var g: Game
 var failures := 0
 
@@ -33,11 +33,127 @@ func until(cond: Callable, secs: float) -> bool:
 func _ready() -> void:
 	var parts := OS.get_cmdline_user_args()
 	if parts.is_empty():
-		parts = PackedStringArray(["maps", "player", "entity", "systems", "finish"])
+		parts = PackedStringArray(["maps", "player", "entity", "systems", "doors", "finish"])
 	for part in parts:
 		await call("_" + part)
 	print("RESULT %s: %d failure(s)" % [" ".join(parts), failures])
 	get_tree().quit(1 if failures else 0)
+
+## A real key press, delivered the way the player's keyboard does it.
+func press(k: Key) -> void:
+	for down: bool in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = k
+		e.physical_keycode = k
+		e.pressed = down
+		get_viewport().push_input(e)
+
+func face(n: Node3D, from: Vector3) -> void:
+	g.player.velocity = Vector3.ZERO
+	g.player.global_position = from
+	g.player.look_at(Vector3(n.global_position.x, 0, n.global_position.z))
+	await frames(2)
+
+func _doors() -> void:
+	await fresh()
+	g.monster.set_physics_process(false)
+	var f := g.facility
+	# Boards, by keyboard
+	var ok := true
+	for b in f.boards:
+		await face(b, f.cell_pos(f.cell_of(b.global_position)))
+		press(KEY_E)
+		if not g.board.visible:
+			ok = false
+		press(KEY_1)
+		if not b.speakers[0].on:
+			ok = false
+		press(KEY_1)
+		press(KEY_E)
+		if g.board.visible or b.speakers[0].on or g.player.busy:
+			ok = false
+	check(ok, "E opens each board, 1 works a speaker, E closes it")
+	await face(f.panels[0], f.cell_pos(f.cell_of(f.panels[0].global_position)))
+	press(KEY_E)
+	check(g.hack.visible, "E starts a panel hack")
+	press(KEY_ESCAPE)
+	check(not g.hack.visible and not g.paused, "Esc backs away without pausing")
+	check(f.boards.filter(func(b: SecurityBoard) -> bool: return not b.doors.is_empty()).size() == 2 and f.blast_doors.size() == 8, "8 blast doors, on 2 of the 3 boards")
+	# Close a door from a board
+	var board: SecurityBoard = f.boards[0]
+	var d := board.doors[0]
+	var heard := []
+	NoiseBus.noise_made.connect(func(_p: Vector3, r: float, _b: bool) -> void: heard.append(r))
+	await face(board, f.cell_pos(f.cell_of(board.global_position)))
+	press(KEY_E)
+	press((KEY_1 + board.speakers.size()) as Key)
+	check(d.closed and heard.has(Tuning.NOISE_DOOR), "board closes a blast door, loudly")
+	press(KEY_E)
+	await frames(100)
+	var a := f.cell_pos(d.cells[0])
+	var b := f.cell_pos(d.cells[1])
+	var q := PhysicsRayQueryParameters3D.create(a + Vector3.UP, b + Vector3.UP, 1)
+	check(g.get_world_3d().direct_space_state.intersect_ray(q).get("collider") == d, "closed door blocks the way")
+	# Crank it open by hand
+	await face(d, a.lerp(b, 0.2))
+	heard.clear()
+	Input.action_press("interact")
+	check(await until(func() -> bool: return not d.closed, 7.0) and heard.has(Tuning.NOISE_DOOR_CRANK), "holding E cranks it open, noisily")
+	Input.action_release("interact")
+	await frames(120)
+	check(g.get_world_3d().direct_space_state.intersect_ray(q).is_empty(), "open door is clear")
+	# Never closes on somebody
+	g.player.global_position = d.global_position * Vector3(1, 0, 1)
+	g.request_door(d.index, true)
+	check(not d.closed and g.board.note != "", "will not close on a player")
+	# The entity breaks through when it has a reason to
+	g.player.global_position = f.cell_pos(f.exit_cell)
+	g.player.set_physics_process(false)
+	for other in f.blast_doors:
+		if not other.closed:
+			g.move_door(other.index, true)
+	check(f.blast_doors.all(func(o: BlastDoor) -> bool: return o.closed), "all doors closed")
+	g.player.alive = false # nothing to chase
+	g.monster.global_position = a
+	g.monster.state = Monster.S.INVESTIGATE
+	g.monster.aggression = 1.0
+	g.monster.target = b
+	g.monster.set_physics_process(true)
+	check(await until(func() -> bool: return f.cell_of(g.monster.global_position) == d.cells[1], 40.0), "entity gets past a closed door (%s)" % ("wrecked it" if d.broken else "went around"))
+	g.player.alive = true
+	# Force a break-in where there is no way around
+	await fresh()
+	f = g.facility
+	g.player.set_physics_process(false)
+	g.player.alive = false
+	d = f.blast_doors[0]
+	f.set_blast_door(0, true)
+	for c in f.cells:
+		for dir in Facility.DIRS:
+			if [c, c + dir] != d.cells and [c + dir, c] != d.cells and f.room_of.has(c + dir) and c in d.cells and f.is_open(c, c + dir):
+				f.astar_open.disconnect_points(f.cid(c), f.cid(c + dir))
+	g.monster.global_position = f.cell_pos(d.cells[0])
+	g.monster.state = Monster.S.INVESTIGATE
+	g.monster.target = f.cell_pos(d.cells[1])
+	check(await until(func() -> bool: return d.broken, 15.0) and not d.closed, "entity batters down a door in its way")
+	g.player.alive = true
+	# Faults add up
+	await fresh()
+	g.monster.set_physics_process(false)
+	g.player.set_physics_process(false)
+	var moves := []
+	for level in 3:
+		g.break_system("doors")
+		var count := 0
+		var states := g.facility.blast_doors.map(func(o: BlastDoor) -> bool: return o.closed)
+		for i in 60 * 90:
+			await get_tree().physics_frame
+			var now := g.facility.blast_doors.map(func(o: BlastDoor) -> bool: return o.closed)
+			if now != states:
+				count += 1
+			states = now
+		moves.append(count)
+	check(moves[0] >= 2 and moves[2] > moves[0] and g.events.door_faults == 3, "each fault makes doors less stable (moves per 90 s: %s)" % [moves])
 
 func _maps() -> void:
 	var ok := true
@@ -55,6 +171,8 @@ func _maps() -> void:
 			print("  bad map: connected %s, offices %s" % [connected, offices])
 		if i < 12:
 			for n: Node3D in get_tree().get_nodes_in_group("interactable"):
+				if n is BlastDoor:
+					continue
 				g.player.global_position = f.cell_pos(f.cell_of(n.global_position))
 				g.player.look_at(Vector3(n.global_position.x, 0, n.global_position.z))
 				await frames(1)
@@ -246,7 +364,7 @@ func _systems() -> void:
 			for k in 3:
 				g.hack.phase = g.hack.zone
 				g.hack.press()
-		if f.puddles.size() > 0 or g.events.lights_broken:
+		if f.puddles.size() > 0 or g.events.lights_broken or g.events.door_faults > 0:
 			broke += 100
 		for k in 5:
 			f.panels[0].cooldown = 0.0
@@ -255,7 +373,7 @@ func _systems() -> void:
 			g.hack.press()
 			if k == 0 and (f.panels[0].cooldown < 19.0 or g.player.busy):
 				check(false, "failed hack locks the panel")
-		if f.puddles.size() > 0 or g.events.lights_broken:
+		if f.puddles.size() > 0 or g.events.lights_broken or g.events.door_faults > 0:
 			broke += 1
 	check(broke > 0 and broke < 100, "only failed hacks can break systems (%d of 12 runs)" % broke)
 	g.hack.set_process(true)

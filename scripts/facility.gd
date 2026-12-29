@@ -25,7 +25,10 @@ var cells: Array[Vector2i] = []
 var room_of := {} ## cell -> index into rooms, or -1 for a hallway
 var rooms: Array[Room] = []
 var edges := {} ## connected neighbours; true when they join through a doorway
-var astar := AStar2D.new()
+var astar := AStar2D.new() ## every connection, ignoring blast doors
+var astar_open := AStar2D.new() ## only what can be walked right now
+var shut := {} ## edges blocked by a closed blast door -> BlastDoor
+var blast_doors: Array[BlastDoor] = []
 var exit_cell := Vector2i(GW / 2, GH - 1)
 var taken := {}
 var panels: Array[Panel3D] = []
@@ -34,20 +37,32 @@ var boards: Array[SecurityBoard] = []
 var batteries: Array[Battery] = []
 var puddles: Array[Vector3] = [] ## x, z, radius
 var door: Node3D
-var wall_mat: StandardMaterial3D
-var prop_mat: StandardMaterial3D
-var red_lights: Array[OmniLight3D] = []
+var wall_mat := Looks.concrete(Color(0.43, 0.42, 0.4))
+var floor_mat := Looks.concrete(Color(0.3, 0.3, 0.3))
+var prop_mat := Looks.metal(Color(0.24, 0.27, 0.27))
+var pipe_mat := Looks.metal(Color(0.3, 0.2, 0.12))
+var puddle_mat := Looks.puddle()
+var caustic_mat := Looks.caustics()
+var mirror := PuddleMirror.new()
+var beacons := Node3D.new() ## every red light hangs under this
+var fills: Array[OmniLight3D] = []
+var lamps: Array[SpotLight3D] = []
 var lights_on := false
 var alarm := false
 
 func build() -> void:
 	while not _layout():
 		pass
+	_choose_blast_doors()
 	_build_astar()
 	_build_geometry()
+	_industrial_ceiling()
 	_populate()
 	_furnish()
 	_place_red_lights()
+	mirror.facility = self
+	add_child(mirror)
+	puddle_mat.set_shader_parameter("mirror_tex", mirror.get_texture())
 
 # --- Queries ---
 
@@ -75,6 +90,34 @@ func path_cells(from: Vector3, to: Vector3) -> PackedVector2Array:
 
 func path_distance(from: Vector3, to: Vector3) -> float:
 	return maxf(0.0, path_cells(from, to).size() - 1) * CELL
+
+## Cells to walk through to get there. Goes around closed blast doors unless
+## that is much longer (or impossible), in which case it leads up to the door.
+func route(from: Vector3, to: Vector3) -> PackedVector2Array:
+	var direct := path_cells(from, to)
+	if direct.is_empty():
+		return direct
+	var clear := astar_open.get_point_path(cid(cell_of(from)), cid(cell_of(to)))
+	return direct if clear.is_empty() or clear.size() > direct.size() + Tuning.DOOR_DETOUR else clear
+
+func blast_door_at(a: Vector2i, b: Vector2i) -> BlastDoor:
+	return shut.get(_edge(a, b))
+
+func set_blast_door(index: int, closed: bool) -> void:
+	var d := blast_doors[index]
+	var a := d.cells[0]
+	var b := d.cells[1]
+	if closed:
+		shut[_edge(a, b)] = d
+		astar_open.disconnect_points(cid(a), cid(b))
+	else:
+		shut.erase(_edge(a, b))
+		astar_open.connect_points(cid(a), cid(b))
+	d.set_closed(closed)
+
+## Is any lamp close enough to show up in a puddle?
+func lit_near(p: Vector3) -> bool:
+	return lights_on or rooms.slice(0, 3).any(func(r: Room) -> bool: return cell_pos(r.rect.get_center()).distance_to(p) < 16.0)
 
 func random_cell() -> Vector2i:
 	return cells.pick_random()
@@ -237,26 +280,56 @@ func _extra_door(index: int) -> void:
 		var pick: Array = options.pick_random()
 		edges[_edge(pick[0], pick[1])] = true
 
+## Turn some hallway crossings and room doorways into blast doors.
+func _choose_blast_doors() -> void:
+	var options: Array[Array] = []
+	for c in cells:
+		for d: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
+			var n := c + d
+			if not room_of.has(n) or not is_open(c, n) or maxi(c.y, n.y) > GH - 4:
+				continue
+			if in_office(cell_pos(c)) or in_office(cell_pos(n)):
+				continue
+			if (room_of[c] < 0 and room_of[n] < 0) or is_door(c, n):
+				options.append([c, n])
+	options.shuffle()
+	var spacing := 5.0
+	while blast_doors.size() < Tuning.BLAST_DOORS and spacing > 0.0:
+		for o in options:
+			var mid := (Vector2(o[0]) + Vector2(o[1])) / 2
+			if blast_doors.size() >= Tuning.BLAST_DOORS or blast_doors.any(
+				func(b: BlastDoor) -> bool: return ((Vector2(b.cells[0]) + Vector2(b.cells[1])) / 2).distance_to(mid) < spacing):
+				continue
+			var door_node := BlastDoor.new()
+			door_node.index = blast_doors.size()
+			door_node.cells = [o[0], o[1]]
+			edges[_edge(o[0], o[1])] = true # builds a door frame here
+			add_child(door_node)
+			var p := (cell_pos(o[0]) + cell_pos(o[1])) / 2
+			door_node.position.x = p.x
+			door_node.position.z = p.z
+			door_node.rotation.y = PI / 2 if o[0].y == o[1].y else 0.0
+			blast_doors.append(door_node)
+		spacing -= 1.0
+
 func _build_astar() -> void:
 	for c in cells:
 		astar.add_point(cid(c), Vector2(c))
+		astar_open.add_point(cid(c), Vector2(c))
 	for c in cells:
 		for d: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
 			if room_of.has(c + d) and is_open(c, c + d):
 				astar.connect_points(cid(c), cid(c + d))
+				astar_open.connect_points(cid(c), cid(c + d))
 
 # --- Geometry ---
 
 func _build_geometry() -> void:
-	wall_mat = StandardMaterial3D.new()
-	wall_mat.albedo_color = Color(0.42, 0.42, 0.45)
-	wall_mat.roughness = 0.85
-	prop_mat = StandardMaterial3D.new()
-	prop_mat.albedo_color = Color(0.3, 0.31, 0.33)
 	var body := StaticBody3D.new()
 	add_child(body)
 	var slab := Vector3(GW * CELL, 0.2, GH * CELL + 8)
-	add_box(body, Vector3(slab.x / 2, -0.1, slab.z / 2), slab)
+	Props.box(body, Vector3(slab.x / 2, -0.1, slab.z / 2), slab, floor_mat)
+	(body.get_child(0) as MeshInstance3D).layers = Looks.FLOOR_LAYER
 	add_box(body, Vector3(slab.x / 2, WALL_H + 0.1, slab.z / 2), slab)
 	for c in cells:
 		for d in DIRS:
@@ -295,6 +368,25 @@ func _wall(body: Node3D, c: Vector2i, d: Vector2i, along: float, length: float, 
 
 func add_box(body: Node3D, pos: Vector3, box_size: Vector3) -> void:
 	Props.box(body, pos, box_size, wall_mat)
+
+## Bare structure overhead: concrete beams across hallways, pipes along them.
+func _industrial_ceiling() -> void:
+	var body := StaticBody3D.new()
+	add_child(body)
+	for c in cells:
+		var across := Vector3.ZERO
+		if room_of[c] >= 0:
+			across = Vector3.RIGHT
+		else:
+			var ns := room_of.has(c + Vector2i.UP) and is_open(c, c + Vector2i.UP) or room_of.has(c + Vector2i.DOWN) and is_open(c, c + Vector2i.DOWN)
+			var ew := room_of.has(c + Vector2i.LEFT) and is_open(c, c + Vector2i.LEFT) or room_of.has(c + Vector2i.RIGHT) and is_open(c, c + Vector2i.RIGHT)
+			if ns == ew:
+				continue # corners and junctions stay clear
+			across = Vector3.RIGHT if ns else Vector3.BACK
+			var along := across.cross(Vector3.UP).abs()
+			for i in 3:
+				Props.box(body, cell_pos(c) + across * (1.72 - i * 0.2) + Vector3.UP * (2.82 - i * 0.02), along * CELL + (across + Vector3.UP) * (0.13 - i * 0.03), pipe_mat)
+		add_box(body, cell_pos(c) + Vector3.UP * 2.88, across * CELL + (Vector3.ONE - across - Vector3.UP) * 0.4 + Vector3.UP * 0.24)
 
 # --- Contents ---
 
@@ -389,18 +481,53 @@ func _security_office(room: Room, index: int) -> void:
 	for s in speakers.size():
 		if s % 3 == index:
 			board.speakers.append(speakers[s])
+	if index < Tuning.DOOR_BOARDS:
+		for d in blast_doors:
+			if d.index % Tuning.DOOR_BOARDS == index:
+				board.doors.append(d)
 	boards.append(board)
 	for i in range(1, spots.size()):
 		_prop(spots[i], [[Vector3(-0.5, 0.95, 0.15), Vector3(0.5, 1.9, 0.5)], [Vector3(0.05, 0.95, 0.15), Vector3(0.5, 1.9, 0.5)]])
-	var center := _corner_pos(room.rect.position + Vector2i.ONE)
-	_desk(center)
-	var lamp := OmniLight3D.new()
-	lamp.light_color = Color(0.75, 0.85, 1.0)
-	lamp.light_energy = 0.7
-	lamp.omni_range = 6.5
-	lamp.shadow_enabled = true
-	add_child(lamp)
-	lamp.position = center + Vector3.UP * 2.6
+	_desk(_corner_pos(room.rect.position + Vector2i.ONE))
+	_floor_strips(room)
+
+## The only light in an office: dim blue strips along the foot of every wall.
+func _floor_strips(room: Room) -> void:
+	var blue := Color(0.12, 0.35, 1.0)
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color(0.1, 0.3, 0.85)
+	for x in room.rect.size.x:
+		for y in room.rect.size.y:
+			var c := room.rect.position + Vector2i(x, y)
+			for d in DIRS:
+				var n := c + d
+				if room.rect.has_point(n):
+					continue
+				var out := Vector3(d.x, 0, d.y)
+				var line := Vector3(absi(d.y), 0, absi(d.x))
+				var foot := cell_pos(c) + out * (CELL / 2 - WALL_T / 2 - 0.02) + Vector3.UP * 0.14
+				var bits: Array = [[0.0, CELL - WALL_T]]
+				if room_of.has(n) and is_open(c, n):
+					var jamb := (CELL - DOOR_W - WALL_T) / 2
+					bits = [[-(DOOR_W + jamb) / 2, jamb], [(DOOR_W + jamb) / 2, jamb]]
+				for bit: Array in bits:
+					Props.mesh(self, foot + line * bit[0], line * bit[1] + out.abs() * 0.03 + Vector3.UP * 0.04, glow)
+				if bits.size() > 1:
+					continue
+				var l := OmniLight3D.new()
+				l.light_color = blue
+				l.light_energy = 1.8
+				l.light_size = 0.4
+				l.omni_range = 4.5
+				l.omni_attenuation = 1.4
+				l.shadow_enabled = true
+				l.distance_fade_enabled = true
+				l.distance_fade_begin = 22.0
+				l.distance_fade_length = 6.0
+				l.distance_fade_shadow = 40.0
+				add_child(l)
+				l.position = foot - out * 0.3
 
 ## The point where four cells meet. Nothing walks through it, so furniture and
 ## pillars there never block a route.
@@ -453,25 +580,49 @@ func _furnish() -> void:
 # --- Lights and lockdown ---
 
 func _place_red_lights() -> void:
+	beacons.visible = false
+	add_child(beacons)
 	for c in cells:
 		if (c.x % 2 == 0 and c.y % 2 == 0) or c == exit_cell:
 			_red_light(cell_pos(c) + Vector3.UP * 2.5)
 	_red_light(cell_pos(exit_cell) + Vector3(0, 2.5, CELL))
 
+## A weak glow plus a caged spotlight that throws soft-edged shadows.
 func _red_light(p: Vector3) -> void:
-	var l := OmniLight3D.new()
-	l.light_color = Color(1.0, 0.08, 0.04)
-	l.omni_range = 9.0
-	l.light_energy = 1.2
-	l.visible = false
-	add_child(l)
-	l.position = p
-	red_lights.append(l)
+	var red := Color(1.0, 0.15, 0.08)
+	var fill := OmniLight3D.new()
+	fill.light_color = red
+	fill.omni_range = 7.0
+	fill.light_energy = 0.8
+	beacons.add_child(fill)
+	fill.position = p
+	fills.append(fill)
+	var lamp := SpotLight3D.new()
+	lamp.light_color = red
+	lamp.light_energy = 12.0
+	lamp.light_volumetric_fog_energy = 1.4
+	lamp.light_size = 0.25
+	lamp.spot_range = 11.0
+	lamp.spot_angle = 60.0
+	lamp.shadow_enabled = true
+	# Only nearby lamps pay for shadows; far ones fade out entirely.
+	lamp.distance_fade_enabled = true
+	lamp.distance_fade_begin = 26.0
+	lamp.distance_fade_length = 8.0
+	lamp.distance_fade_shadow = 18.0
+	beacons.add_child(lamp)
+	lamp.position = p
+	lamp.rotation = Vector3(deg_to_rad(-42), lamps.size() * 2.4, 0)
+	lamps.append(lamp)
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color(1.0, 0.25, 0.15)
+	Props.mesh(beacons, p + Vector3.UP * 0.17, Vector3(0.24, 0.1, 0.24), glow).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func set_red_lights(on: bool) -> void:
 	lights_on = on
-	for l in red_lights:
-		l.visible = on
+	beacons.visible = on
+	caustic_mat.set_shader_parameter("strength", 0.35 if on else 0.0)
 
 ## A split second of emergency light, then darkness again.
 func flicker() -> void:
@@ -489,11 +640,12 @@ func open_exit() -> void:
 	set_red_lights(true)
 	create_tween().tween_property(door, "position:y", door.position.y + WALL_H - 0.1, 3.0)
 
-func _process(_dt: float) -> void:
-	if alarm:
-		var e := 0.9 + 0.5 * sin(Time.get_ticks_msec() * 0.004)
-		for l in red_lights:
-			l.light_energy = e
+func _process(dt: float) -> void:
+	if alarm: # beacons sweep the halls and pulse
+		var pulse := 0.8 + 0.3 * sin(Time.get_ticks_msec() * 0.004)
+		for i in lamps.size():
+			lamps[i].rotation.y += dt * 1.1
+			fills[i].light_energy = 0.8 * pulse
 
 # --- Broken secondary systems ---
 
@@ -508,45 +660,35 @@ func _sections() -> Array[Vector2i]:
 	return out
 
 func burst_sprinklers() -> void:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.1, 0.12, 0.15)
-	mat.roughness = 0.05
-	mat.metallic = 0.6
 	for c in _sections():
 		if randf() < 0.3:
 			continue
 		var r := randf_range(0.7, 1.3)
 		var p := cell_pos(c) + Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5))
 		puddles.append(Vector3(p.x, p.z, r))
-		var m := MeshInstance3D.new()
-		var disc := CylinderMesh.new()
-		disc.top_radius = r
-		disc.bottom_radius = r
-		disc.height = 0.01
-		m.mesh = disc
-		m.material_override = mat
-		add_child(m)
-		m.position = p + Vector3.UP * 0.005
+		_flat(p + Vector3.UP * 0.01, r * 1.3, puddle_mat, false)
+		_flat(p + Vector3.UP * (WALL_H - 0.02), 1.7, caustic_mat, true)
 		if randf() < 0.4:
 			var a := Sfx.loop_at("spray", self, -16.0, 11.0)
 			a.position = p + Vector3.UP * 2.8
 			a.play(randf())
 
+func _flat(p: Vector3, radius: float, mat: Material, down: bool) -> void:
+	var m := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(radius, radius) * 2
+	m.mesh = plane
+	m.material_override = mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.layers = 1 if down else Looks.FLOOR_LAYER
+	add_child(m)
+	m.position = p
+
 func vent_smoke() -> void:
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mat.albedo_color = Color(0.6, 0.6, 0.6, 0.16)
-	var blob := GradientTexture2D.new()
-	blob.fill = GradientTexture2D.FILL_RADIAL
-	blob.fill_from = Vector2(0.5, 0.5)
-	blob.fill_to = Vector2(0.5, 0.0)
-	blob.gradient = Gradient.new()
-	blob.gradient.colors = PackedColorArray([Color.WHITE, Color(1, 1, 1, 0)])
-	mat.albedo_texture = blob
-	var quad := QuadMesh.new()
-	quad.size = Vector2(2.2, 2.2)
-	quad.material = mat
+	var mat := FogMaterial.new()
+	mat.density = 0.45
+	mat.albedo = Color(0.7, 0.7, 0.7)
+	mat.edge_fade = 0.5
 	for c in _sections():
 		if randf() < 0.25:
 			continue
@@ -560,15 +702,10 @@ func vent_smoke() -> void:
 		cloud.add_child(shape)
 		add_child(cloud)
 		cloud.position = cell_pos(c) + Vector3.UP * 1.4
-		var puffs := CPUParticles3D.new()
-		puffs.mesh = quad
-		puffs.amount = 10
-		puffs.lifetime = 5.0
-		puffs.preprocess = 5.0
-		puffs.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-		puffs.emission_sphere_radius = 1.2
-		puffs.gravity = Vector3.ZERO
-		puffs.initial_velocity_max = 0.15
-		cloud.add_child(puffs)
+		var fog := FogVolume.new()
+		fog.shape = RenderingServer.FOG_VOLUME_SHAPE_ELLIPSOID
+		fog.size = Vector3(4.4, 3.4, 4.4)
+		fog.material = mat
+		cloud.add_child(fog)
 		if randf() < 0.4:
 			Sfx.loop_at("hiss", cloud, -16.0, 11.0).play(randf())

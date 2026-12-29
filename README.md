@@ -17,7 +17,10 @@ UDP port 24565, or everyone can use a VPN such as Tailscale.
 - `scripts/game.gd`: menus, networking, winning and losing
 - `scripts/facility.gd`: building generation, puddles, smoke, lights
 - `scripts/monster.gd`: entity behaviour
-- `scripts/random_events.gd`: radio bursts, ghost echoes, light flickers
+- `scripts/random_events.gd`: radio bursts, ghost echoes, light flickers, door faults
+- `scripts/blast_door.gd`: blast doors
+- `scripts/looks.gd`, `shaders/`: materials, fog and ambient occlusion
+- `scripts/puddle_mirror.gd`: puddle reflections
 - `tools/make_audio.py`: generates the placeholder sounds (needs numpy)
 
 ## Checks

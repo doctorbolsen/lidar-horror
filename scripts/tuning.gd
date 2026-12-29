@@ -45,7 +45,7 @@ const RADAR_START_BATTERY := 0.6
 const BATTERY_PICKUP := 0.4
 const RADAR_DOT_LIFE := 8.0
 ## Chance per sweep that the radar also picks up a panel or an office board.
-const RADAR_INSTALLATION_CHANCE := 0.45
+const RADAR_INSTALLATION_CHANCE := 0.35
 const RADAR_INSTALLATION_LIFE := 20.0
 
 # --- Pinger (co-op only) ---
@@ -61,7 +61,7 @@ const ENTITY_FAST := 4.4
 const ENTITY_CHASE_SPEED := 4.5
 const ENTITY_RAMPAGE_SPEED := 5.2
 ## Seconds for a full aggression bar to calm down to nothing.
-const ENTITY_CALM_TIME := 80.0
+const ENTITY_CALM_TIME := 100.0
 const SIGHT_DARK := 4.5
 const SIGHT_DARK_CROUCHED := 2.6
 const SIGHT_OFFICE := 9.0
@@ -69,7 +69,7 @@ const SIGHT_RED_LIGHT := 18.0
 const LOSE_SIGHT_TIME := 3.0
 const KILL_RANGE := 1.3
 ## Chance that an idle wander drifts towards the player's part of the map.
-const WANDER_BIAS := 0.35
+const WANDER_BIAS := 0.45
 
 # --- Speakers (measured along the corridors, not through walls) ---
 const LURE_PATH := 44.0
@@ -82,6 +82,24 @@ const PANELS_MAX := 5
 const HACK_COOLDOWN := 20.0
 const HACK_TIME := 12.0
 const HACK_LOCKS := 3
+
+# --- Blast doors ---
+const BLAST_DOORS := 8
+## How many of the three security boards control doors.
+const DOOR_BOARDS := 2
+## Heard whenever a door moves, whoever or whatever moved it.
+const NOISE_DOOR := 26.0
+const NOISE_DOOR_CRANK := 12.0
+const DOOR_LIFT_TIME := 5.0
+## Hits the entity needs to wreck a closed door, and seconds between them.
+const DOOR_HITS := 5
+const DOOR_HIT_TIME := 1.2
+## Extra cells the entity will walk to get around a door before it attacks it.
+const DOOR_DETOUR := 8
+## Seconds between malfunctions, divided by how often the system has failed.
+const DOOR_FAULT_MIN := 18.0
+const DOOR_FAULT_MAX := 40.0
+const DOOR_FAULT_FASTEST := 3.0
 
 # --- Secondary systems ---
 const BREAK_CHANCE_ENTITY := 0.65
