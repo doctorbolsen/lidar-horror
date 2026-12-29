@@ -1,15 +1,22 @@
 class_name Player
 extends CharacterBody3D
+## A survivor. The local one reads input; teammates are moved by network updates.
 
-enum Tool { LIDAR, RADAR }
+enum Tool { LIDAR, RADAR, PINGER }
 
 var game: Game
+var peer_id := 1
+var number := 1
+var local := true
+var alive := true
+var escaped := false
 var cam := Camera3D.new()
 var shape := CollisionShape3D.new()
-var lidar := Lidar.new()
-var radar := Radar.new()
+var lidar: Lidar
+var radar: Radar
 var tool := Tool.LIDAR
 var swap_left := 0.0
+var ping_cool := 0.0
 var stamina := 1.0
 var winded := false
 var crouching := false
@@ -17,10 +24,15 @@ var busy := false ## true while a panel or board is open
 var cranking := false
 var step_dist := 0.0
 var bump_cool := 0.0
+var wet := false
 var loudness := 0.0 ## last noise made, fades out; shown on the HUD
+var body_mesh := Node3D.new()
+# Latest network state, for teammates
+var net_pos := Vector3.ZERO
+var net_yaw := 0.0
+var net_pitch := 0.0
 
 func _ready() -> void:
-	add_to_group("player")
 	collision_layer = 2
 	collision_mask = 1
 	var cap := CapsuleShape3D.new()
@@ -33,13 +45,33 @@ func _ready() -> void:
 	cam.fov = 75
 	cam.near = 0.05
 	add_child(cam)
-	lidar.player = self
-	radar.player = self
-	add_child(lidar)
-	add_child(radar)
+	if local:
+		lidar = Lidar.new()
+		radar = Radar.new()
+		lidar.player = self
+		radar.player = self
+		add_child(lidar)
+		add_child(radar)
+	else:
+		net_pos = global_position
+		add_to_group("radar_contact") # teammates have heartbeats too
+		var suit := StandardMaterial3D.new()
+		suit.albedo_color = Color(0.7, 0.6, 0.3)
+		add_child(body_mesh)
+		Props.mesh(body_mesh, Vector3(0, 1.1, 0), Vector3(0.45, 0.65, 0.25), suit)
+		Props.mesh(body_mesh, Vector3(0, 1.6, 0), Vector3(0.24, 0.28, 0.24), suit)
+		for x: float in [-0.12, 0.12]:
+			Props.mesh(body_mesh, Vector3(x, 0.4, 0), Vector3(0.16, 0.8, 0.18), suit)
+
+## Out of the run: dead, escaped or disconnected.
+func remove_from_play() -> void:
+	busy = false
+	collision_layer = 0
+	body_mesh.visible = false
+	remove_from_group("radar_contact")
 
 func _unhandled_input(e: InputEvent) -> void:
-	if game.state != Game.State.PLAY or busy:
+	if not local or not alive or escaped or busy or game.state != Game.State.PLAY or game.paused:
 		return
 	if e is InputEventMouseMotion:
 		rotate_y(-e.relative.x * Tuning.MOUSE_SENS)
@@ -48,8 +80,10 @@ func _unhandled_input(e: InputEvent) -> void:
 		select(Tool.LIDAR)
 	elif e.is_action_pressed("tool_radar"):
 		select(Tool.RADAR)
+	elif e.is_action_pressed("tool_pinger") and game.co_op():
+		select(Tool.PINGER)
 	elif e.is_action_pressed("tool_swap"):
-		select(Tool.RADAR if tool == Tool.LIDAR else Tool.LIDAR)
+		select(((tool + 1) % (3 if game.co_op() else 2)) as Tool)
 	elif e.is_action_pressed("spread_up"):
 		lidar.spread = minf(0.75, lidar.spread + 0.08)
 	elif e.is_action_pressed("spread_down"):
@@ -68,24 +102,44 @@ func select(t: Tool) -> void:
 
 func make_noise(radius: float) -> void:
 	loudness = maxf(loudness, radius)
-	NoiseBus.emit_noise(global_position, radius, true)
+	game.report_noise(global_position, radius)
 
 func _physics_process(dt: float) -> void:
-	if game.state != Game.State.PLAY:
+	if not alive or escaped or game.state != Game.State.PLAY:
+		return
+	if not local:
+		_follow_network(dt)
 		return
 	swap_left = maxf(0.0, swap_left - dt)
 	bump_cool = maxf(0.0, bump_cool - dt)
+	ping_cool = maxf(0.0, ping_cool - dt)
 	loudness = move_toward(loudness, 0.0, dt * 14.0)
 	_move(dt)
-	var can_use := not busy and swap_left <= 0.0
+	var can_use := not busy and not game.paused and swap_left <= 0.0
 	var using := can_use and Input.is_action_pressed("use_tool")
 	cranking = can_use and tool == Tool.LIDAR and not using and Input.is_action_pressed("crank")
 	lidar.tick(dt, using and tool == Tool.LIDAR, cranking)
 	radar.tick(dt, using and tool == Tool.RADAR)
+	if using and tool == Tool.PINGER and ping_cool <= 0.0:
+		ping_cool = Tuning.PINGER_COOLDOWN
+		game.ping_team()
+
+func _follow_network(dt: float) -> void:
+	var from := global_position
+	global_position = net_pos if from.distance_to(net_pos) > 4.0 else from.lerp(net_pos, minf(1.0, dt * 14.0))
+	rotation.y = lerp_angle(rotation.y, net_yaw, minf(1.0, dt * 14.0))
+	cam.rotation.x = lerpf(cam.rotation.x, net_pitch, minf(1.0, dt * 14.0))
+	cam.position.y = 0.9 if crouching else 1.6
+	body_mesh.scale.y = 0.62 if crouching else 1.0
+	step_dist += from.distance_to(global_position)
+	if step_dist > 1.6:
+		step_dist = 0.0
+		var splash := game.facility.in_puddle(global_position)
+		Sfx.play_at("splash" if splash else "step", self, global_position, -4.0 if splash else (-24.0 if crouching else -12.0), 18.0)
 
 func _move(dt: float) -> void:
 	var input := Vector2.ZERO
-	if not busy:
+	if not busy and not game.paused:
 		input = Input.get_vector("left", "right", "forward", "back")
 	crouching = Input.is_action_pressed("crouch") and not busy
 	var sprinting := Input.is_action_pressed("sprint") and not crouching and not winded and input.length() > 0.1
@@ -109,18 +163,27 @@ func _move(dt: float) -> void:
 	cam.position.y = lerpf(cam.position.y, 0.9 if crouching else 1.6, 10.0 * dt)
 	for i in get_slide_collision_count():
 		var impact := -before.dot(get_slide_collision(i).get_normal())
-		if impact > Tuning.BUMP_SPEED and bump_cool <= 0.0:
+		if impact > Tuning.BUMP_SPEED and bump_cool <= 0.0 and not crouching:
 			bump_cool = 0.5
-			Sfx.play("bump", -2.0, randf_range(0.9, 1.1))
-			make_noise(Tuning.NOISE_BUMP * impact / Tuning.WALK_SPEED)
-	step_dist += from.distance_to(global_position)
-	if step_dist > (2.0 if sprinting else 1.5):
+			var strength := impact / Tuning.WALK_SPEED
+			game.shared_sound("bump", global_position, lerpf(-16.0, -2.0, minf(1.0, strength)))
+			make_noise(maxf(Tuning.NOISE_SCRAPE, Tuning.NOISE_BUMP * strength))
+	_footsteps(from.distance_to(global_position), sprinting)
+
+func _footsteps(moved: float, sprinting: bool) -> void:
+	step_dist += moved
+	var was_wet := wet
+	wet = game.facility.in_puddle(global_position)
+	# Water gives you away however carefully you step.
+	if wet and (step_dist > 0.9 or not was_wet):
 		step_dist = 0.0
-		if crouching:
-			Sfx.play("step", -32.0, randf_range(0.9, 1.1))
-		else:
-			Sfx.play("step", -10.0 if sprinting else -20.0, randf_range(0.9, 1.1))
-			make_noise(Tuning.NOISE_SPRINT if sprinting else Tuning.NOISE_WALK)
+		Sfx.play("splash", -8.0, randf_range(0.9, 1.1))
+		make_noise(Tuning.NOISE_SPRINT if sprinting else Tuning.NOISE_PUDDLE)
+	elif step_dist > (2.0 if sprinting else 1.5):
+		step_dist = 0.0
+		Sfx.play("step", -32.0 if crouching else (-10.0 if sprinting else -24.0), randf_range(0.9, 1.1))
+		if sprinting:
+			make_noise(Tuning.NOISE_SPRINT)
 
 ## Nearest usable thing roughly in front of the player, not through a wall.
 func find_interactable() -> Node3D:

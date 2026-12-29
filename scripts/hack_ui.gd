@@ -22,7 +22,8 @@ func close() -> void:
 	if visible:
 		visible = false
 		panel = null
-		game.player.busy = false
+		if game.player:
+			game.player.busy = false
 
 func _next_lock() -> void:
 	phase = 0.0
@@ -35,7 +36,7 @@ func needle() -> float:
 	return pingpong(phase, 1.0)
 
 func _process(dt: float) -> void:
-	if not visible or game.state != Game.State.PLAY:
+	if not visible or (game.state != Game.State.PLAY or game.paused):
 		return
 	if panel.dead: # the entity got to it first
 		close()
@@ -47,7 +48,7 @@ func _process(dt: float) -> void:
 	queue_redraw()
 
 func _unhandled_input(e: InputEvent) -> void:
-	if not visible or game.state != Game.State.PLAY:
+	if not visible or (game.state != Game.State.PLAY or game.paused):
 		return
 	if e.is_action_pressed("pause"):
 		get_viewport().set_input_as_handled()
@@ -65,14 +66,14 @@ func press() -> void:
 	if lock >= Tuning.HACK_LOCKS:
 		var p := panel
 		close()
-		p.destroy()
+		game.report_hack(p.index, true)
 	else:
 		_next_lock()
 
 func _fail() -> void:
 	var p := panel
 	close()
-	p.fail()
+	game.report_hack(p.index, false)
 	game.say("It heard that. Panel locked for %d seconds." % int(Tuning.HACK_COOLDOWN))
 
 func _draw() -> void:

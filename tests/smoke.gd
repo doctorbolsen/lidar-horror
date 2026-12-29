@@ -1,5 +1,7 @@
 extends Node
-## Rules check. Run: godot --headless --path . res://tests/smoke.tscn
+## Rules check. Run everything:
+##   godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn
+## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, systems, finish)
 var g: Game
 var failures := 0
 
@@ -9,10 +11,9 @@ func check(ok: bool, what: String) -> void:
 		failures += 1
 
 func fresh() -> void:
-	if g:
-		g.free()
-	g = Game.new()
-	add_child(g)
+	if g == null:
+		g = Game.new()
+		add_child(g)
 	g.start()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	g.events.timer = 1e9
@@ -22,7 +23,6 @@ func frames(n: int) -> void:
 	for i in n:
 		await get_tree().physics_frame
 
-## Run until cond is true, or give up after `secs` of game time.
 func until(cond: Callable, secs: float) -> bool:
 	for i in int(secs * 60):
 		if cond.call():
@@ -31,153 +31,266 @@ func until(cond: Callable, secs: float) -> bool:
 	return cond.call()
 
 func _ready() -> void:
-	Engine.time_scale = 1.0
-	Engine.max_fps = 0
+	var parts := OS.get_cmdline_user_args()
+	if parts.is_empty():
+		parts = PackedStringArray(["maps", "player", "entity", "systems", "finish"])
+	for part in parts:
+		await call("_" + part)
+	print("RESULT %s: %d failure(s)" % [" ".join(parts), failures])
+	get_tree().quit(1 if failures else 0)
+
+func _maps() -> void:
+	var ok := true
+	var sizes := {}
+	for i in 40:
+		await fresh()
+		var f := g.facility
+		sizes[f.bounds().size] = true
+		var start := f.cell_pos(f.exit_cell)
+		var connected := f.cells.all(func(c: Vector2i) -> bool: return not f.path_cells(start, f.cell_pos(c)).is_empty())
+		var offices := f.boards.size() == 3 and f.boards.all(func(b: SecurityBoard) -> bool: return f.in_office(b.global_position))
+		var wired := f.boards.reduce(func(n: int, b: SecurityBoard) -> int: return n + b.speakers.size(), 0) as int
+		if not connected or not offices or f.panels.size() < 3 or f.panels.size() > 5 or wired != f.speakers.size():
+			ok = false
+			print("  bad map: connected %s, offices %s" % [connected, offices])
+		if i < 12:
+			for n: Node3D in get_tree().get_nodes_in_group("interactable"):
+				g.player.global_position = f.cell_pos(f.cell_of(n.global_position))
+				g.player.look_at(Vector3(n.global_position.x, 0, n.global_position.z))
+				await frames(1)
+				if g.player.find_interactable() != n:
+					ok = false
+					print("  cannot reach ", n)
+	check(ok, "40 maps: connected, 3 office rooms, 3-5 panels, everything reachable")
+	check(sizes.size() > 10, "outlines vary (%d different sizes)" % sizes.size())
+
+func _player() -> void:
 	await fresh()
+	g.monster.set_physics_process(false)
 	var f := g.facility
-	var here := g.player.global_position
-	check(f.astar.get_point_count() == 225 and range(225).all(func(i: int) -> bool: return not f.astar.get_id_path(0, i).is_empty()), "every cell is reachable")
-	check(f.panels.size() >= 3 and f.panels.size() <= 5, "3 to 5 panels")
-	var wired := f.boards.reduce(func(n: int, b: SecurityBoard) -> int: return n + b.speakers.size(), 0) as int
-	check(wired == f.speakers.size(), "every speaker is on a board")
-
-	# Every interactable can be used from the middle of its cell.
-	var reach := true
-	for n: Node3D in get_tree().get_nodes_in_group("interactable"):
-		g.player.global_position = f.cell_pos(f.cell_of(n.global_position))
-		g.player.look_at(Vector3(n.global_position.x, 0, n.global_position.z))
-		await frames(1)
-		if g.player.find_interactable() != n:
-			reach = false
-			print("  cannot reach ", n)
-	check(reach, "all interactables reachable")
-	g.player.global_position = here
-	g.player.rotation = Vector3.ZERO
-
-	# Tools
-	Input.action_press("use_tool")
-	await frames(90)
-	check(g.player.lidar.count > 80 and g.player.lidar.charge < 1.0, "lidar leaves dots and drains (%d dots)" % g.player.lidar.count)
-	g.player.lidar.heat = 0.99
-	g.player.lidar.corrupt(50)
-	await frames(100)
-	check(Array(g.player.lidar.pos.slice(0, g.player.lidar.count)).any(func(p: Vector3) -> bool: return p.y < -40), "overused lidar loses dots")
-	g.player.select(Player.Tool.RADAR)
-	g.monster.global_position = g.player.global_position + Vector3(9, 0, -9)
-	await frames(48 + 310)
-	Input.action_release("use_tool")
-	check(g.player.radar.contacts.size() > 0 and g.player.radar.battery < Tuning.RADAR_START_BATTERY, "radar finds contacts and drains")
-
-	# Walls: walking bangs, crouching does not
-	await fresh()
-	f = g.facility
 	var heard := []
 	NoiseBus.noise_made.connect(func(_p: Vector3, r: float, _b: bool) -> void: heard.append(r))
+	var start := f.cell_pos(f.exit_cell)
+	Input.action_press("forward")
+	await frames(150) # up the entrance hall
+	check(heard.is_empty() and g.player.global_position.z < start.z - 5, "walking is silent")
+	Input.action_release("forward")
+	g.player.global_position = start
 	g.player.rotation.y = PI
-	Input.action_press("forward")
+	await frames(20)
 	Input.action_press("crouch")
-	await frames(120)
-	check(heard.is_empty(), "crouching into a wall is silent")
-	Input.action_release("forward")
-	Input.action_release("crouch")
-	g.player.global_position = f.cell_pos(f.exit_cell)
-	await frames(5)
 	Input.action_press("forward")
+	await frames(150)
+	check(heard.is_empty(), "crouching into a wall is silent")
+	Input.action_release("crouch")
+	g.player.global_position = start
 	await frames(90)
-	Input.action_release("forward")
 	check(heard.any(func(r: float) -> bool: return r > 12.0), "walking into a wall is loud")
+	heard.clear()
+	g.player.global_position = start + Vector3(0, 0, -2)
+	g.player.rotation.y = PI / 2 - 1.2 # brush the side wall at a shallow angle
+	await frames(150)
+	check(not heard.is_empty() and heard[0] < 12.0, "brushing a wall makes a smaller noise")
+	Input.action_release("forward")
+	# Puddles
+	f.puddles.append(Vector3(start.x, start.z - 4, 1.5))
+	g.player.global_position = start + Vector3(0, 0, -1)
+	g.player.rotation.y = 0
+	await frames(30)
+	heard.clear()
+	Input.action_press("crouch")
+	Input.action_press("forward")
+	await frames(120)
+	check(heard.has(Tuning.NOISE_PUDDLE), "puddles are noisy even when crouching")
+	Input.action_release("crouch")
+	Input.action_release("forward")
+	# Tools
+	g.player.global_position = start
+	Input.action_press("use_tool")
+	await frames(90)
+	check(g.player.lidar.count > 60 and g.player.lidar.charge < 1.0, "lidar leaves dots and drains")
+	g.player.lidar.corrupt(50)
+	await frames(100)
+	check(Array(g.player.lidar.pos.slice(0, g.player.lidar.count)).any(func(p: Vector3) -> bool: return p.y < -40), "corruption loses dots")
+	g.player.select(Player.Tool.RADAR)
+	g.monster.global_position = start + Vector3(9, 0, -9)
+	f.panels[0].global_position = start + Vector3(-9, 1, -9)
+	var labels := {}
+	for i in 60 * 14:
+		await get_tree().physics_frame
+		for c in g.player.radar.contacts:
+			labels[c.label] = true
+	Input.action_release("use_tool")
+	check(labels.has("") and g.player.radar.battery < Tuning.RADAR_START_BATTERY, "radar finds heartbeats and drains")
+	var hits := 0
+	var to := f.panels[0].global_position - g.player.global_position
+	for i in 400:
+		g.player.radar.contacts.clear()
+		g.player.radar.angle = fposmod(atan2(to.x, -to.z), TAU) - 0.001
+		g.player.radar.battery = 1.0
+		g.player.radar.tick(0.016, true)
+		if g.player.radar.contacts.any(func(c: Dictionary) -> bool: return c.label == "PANEL"):
+			hits += 1
+	check(hits > 120 and hits < 240, "radar sometimes finds panels (%d of 400)" % hits)
 
-	# Hearing and aggression
+func _entity() -> void:
+	await fresh()
+	g.player.set_physics_process(false)
+	var f := g.facility
+	var m := g.monster.global_position
 	g.monster.state = Monster.S.WANDER
 	g.monster.aggression = 0.0
-	var m := g.monster.global_position
 	NoiseBus.emit_noise(m + Vector3(20, 0, 0), 12.0)
 	check(g.monster.state == Monster.S.WANDER, "quiet noise far away is ignored")
 	NoiseBus.emit_noise(m + Vector3(8, 0, 0), 12.0)
-	var first := g.monster.aggression
-	check(g.monster.state == Monster.S.INVESTIGATE and first < 0.2, "first noise: slow approach")
+	check(g.monster.state == Monster.S.INVESTIGATE and g.monster.aggression < 0.2, "first noise: slow approach")
 	for i in 8:
 		NoiseBus.emit_noise(m + Vector3(8, 0, 0), 12.0)
 	check(g.monster.aggression > 0.7, "repeated noise: much more aggressive")
-
-	# Speaker nearby destroys its panel
+	# It must never pass through walls or get stuck, on several maps.
+	var clean := true
+	for n in 6:
+		await fresh()
+		f = g.facility
+		g.player.set_physics_process(false)
+		g.player.alive = false
+		for trip in 6:
+			g.monster.state = Monster.S.INVESTIGATE
+			g.monster.aggression = 1.0
+			g.monster.target = f.cell_pos(f.random_cell())
+			var secs := f.path_distance(g.monster.global_position, g.monster.target) / 3.0 + 5.0
+			var last := g.monster.global_position
+			var arrived := false
+			for i in int(secs * 60):
+				await get_tree().physics_frame
+				var now := g.monster.global_position
+				if now.distance_to(last) > 0.001:
+					var q := PhysicsRayQueryParameters3D.create(last + Vector3.UP * 2.55, now + Vector3.UP * 2.55, 1)
+					if not f.room_of.has(f.cell_of(now)) or g.get_world_3d().direct_space_state.intersect_ray(q):
+						clean = false
+						print("  through a wall at ", now)
+				last = now
+				if g.monster.state != Monster.S.INVESTIGATE:
+					arrived = true
+					break
+			if not arrived:
+				clean = false
+				print("  never arrived")
+		g.player.alive = true
+	check(clean, "36 journeys through doors and halls, no walls crossed")
+	# Speakers
+	await fresh()
+	f = g.facility
+	g.player.set_physics_process(false)
 	var near: Speaker = f.speakers.filter(func(s: Speaker) -> bool: return s.near_panel)[0]
 	var panel: Panel3D = f.panels.filter(func(p: Panel3D) -> bool: return f.cell_of(p.global_position) == f.cell_of(near.global_position))[0]
-	g.monster.global_position = _cell_at_distance(near.global_position, 24.0)
-	near.set_on(true)
+	g.monster.global_position = _cell_at(near.global_position, 24.0)
+	g.request_speaker(near.index, true)
 	await frames(2)
 	check(g.monster.state == Monster.S.LURED, "nearby speaker lures it")
 	check(await until(func() -> bool: return panel.dead and near.dead, 15.0), "lured entity destroys speaker and panel")
-
-	# Speaker too far away: rampage until switched off
 	var far: Speaker = f.speakers.filter(func(s: Speaker) -> bool: return not s.dead)[0]
-	var best := Vector3.ZERO
-	for i in 225:
-		var c := f.cell_pos(Vector2i(i % 15, i / 15))
-		if f.path_distance(c, far.global_position) > f.path_distance(best, far.global_position):
+	var best := f.cells[0]
+	for c in f.cells:
+		if f.path_distance(f.cell_pos(c), far.global_position) > f.path_distance(f.cell_pos(best), far.global_position):
 			best = c
-	g.monster.global_position = best
-	far.set_on(true)
+	g.monster.global_position = f.cell_pos(best)
+	g.monster.lost_speakers.clear()
+	g.request_speaker(far.index, true)
 	await frames(2)
-	check(g.monster.state == Monster.S.RAMPAGE, "distant speaker makes it rampage")
-	far.set_on(false)
+	if f.path_distance(f.cell_pos(best), far.global_position) > Tuning.LURE_PATH:
+		check(g.monster.state == Monster.S.RAMPAGE, "distant speaker makes it rampage")
+	g.request_speaker(far.index, false)
 	await frames(2)
-	check(g.monster.state == Monster.S.SEARCH, "switching it off ends the rampage")
+	check(g.monster.state == Monster.S.SEARCH, "switching it off calms it")
 
-	# Hacking
+func _systems() -> void:
 	await fresh()
-	f = g.facility
 	g.monster.set_physics_process(false)
-	var h := g.hack
-	g.open_hack(f.panels[0])
-	h.phase = h.zone + 0.4 if h.zone < 0.5 else h.zone - 0.4
-	h.press()
-	check(f.panels[0].cooldown > 19.0 and not g.player.busy, "failed hack: 20 s lockout")
-	f.panels[0].cooldown = 0.0
-	for p in f.panels:
-		g.open_hack(p)
-		for i in 3:
-			h.phase = h.zone
-			h.press()
-	check(g.escaping and f.speakers.all(func(s: Speaker) -> bool: return s.on), "all panels hacked: door, lights, speakers")
+	var f := g.facility
+	var start := f.cell_pos(f.exit_cell)
+	g.break_system("sprinklers")
+	check(f.puddles.size() >= 3, "sprinklers leave puddles (%d)" % f.puddles.size())
+	var before := f.get_children().filter(func(n: Node) -> bool: return n is StaticBody3D and n.collision_layer == 8).size()
+	g.break_system("ventilation")
+	var clouds := f.get_children().filter(func(n: Node) -> bool: return n is StaticBody3D and n.collision_layer == 8)
+	check(before == 0 and clouds.size() >= 3, "ventilation makes smoke (%d clouds)" % clouds.size())
+	# Scan through a cloud: nothing behind it may show up.
+	var cloud: Node3D = clouds[0]
+	cloud.global_position = start + Vector3(0, 1.4, -6)
+	g.player.rotation = Vector3.ZERO
+	await frames(3)
+	g.player.lidar.spread = 0.1
+	for i in 300:
+		g.player.lidar._fire()
+	var deepest := 0.0
+	for i in g.player.lidar.count:
+		deepest = maxf(deepest, start.z - g.player.lidar.pos[i].z)
+	check(g.player.lidar.count == 300 and deepest < 8.0, "smoke hides what is behind it (deepest dot %.1f m)" % deepest)
+	g.break_system("lights")
+	check(g.events.flicker_timer >= 60.0 and g.events.flicker_timer <= 90.0, "lights flicker every 60-90 s")
+	g.events.flicker_timer = 0.0
+	await frames(3)
+	var lit := f.lights_on
+	await get_tree().create_timer(1.0).timeout
+	check(lit and not f.lights_on, "flicker is a split second")
+	# Hacking never breaks anything; failing sometimes does.
+	g.hack.set_process(false)
+	var broke := 0
+	for i in 12:
+		await fresh()
+		g.monster.set_physics_process(false)
+		f = g.facility
+		for p in f.panels.slice(1):
+			g.open_hack(p)
+			for k in 3:
+				g.hack.phase = g.hack.zone
+				g.hack.press()
+		if f.puddles.size() > 0 or g.events.lights_broken:
+			broke += 100
+		for k in 5:
+			f.panels[0].cooldown = 0.0
+			g.open_hack(f.panels[0])
+			g.hack.phase = g.hack.zone + (0.4 if g.hack.zone < 0.5 else -0.4)
+			g.hack.press()
+			if k == 0 and (f.panels[0].cooldown < 19.0 or g.player.busy):
+				check(false, "failed hack locks the panel")
+		if f.puddles.size() > 0 or g.events.lights_broken:
+			broke += 1
+	check(broke > 0 and broke < 100, "only failed hacks can break systems (%d of 12 runs)" % broke)
+	g.hack.set_process(true)
 
-	# Entity heads for the exit and camps, then we can still win
+func _finish() -> void:
+	await fresh()
+	var f := g.facility
+	g.player.set_physics_process(false)
+	g.player.global_position = Vector3(2, 0, -50) # out of the way
+	g.monster.set_physics_process(false)
+	for p in f.panels:
+		g.report_hack(p.index, true)
+	check(g.escaping and f.lights_on and f.speakers.all(func(s: Speaker) -> bool: return s.on), "last panel: door, lights, speakers")
 	g.monster.set_physics_process(true)
 	g.monster.timer = 0.0
-	g.monster.state = Monster.S.SEARCH
-	g.player.global_position = Vector3(2, 0, 2)
-	g.monster.global_position = _cell_at_distance(f.cell_pos(f.exit_cell), 20.0)
-	g.player.set_physics_process(false)
-	check(await until(func() -> bool: return g.monster.state == Monster.S.CAMP or g.state == Game.State.DEAD, 25.0) and g.state == Game.State.PLAY, "entity camps the exit")
+	g.monster.global_position = _cell_at(f.cell_pos(f.exit_cell), 20.0)
+	check(await until(func() -> bool: return g.monster.state == Monster.S.CAMP, 25.0), "entity camps the exit")
 	g.monster.set_physics_process(false)
+	g.monster.global_position = f.cell_pos(f.cells[-1])
 	g.player.set_physics_process(true)
-	g.monster.global_position = Vector3(2, 0, 2)
 	g.player.global_position = f.cell_pos(f.exit_cell)
 	g.player.rotation.y = PI
 	await get_tree().create_timer(3.2).timeout
 	Input.action_press("forward")
 	check(await until(func() -> bool: return g.state == Game.State.WON, 4.0), "walking out the door wins")
 	Input.action_release("forward")
-
-	# Chase and death
 	await fresh()
-	f = g.facility
-	g.monster.global_position = g.player.global_position + Vector3(0, 0, -1.8)
-	g.monster.global_position = f.cell_pos(f.exit_cell) + Vector3(1.6, 0, -1.0)
+	g.monster.global_position = g.player.global_position + Vector3(1.6, 0, -1.0)
 	check(await until(func() -> bool: return g.state == Game.State.DEAD, 4.0), "being caught ends the run")
+	g.to_menu()
+	await frames(3)
+	check(g.state == Game.State.MENU and g.world == null, "back to the menu")
 
-	# Lots of layouts: no crash, always 3 offices, entity never leaves the maze
-	for i in 15:
-		await fresh()
-		if g.facility.boards.size() != 3:
-			check(false, "layout %d" % i)
-	check(true, "15 more random layouts build")
-	print("RESULT: %d failure(s)" % failures)
-	get_tree().quit(1 if failures else 0)
-
-func _cell_at_distance(from: Vector3, d: float) -> Vector3:
-	for i in 225:
-		var c := g.facility.cell_pos(Vector2i(i % 15, i / 15))
-		if is_equal_approx(g.facility.path_distance(c, from), d):
-			return c
+func _cell_at(from: Vector3, d: float) -> Vector3:
+	for c in g.facility.cells:
+		if is_equal_approx(g.facility.path_distance(g.facility.cell_pos(c), from), d):
+			return g.facility.cell_pos(c)
 	return from

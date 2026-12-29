@@ -1,11 +1,25 @@
 # Lidar Horror (prototype)
 
+First-person horror stealth in total darkness. Made with Godot 4.8.
+
 Play: `godot --path .`   Edit: `godot -e --path .`
 
-- `scripts/tuning.gd`: every balance number (speeds, noise radii, timers)
+## Co-op (up to 4 players)
+
+Everyone needs the same version of this project. One player presses H to host
+and shares an address shown on screen; the others press J and type it in.
+This works directly on a home network. Over the internet the host must forward
+UDP port 24565, or everyone can use a VPN such as Tailscale.
+
+## Where things are
+
+- `scripts/tuning.gd`: every balance number (speeds, noise radii, chances, timers)
+- `scripts/game.gd`: menus, networking, winning and losing
+- `scripts/facility.gd`: building generation, puddles, smoke, lights
 - `scripts/monster.gd`: entity behaviour
-- `scripts/facility.gd`: maze generation and item placement
-- `scripts/random_events.gd`: radio bursts, ghost echoes, scan corruption
+- `scripts/random_events.gd`: radio bursts, ghost echoes, light flickers
 - `tools/make_audio.py`: generates the placeholder sounds (needs numpy)
 
-Tests: `godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn`
+## Checks
+
+`tests/run.sh` runs everything, including a three-player co-op session.

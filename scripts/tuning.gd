@@ -10,11 +10,15 @@ const ACCEL := 14.0
 const STAMINA_TIME := 6.0
 const STAMINA_REGEN := 0.6
 const MOUSE_SENS := 0.0022
-## Speed into a wall needed to count as a bang. Crouching never reaches it.
-const BUMP_SPEED := 1.8
+## Speed into a wall needed to count as touching it. Crouching is always silent.
+const BUMP_SPEED := 0.5
 
 # --- Noise: how far away the entity can hear each thing ---
-const NOISE_WALK := 5.0
+## Walking itself is silent. Touching a wall is not: a brush makes at least
+## NOISE_SCRAPE, a head-on walk NOISE_BUMP, and a sprint even more.
+const NOISE_SCRAPE := 6.0
+const NOISE_PUDDLE := 12.0
+const NOISE_PINGER := 10.0
 const NOISE_SPRINT := 14.0
 const NOISE_BUMP := 18.0
 const NOISE_CRANK := 12.0
@@ -40,6 +44,13 @@ const RADAR_BATTERY_TIME := 32.0
 const RADAR_START_BATTERY := 0.6
 const BATTERY_PICKUP := 0.4
 const RADAR_DOT_LIFE := 8.0
+## Chance per sweep that the radar also picks up a panel or an office board.
+const RADAR_INSTALLATION_CHANCE := 0.45
+const RADAR_INSTALLATION_LIFE := 20.0
+
+# --- Pinger (co-op only) ---
+const PINGER_COOLDOWN := 4.0
+const PINGER_DOT_LIFE := 10.0
 
 const TOOL_SWAP_TIME := 0.8
 
@@ -72,9 +83,16 @@ const HACK_COOLDOWN := 20.0
 const HACK_TIME := 12.0
 const HACK_LOCKS := 3
 
+# --- Secondary systems ---
+const BREAK_CHANCE_ENTITY := 0.65
+const BREAK_CHANCE_HACK_FAIL := 0.35
+const BREAK_SECTIONS := 3
+const FLICKER_MIN := 60.0
+const FLICKER_MAX := 90.0
+
 # --- World ---
 const EVENT_MIN := 35.0
 const EVENT_MAX := 80.0
 const BATTERIES := 9
-const MACHINES := 9
+const MACHINES := 4
 const ESCAPE_HEAD_START := 6.0

@@ -19,6 +19,10 @@ var stride := 0.0
 var limbs: Array[Node3D] = []
 var eyes := StandardMaterial3D.new()
 var growl: AudioStreamPlayer3D
+var prey: Player = null ## who it is chasing
+# In co-op only the host thinks; everyone else just follows these.
+var net_pos := Vector3.ZERO
+var net_yaw := 0.0
 
 func _ready() -> void:
 	sync_to_physics = false
@@ -29,10 +33,13 @@ func _ready() -> void:
 	growl = Sfx.loop_at("growl", self, -4.0, 22.0)
 	growl.position.y = 2.0
 	growl.play()
+	target = global_position
+	net_pos = global_position
+	if not multiplayer.is_server():
+		return
 	NoiseBus.noise_made.connect(hear)
 	for s in fac.speakers:
 		s.turned_on.connect(_on_speaker)
-	target = global_position
 
 func _build_body() -> void:
 	var skin := StandardMaterial3D.new()
@@ -79,12 +86,19 @@ func _on_speaker(s: Speaker) -> void:
 	else:
 		lost_speakers.erase(s)
 
-func can_see_player() -> bool:
-	var p := game.player
+## The closest survivor it can see, or null.
+func look() -> Player:
+	var best: Player = null
+	for p in game.living():
+		if can_see(p) and (best == null or global_position.distance_to(p.global_position) < global_position.distance_to(best.global_position)):
+			best = p
+	return best
+
+func can_see(p: Player) -> bool:
 	var eye := global_position + Vector3.UP * 2.2
 	var d := global_position.distance_to(p.global_position)
 	var reach := Tuning.SIGHT_DARK_CROUCHED if p.crouching else Tuning.SIGHT_DARK
-	if game.escaping:
+	if fac.lights_on: # alarm, or an emergency light flicker
 		reach = Tuning.SIGHT_RED_LIGHT
 	elif fac.in_office(p.global_position):
 		reach = Tuning.SIGHT_OFFICE
@@ -98,19 +112,26 @@ func can_see_player() -> bool:
 func _physics_process(dt: float) -> void:
 	if game.state != Game.State.PLAY:
 		return
+	if not multiplayer.is_server():
+		_follow_network(dt)
+		return
 	aggression = maxf(0.0, aggression - dt / Tuning.ENTITY_CALM_TIME)
 	timer -= dt
-	var sees := can_see_player()
-	if sees:
-		last_seen = game.player.global_position
+	var seen := look()
+	if seen:
+		prey = seen
+		last_seen = seen.global_position
 		unseen = 0.0
 		if state != S.CHASE:
 			state = S.CHASE
 			speaker = null
 			aggression = 1.0
-			Sfx.play_at("screech", self, global_position, 6.0, 50.0)
+			game.world_sound("screech", global_position, 6.0, 50.0)
 		if global_position.distance_to(last_seen) < Tuning.KILL_RANGE:
-			game.player_caught()
+			state = S.SEARCH
+			target = global_position
+			timer = 6.0
+			game.catch_player(seen)
 			return
 	elif state != S.CHASE:
 		if game.escaping:
@@ -136,8 +157,8 @@ func _physics_process(dt: float) -> void:
 		S.CHASE:
 			unseen += dt
 			# For a moment after losing sight it still knows which way you went.
-			if unseen < 0.8:
-				last_seen = game.player.global_position
+			if unseen < 0.8 and prey in game.living():
+				last_seen = prey.global_position
 			var there := move_to(last_seen, Tuning.ENTITY_CHASE_SPEED, dt)
 			if unseen > Tuning.LOSE_SIGHT_TIME or (there and unseen > 1.0):
 				if game.escaping:
@@ -152,12 +173,12 @@ func _physics_process(dt: float) -> void:
 			_smash_nearby_panels()
 			if move_to(target, Tuning.ENTITY_RAMPAGE_SPEED, dt):
 				target = fac.cell_pos(fac.random_cell())
-				Sfx.play_at("smash", self, global_position, 2.0, 45.0, randf_range(0.7, 1.0))
+				game.world_sound("smash", global_position, 2.0, 45.0, randf_range(0.7, 1.0))
 		S.SMASH:
 			rotation.y += sin(timer * 23.0) * dt * 14.0
 			if timer <= 0.0:
 				_smash_nearby_panels()
-				speaker.destroy()
+				game.entity_broke_speaker(speaker.index)
 				speaker = null
 				_start_search()
 		S.TO_EXIT:
@@ -191,7 +212,7 @@ func _check_speakers() -> void:
 		if state != S.RAMPAGE:
 			state = S.RAMPAGE
 			target = fac.cell_pos(fac.random_cell())
-			Sfx.play_at("screech", self, global_position, 6.0, 60.0, 0.8)
+			game.world_sound("screech", global_position, 6.0, 60.0, 0.8)
 	elif state in [S.LURED, S.SMASH, S.RAMPAGE]:
 		speaker = null
 		_start_search()
@@ -199,8 +220,8 @@ func _check_speakers() -> void:
 func _smash_nearby_panels() -> void:
 	for p in fac.panels:
 		if not p.dead and fac.cell_of(p.global_position) == fac.cell_of(global_position):
-			Sfx.play_at("smash", self, p.global_position, 6.0, 60.0)
-			p.destroy()
+			game.world_sound("smash", p.global_position, 6.0, 60.0)
+			game.entity_broke_panel(p.index)
 
 func _start_search() -> void:
 	state = S.SEARCH
@@ -208,8 +229,8 @@ func _start_search() -> void:
 	target = global_position
 
 func _new_wander() -> void:
-	if randf() < Tuning.WANDER_BIAS:
-		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(game.player.global_position), 4))
+	if randf() < Tuning.WANDER_BIAS and not game.living().is_empty():
+		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(game.living().pick_random().global_position), 4))
 	else:
 		target = fac.cell_pos(fac.random_cell())
 
@@ -219,21 +240,28 @@ func start_escape() -> void:
 	aggression = 1.0
 	if state != S.CHASE:
 		state = S.SEARCH
-	Sfx.play_at("screech", self, global_position, 8.0, 90.0, 0.7)
+	game.world_sound("screech", global_position, 8.0, 90.0, 0.7)
 
 # --- Movement ---
 
 ## Walk towards a point through the maze. Returns true on arrival.
-## Two connected cells always form a clear rectangle, so stepping from cell to
-## cell can never cut through a wall.
+## Two connected cells form a clear rectangle, so stepping from cell to cell can
+## never cut through a wall. Doorways are crossed through their middle.
 func move_to(p: Vector3, speed: float, dt: float) -> bool:
 	p.y = 0.0
 	var a := fac.cell_of(global_position)
 	var b := fac.cell_of(p)
 	var goal := p
-	if a != b and not fac.is_open(a, b):
-		var path := fac.path_cells(global_position, p)
-		goal = fac.cell_pos(Vector2i(path[1]))
+	if a != b:
+		var next := b
+		if not fac.is_open(a, b):
+			var path := fac.path_cells(global_position, p)
+			if path.size() < 2:
+				return true # nowhere to go
+			next = Vector2i(path[1])
+			goal = fac.cell_pos(next)
+		if fac.is_door(a, next):
+			goal = fac.cell_pos(a).lerp(fac.cell_pos(next), 0.6)
 	var to := goal - global_position
 	to.y = 0.0
 	if goal == p and to.length() < 0.25:
@@ -242,11 +270,24 @@ func move_to(p: Vector3, speed: float, dt: float) -> bool:
 	global_position += step
 	if to.length() > 0.05:
 		rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), minf(1.0, dt * 8.0))
-	stride += step.length()
+	_stomp(step.length())
+	return false
+
+func _stomp(moved: float) -> void:
+	stride += moved
 	if stride > 1.3:
 		stride = 0.0
 		Sfx.play_at("stomp", self, global_position, 0.0, 26.0, randf_range(0.85, 1.05))
-	return false
+		if fac.in_puddle(global_position): # water gives it away too
+			Sfx.play_at("splash", self, global_position, 0.0, 26.0, 0.7)
+
+func _follow_network(dt: float) -> void:
+	var from := global_position
+	global_position = net_pos if from.distance_to(net_pos) > 5.0 else from.lerp(net_pos, minf(1.0, dt * 12.0))
+	rotation.y = lerp_angle(rotation.y, net_yaw, minf(1.0, dt * 12.0))
+	eyes.albedo_color = Color(0.8, 0.05, 0.02) if state == S.CHASE else Color.BLACK
+	_stomp(from.distance_to(global_position))
+	_animate()
 
 func _animate() -> void:
 	var swing := sin(stride / 1.3 * TAU) * 0.5

@@ -1,7 +1,7 @@
 class_name Panel3D
 extends StaticBody3D
 ## Exit lockdown panel. Hack it, or have the entity smash it.
-signal destroyed
+var index := 0
 var dead := false
 var cooldown := 0.0
 var led := StandardMaterial3D.new()
@@ -41,7 +41,6 @@ func interact(game: Game) -> void:
 func fail() -> void:
 	cooldown = Tuning.HACK_COOLDOWN
 	Sfx.play_at("buzzer", self, global_position, 6.0, 70.0)
-	NoiseBus.emit_noise(global_position, Tuning.NOISE_HACK_FAIL, true)
 
 func destroy() -> void:
 	if dead:
@@ -49,4 +48,3 @@ func destroy() -> void:
 	dead = true
 	led.albedo_color = Color.BLACK
 	Sfx.play_at("power_down", self, global_position, 4.0, 60.0)
-	destroyed.emit()

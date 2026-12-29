@@ -1,6 +1,7 @@
 class_name Speaker
 extends StaticBody3D
 signal turned_on(s: Speaker)
+var index := 0
 var label := ""
 var near_panel := false
 var on := false

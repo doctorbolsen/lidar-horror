@@ -35,7 +35,7 @@ func _ready() -> void:
 	var dots := MultiMeshInstance3D.new()
 	dots.multimesh = mm
 	dots.top_level = true
-	dots.custom_aabb = AABB(Vector3(-10, -5, -10), Vector3(90, 15, 90))
+	dots.custom_aabb = AABB(Vector3(-10, -5, -10), Vector3(130, 15, 130))
 	dots.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(dots)
 	var bm := BoxMesh.new()
@@ -70,6 +70,7 @@ func tick(dt: float, firing: bool, cranking: bool) -> void:
 			_crank_noise = 0.35
 			Sfx.play("crank", -8.0, randf_range(0.95, 1.05))
 			player.make_noise(Tuning.NOISE_CRANK)
+			player.game.shared_sound("crank", player.global_position, -8.0, false)
 	glitching = heat > Tuning.LIDAR_CORRUPT_HEAT and firing
 	if glitching:
 		_corrupt_in -= dt
@@ -84,10 +85,22 @@ func _fire() -> void:
 	var r := sqrt(randf()) * spread
 	var dir := (cam.global_basis * Vector3(cos(a) * r, sin(a) * r, -1.0)).normalized()
 	var from := cam.global_position
-	var q := PhysicsRayQueryParameters3D.create(from, from + dir * Tuning.LIDAR_RANGE, 1 | 4)
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	var space := get_world_3d().direct_space_state
+	# Walls, other survivors, and the entity.
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * Tuning.LIDAR_RANGE, 1 | 2 | 4, [player.get_rid()])
+	var hit := space.intersect_ray(q)
 	var end: Vector3 = hit.position if hit else from + dir * Tuning.LIDAR_RANGE
-	if hit:
+	# Smoke stops the beam somewhere inside the cloud, hiding what is behind it.
+	q.collision_mask = 8
+	q.hit_from_inside = true
+	var smoke := space.intersect_ray(q)
+	if smoke:
+		var depth := from.distance_to(smoke.position) + randf_range(0.3, 1.6)
+		if depth < from.distance_to(end):
+			end = from + dir * depth
+			hit = smoke
+	# Water swallows the beam: a puddle shows up as a hole in the scanned floor.
+	if hit and not (end.y < 0.05 and player.game.facility.in_puddle(end)):
 		add_dot(end)
 	var muzzle := cam.global_position + cam.global_basis * Vector3(0.22, -0.2, -0.3)
 	var len := muzzle.distance_to(end)
@@ -102,6 +115,13 @@ func add_dot(p: Vector3) -> void:
 	next = (next + 1) % Tuning.LIDAR_MAX_DOTS
 	count = mini(count + 1, Tuning.LIDAR_MAX_DOTS)
 	mm.visible_instance_count = count
+
+## Forget dots on floor that has just flooded.
+func wash_away() -> void:
+	for i in count:
+		if pos[i].y > -1.0 and pos[i].y < 0.05 and player.game.facility.in_puddle(pos[i]):
+			pos[i] = Vector3(0, -50, 0)
+			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pos[i]))
 
 ## Scramble a run of dots, then lose them for good.
 func corrupt(amount: int) -> void:

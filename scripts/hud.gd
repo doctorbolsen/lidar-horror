@@ -5,8 +5,8 @@ var end_time := 0.0
 var font: Font
 
 const CONTROLS := [
-	"WASD  move          Shift  sprint (loud)          Ctrl / C  crouch (silent)",
-	"1  lidar     2  radar     Q  swap          Hold left mouse  use tool",
+	"WASD  move          Shift  sprint (loud)          Ctrl / C  crouch (silent, even against walls)",
+	"1  lidar     2  radar     3  pinger (co-op)     Q  swap          Hold left mouse  use tool",
 	"Hold R  crank the lidar (noisy)          Mouse wheel  beam spread",
 	"E  interact          Esc  pause",
 ]
@@ -34,23 +34,60 @@ func _draw() -> void:
 			_text("LIDAR HORROR", size.y * 0.27, 54, Color.WHITE)
 			_text("Break the lockdown panels, then get out. It hunts by sound.", size.y * 0.35, 18, Color(0.65, 0.65, 0.65))
 			_controls(size.y * 0.48)
-			_text("Enter to begin     Esc to quit", size.y * 0.85, 20, Color(0.9, 0.3, 0.25))
+			_text(game.menu_note, size.y * 0.76, 17, Color(0.8, 0.7, 0.4))
+			_text("Enter  play solo          H  host co-op          J  join co-op          X  quit", size.y * 0.85, 20, Color(0.9, 0.3, 0.25))
+		Game.State.LOBBY:
+			draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK)
+			_text("CO-OP", size.y * 0.27, 40, Color.WHITE)
+			if game.multiplayer.is_server():
+				_text("%d of %d players here" % [game.lobby_size(), Game.MAX_PLAYERS], size.y * 0.4, 22, Color.WHITE)
+				_text("Friends join with one of these addresses:", size.y * 0.5, 16, Color(0.6, 0.6, 0.6))
+				_text("     ".join(_addresses()), size.y * 0.56, 22, Color(0.5, 0.9, 0.85))
+				_text("Enter to start     Esc to cancel", size.y * 0.8, 18, Color(0.9, 0.3, 0.25))
+			else:
+				_text(game.menu_note, size.y * 0.45, 20, Color.WHITE)
+				_text("Esc to leave", size.y * 0.8, 18, Color(0.7, 0.7, 0.7))
 		Game.State.PLAY:
-			_draw_play()
-		Game.State.PAUSED:
-			draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.85))
-			_text("PAUSED", size.y * 0.27, 40, Color.WHITE)
-			_controls(size.y * 0.42)
-			_text("Esc to resume     X to quit", size.y * 0.8, 18, Color(0.7, 0.7, 0.7))
+			if not game.player.alive or game.player.escaped:
+				_draw_spectator()
+			else:
+				_draw_play()
+			if game.paused:
+				draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.85))
+				_text("PAUSED" if not game.co_op() else "MENU (the game is still running)", size.y * 0.27, 40, Color.WHITE)
+				_controls(size.y * 0.42)
+				_text("Esc to resume     X to leave", size.y * 0.8, 18, Color(0.7, 0.7, 0.7))
 		Game.State.DEAD:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, clampf(end_time - 0.9, 0, 1)))
 			if end_time > 1.6:
-				_text("IT FOUND YOU", size.y * 0.42, 48, Color(0.8, 0.1, 0.08))
-				_text("Enter for a new facility     Esc to quit", size.y * 0.58, 18, Color(0.7, 0.7, 0.7))
+				_text("IT FOUND YOU" if not game.co_op() else "IT FOUND ALL OF YOU", size.y * 0.42, 48, Color(0.8, 0.1, 0.08))
+				_text(_again(), size.y * 0.58, 18, Color(0.7, 0.7, 0.7))
 		Game.State.WON:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, clampf(end_time, 0, 1)))
 			_text("YOU GOT OUT", size.y * 0.42, 48, Color.BLACK)
-			_text("%d:%02d   Enter to go again     Esc to quit" % [int(game.run_time) / 60, int(game.run_time) % 60], size.y * 0.58, 18, Color(0.2, 0.2, 0.2))
+			_text("%d:%02d     %s" % [int(game.run_time) / 60, int(game.run_time) % 60, _again()], size.y * 0.58, 18, Color(0.2, 0.2, 0.2))
+
+func _again() -> String:
+	return "Enter for a new facility     Esc for menu" if game.multiplayer.is_server() else "Waiting for the host     Esc for menu"
+
+## Addresses other computers are likely to be able to reach.
+func _addresses() -> PackedStringArray:
+	var out := PackedStringArray()
+	for a in IP.get_local_addresses():
+		if a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254."):
+			out.append(a)
+	return out
+
+func _draw_spectator() -> void:
+	var who := game.watching()
+	if game.dead_for < 2.0 and not game.player.escaped:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, clampf(game.dead_for - 0.9, 0, 1)))
+		return
+	_text("YOU ESCAPED" if game.player.escaped else "YOU ARE DEAD", size.y * 0.1, 26, Color(0.8, 0.8, 0.8))
+	if who:
+		_text("Watching player %d" % who.number, size.y * 0.15, 16, Color(0.6, 0.6, 0.6))
+	if game.message_left > 0.0:
+		_text(game.message, size.y * 0.2, 22, Color(1, 1, 1, minf(1.0, game.message_left)))
 
 func _controls(y: float) -> void:
 	for i in CONTROLS.size():
@@ -60,8 +97,8 @@ func _draw_play() -> void:
 	var p := game.player
 	var c := size / 2
 	for contact in p.radar.contacts:
-		var fade: float = 1.0 - contact.age / Tuning.RADAR_DOT_LIFE
-		_marker(contact.pos, Color(1, 0.25, 0.2, fade), "%d m" % int(p.global_position.distance_to(contact.pos)))
+		var fade: float = 1.0 - contact.age / contact.life
+		_marker(contact.pos, Color(contact.color, fade), "%s %d m" % [contact.label, int(p.global_position.distance_to(contact.pos))])
 	if game.escaping:
 		_marker(game.facility.cell_pos(game.facility.exit_cell) + Vector3(0, 1.5, 2), Color(0.5, 1, 0.6), "EXIT")
 	draw_circle(c, 1.5, Color(1, 1, 1, 0.5))
@@ -74,6 +111,9 @@ func _draw_play() -> void:
 		_bar(base, "charge" if p.lidar.charge > 0.0 else "charge: hold R to crank", p.lidar.charge, Color.WHITE)
 		var hot := p.lidar.heat > Tuning.LIDAR_CORRUPT_HEAT
 		_bar(base + Vector2(0, 32), "OVERHEATING: SCAN DATA CORRUPTING" if p.lidar.glitching else "heat", p.lidar.heat, Color(1, 0.35, 0.2) if hot else Color(0.7, 0.55, 0.3))
+	elif p.tool == Player.Tool.PINGER:
+		draw_string(font, base + Vector2(0, -30), "PINGER", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.45, 0.7, 1.0))
+		_bar(base, "ready: everyone's device will chirp" if p.ping_cool <= 0.0 else "recharging", 1.0 - p.ping_cool / Tuning.PINGER_COOLDOWN, Color(0.45, 0.7, 1.0))
 	else:
 		draw_string(font, base + Vector2(0, -30), "RADAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 0.4, 0.35))
 		_bar(base, "battery" if p.radar.battery > 0.0 else "battery: empty", p.radar.battery, Color(0.4, 0.9, 0.5))
