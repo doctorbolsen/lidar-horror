@@ -1,0 +1,80 @@
+class_name Tuning
+## Every balance number worth fiddling with lives here.
+## Distances are metres, times are seconds. One maze cell is 4 m.
+
+# --- Player ---
+const WALK_SPEED := 2.8
+const CROUCH_SPEED := 1.4
+const SPRINT_SPEED := 5.0
+const ACCEL := 14.0
+const STAMINA_TIME := 6.0
+const STAMINA_REGEN := 0.6
+const MOUSE_SENS := 0.0022
+## Speed into a wall needed to count as a bang. Crouching never reaches it.
+const BUMP_SPEED := 1.8
+
+# --- Noise: how far away the entity can hear each thing ---
+const NOISE_WALK := 5.0
+const NOISE_SPRINT := 14.0
+const NOISE_BUMP := 18.0
+const NOISE_CRANK := 12.0
+const NOISE_RADIO := 45.0
+const NOISE_HACK_FAIL := 60.0
+
+# --- Lidar ---
+const LIDAR_BEAMS_PER_SEC := 110.0
+const LIDAR_CHARGE_TIME := 16.0
+const LIDAR_CRANK_TIME := 4.5
+const LIDAR_RANGE := 28.0
+const LIDAR_MAX_DOTS := 40000
+const LIDAR_HEAT_TIME := 14.0
+const LIDAR_COOL_TIME := 18.0
+## Above this heat, dots start to corrupt and vanish.
+const LIDAR_CORRUPT_HEAT := 0.75
+const LIDAR_CORRUPT_DOTS := 350
+
+# --- Radar ---
+const RADAR_SWEEP_TIME := 5.0
+const RADAR_RANGE := 32.0
+const RADAR_BATTERY_TIME := 32.0
+const RADAR_START_BATTERY := 0.6
+const BATTERY_PICKUP := 0.4
+const RADAR_DOT_LIFE := 8.0
+
+const TOOL_SWAP_TIME := 0.8
+
+# --- Entity ---
+const ENTITY_WANDER_SPEED := 1.3
+const ENTITY_SLOW := 1.4
+const ENTITY_FAST := 4.4
+const ENTITY_CHASE_SPEED := 4.5
+const ENTITY_RAMPAGE_SPEED := 5.2
+## Seconds for a full aggression bar to calm down to nothing.
+const ENTITY_CALM_TIME := 80.0
+const SIGHT_DARK := 4.5
+const SIGHT_DARK_CROUCHED := 2.6
+const SIGHT_OFFICE := 9.0
+const SIGHT_RED_LIGHT := 18.0
+const LOSE_SIGHT_TIME := 3.0
+const KILL_RANGE := 1.3
+## Chance that an idle wander drifts towards the player's part of the map.
+const WANDER_BIAS := 0.35
+
+# --- Speakers (measured along the corridors, not through walls) ---
+const LURE_PATH := 44.0
+## A confused, rampaging entity finds the speaker if it blunders this close.
+const FIND_PATH := 10.0
+
+# --- Panels ---
+const PANELS_MIN := 3
+const PANELS_MAX := 5
+const HACK_COOLDOWN := 20.0
+const HACK_TIME := 12.0
+const HACK_LOCKS := 3
+
+# --- World ---
+const EVENT_MIN := 35.0
+const EVENT_MAX := 80.0
+const BATTERIES := 9
+const MACHINES := 9
+const ESCAPE_HEAD_START := 6.0
