@@ -1,33 +1,56 @@
 class_name MenuRows
 ## What every menu shares: how a row looks, and how the keyboard gets about.
 
-const WHITE := Color(1, 1, 1)
-const PALE := Color(0.62, 0.69, 0.78)
-const NOTE := Color(0.75, 0.8, 0.88)
-const DIM := Color(0.5, 0.56, 0.64)
-const RED := Color(1.0, 0.28, 0.2)
-const INK := Color(0.0, 0.005, 0.015)
+const WHITE := Style.BONE
+const PALE := Color(0.72, 0.71, 0.65)
+const NOTE := Color(0.70, 0.69, 0.63)
+const DIM := Color(0.62, 0.62, 0.57)
+const RED := Color(0.78, 0.18, 0.11)
+const AMBER := Color(0.80, 0.55, 0.22)
+const INK := Color(0.012, 0.012, 0.011)
+const PRESS := 0.07 ## seconds a plate takes to go in
 
-## A line of a menu. The chosen one gets a red bar and a glow that fades to the right.
-static func row(on: CanvasItem, r: Rect2, text: String, chosen: bool, note := "", soft := 1.0, note_x := 230.0, px := 26) -> void:
-	var font := ThemeDB.fallback_font
+static var pointer := Vector2.ZERO ## where the mouse is, from its own events; the options page keeps it
+static var _moved := 0 ## when the choice last changed, in ticks
+
+## How far in the chosen plate is, 0 to 1.
+static func pushed() -> float:
+	return clampf((Time.get_ticks_msec() - _moved) / 1000.0 / PRESS, 0.0, 1.0)
+
+## One line of a menu: a steel plate, exactly as big as `r`. The chosen one is pushed
+## in and its lamp is lit. A note goes on tape beside it, or on the plate at note_x.
+static func row(on: CanvasItem, r: Rect2, text: String, chosen: bool, note := "", note_x := -1.0, px := 26) -> void:
+	var kind := int(r.position.y) + text.length()
+	var at := r.position + Vector2(20, r.size.y / 2 + px * 0.35)
 	if chosen:
-		var glow := Color(0.75, 0.1, 0.07, 0.42 * soft)
-		var gone := Color(glow, 0.0)
-		on.draw_polygon([r.position, r.position + Vector2(r.size.x, 0), r.end, r.position + Vector2(0, r.size.y)], [glow, gone, gone, glow])
-		on.draw_rect(Rect2(r.position, Vector2(4, r.size.y)), Color(RED, soft))
-		on.draw_string(font, r.position + Vector2(note_x, r.size.y * 0.66), note, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(NOTE, 0.85 * soft))
-	on.draw_string(font, r.position + Vector2(20 if chosen else 12, r.size.y / 2 + px * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(WHITE if chosen else PALE, soft))
+		var give := pushed()
+		on.draw_rect(r, Color(0.01, 0.01, 0.01))
+		Style.plate(on, r.grow(-2.0 * give), lerpf(0.8, 0.27, give), kind, true)
+		var lamp := minf(8.0, r.size.y * 0.16)
+		Style.lamp(on, r.position + Vector2(20, r.size.y / 2 + 1), 1.0 if give >= 1.0 else 0.0, lamp)
+		Style.stencil(on, at + Vector2(18 * give, give), text, px, Color(0.86, 0.84, 0.77), Color(0.14, 0.13, 0.12), kind)
+		if note != "" and note_x < 0.0:
+			Style.tape(on, Vector2(r.end.x + 14, r.get_center().y - 13), note)
+	else:
+		Style.plate(on, r, 0.8, kind)
+		Style.stencil(on, at, text, px, Color(0.045, 0.045, 0.04), Color(0.42, 0.42, 0.40), kind)
+	if note != "" and note_x >= 0.0:
+		on.draw_string(Style.BODY, r.position + Vector2(note_x, r.size.y / 2 + 6), note, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink(chosen))
 
-static func words(on: CanvasItem, p: Vector2, text: String, px := 15, col := DIM) -> void:
-	on.draw_string(ThemeDB.fallback_font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
+## What to write with on a plate.
+static func ink(chosen: bool) -> Color:
+	return WHITE if chosen else Color(0.06, 0.06, 0.055)
 
-static func width(text: String, px: int) -> float:
-	return ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+static func words(on: CanvasItem, p: Vector2, text: String, px := 15, col := DIM, font: Font = Style.BODY) -> void:
+	on.draw_string(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
 
-## The dark behind a menu: solid on the left, where the words are.
-static func shade(on: CanvasItem, size: Vector2, left := 0.94, right := 0.6) -> void:
-	on.draw_polygon([Vector2.ZERO, Vector2(size.x, 0), size, Vector2(0, size.y)], [Color(INK, left), Color(INK, right), Color(INK, right), Color(INK, left)])
+static func width(text: String, px: int, font: Font = Style.BODY) -> float:
+	return Style.wide_of(text, px, font)
+
+## A cabinet door for a menu to hang on, and the dark round it.
+static func door(on: CanvasItem, size: Vector2, x: float, wide: float, dark := 0.72) -> void:
+	on.draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, dark))
+	Style.panel(on, Rect2(x - 30, 18, wide + 60, size.y - 36))
 
 ## Which way a key press moves through a menu: the arrows, or whatever you walk with.
 static func way(e: InputEvent) -> Vector2i:
@@ -46,8 +69,11 @@ static func click(e: InputEvent) -> bool:
 
 ## Menu noises go on while the world is paused, unlike everything in Sfx.
 static func tick(by: Node, id := "tick") -> void:
+	if id == "tick":
+		_moved = Time.get_ticks_msec()
 	var p := AudioStreamPlayer.new()
 	p.stream = Sfx.stream(id)
+	p.bus = "interface"
 	p.volume_db = -16.0 if id == "tick" else -8.0
 	p.pitch_scale = 0.8 if id == "tick" else 1.0
 	by.add_child(p)

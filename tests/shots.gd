@@ -175,7 +175,7 @@ func _new() -> void:
 	while g.facility.airlocks.is_empty():
 		await begin()
 	var f := g.facility
-	var third := f.boards[2]
+	var third := f.boards[1]
 	g.break_system("ventilation")
 	g.message_left = 0
 	g.open_board(third)
@@ -293,7 +293,7 @@ func _fps() -> void:
 	g.skip_intro = false
 	seed(5)
 	g.start()
-	for t: float in [2.6, 6.2]:
+	for t: float in [2.6, 16.0]:
 		while g.intro.clock < t:
 			await get_tree().process_frame
 		print("fps opening at %d s  %d" % [t, Engine.get_frames_per_second()])
@@ -414,7 +414,7 @@ func _story() -> void:
 	g.skip_intro = false
 	seed(3)
 	g.start()
-	for t: float in [1.5, 2.6, 3.0, 3.3, 3.6, 3.75, 3.85, 3.95, 4.1, 4.4, 4.9, 5.4, 6.1, 7.6, 9.7, 11.35, 11.65, 12.2]:
+	for t: float in [1.5, 3.4, 6.0, 9.4, 10.5, 11.3, 12.5, 13.3, 14.4, 15.6, 17.2, 18.1, 18.35, 18.6, 19.4, 20.6, 22.1, 25.9, 26.2, 26.7]:
 		while g.intro and g.intro.clock < t:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
@@ -441,7 +441,7 @@ func _story() -> void:
 	await wait(5.0)
 	await snap("y_won2")
 
-## The flooded room, the echo test chamber, and the building's lights overloaded.
+## The echo test chamber, and the building's lights overloaded.
 func _depths() -> void:
 	seed(5)
 	await begin()
@@ -449,21 +449,10 @@ func _depths() -> void:
 	g.god = true
 	g._cheat_key(KEY_F2)
 	g.message_left = 0.0
-	var top: Vector2i = f.stairs.keys()[0]
-	var up: Vector2i = f.stairs[top]
-	var deep: Rect2i = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.FLOODED)[0].rect
 	var still: Rect2i = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.ANECHOIC)[0].rect
-	var far := deep.position
-	for x in deep.size.x:
-		for y in deep.size.y:
-			var c := deep.position + Vector2i(x, y)
-			if not f.stairs.has(c) and Vector2(c).distance_to(top) > Vector2(far).distance_to(top) or f.stairs.has(far):
-				far = c
-	var views := {"steps": [top + up, top - up], "deep": [top - up, far], "back": [far, top - up], "echo": [still.position, still.end - Vector2i.ONE]}
+	var views := {"echo": [still.position, still.end - Vector2i.ONE]}
 	for id: String in views:
 		await stand(f.cell_pos(views[id][0]), f.cell_pos(views[id][1]))
-		if id == "steps":
-			g.player.cam.rotation.x = -0.35
 		await snap("d_" + id + "_seen")
 		g._cheat_key(KEY_F2)
 		g.player.lidar.mm.visible_instance_count = 0

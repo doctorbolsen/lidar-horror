@@ -4,7 +4,7 @@ extends Control
 
 const TITLE_SIZE := Vector2(1000, 170)
 const ITEMS := ["PLAY", "TUTORIAL", "HOST CO-OP", "JOIN CO-OP", "OPTIONS", "CONTROLS", "QUIT"]
-const NOTES := ["Alone, in a new facility", "The basics, on a small map", "Up to four players, on your network", "Enter a friend's address", "", "", ""]
+const NOTES := ["One person", "Induction", "Up to four, on your network", "Enter an address", "", "", ""]
 const CYCLE := 26.0 ## seconds between the lamp failing
 
 var game: Game
@@ -17,6 +17,9 @@ var letters := ColorRect.new()
 var choice := 0
 var age := 0.0
 var _mouse := Vector2.ZERO
+var _starts: Array[float] = []
+var _out := -1 ## the letter that has gone dark
+var _out_for := 7.0 ## until that changes
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -28,13 +31,12 @@ func _ready() -> void:
 	page.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(page)
 	var face := FontVariation.new()
-	face.base_font = get_theme_default_font()
-	face.variation_embolden = 0.9
-	face.spacing_glyph = 9
+	face.base_font = Style.HEAD
+	face.spacing_glyph = 10
 	var words := Label.new()
 	words.text = "DETECTION"
 	words.add_theme_font_override("font", face)
-	words.add_theme_font_size_override("font_size", 128)
+	words.add_theme_font_size_override("font_size", 142)
 	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	words.size = TITLE_SIZE
 	page.add_child(words)
@@ -46,6 +48,9 @@ func _ready() -> void:
 	letters.size = TITLE_SIZE
 	letters.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(letters)
+	for i in words.text.length() + 1: # where each letter begins, to put one out
+		_starts.append((face.get_string_size(words.text.left(i), HORIZONTAL_ALIGNMENT_LEFT, -1, 142).x - 4.0) / TITLE_SIZE.x)
+	Style.entry(game.address)
 
 ## Called every frame, and whenever the state changes.
 func sync() -> void:
@@ -91,6 +96,11 @@ func _process(dt: float) -> void:
 	var beat := fmod(age, CYCLE)
 	letters.material.set_shader_parameter("age", age)
 	letters.material.set_shader_parameter("glitch", 1.0 if beat > CYCLE - 1.55 and beat < CYCLE - 1.35 else 0.0)
+	_out_for -= dt # now and then one letter drops out, and comes back
+	if _out_for < 0.0:
+		_out = -1 if _out >= 0 else randi() % 9
+		_out_for = randf_range(0.25, 1.1) if _out >= 0 else randf_range(6.0, 19.0)
+	letters.material.set_shader_parameter("dark", Vector2(_starts[_out], _starts[_out + 1]) if _out >= 0 else Vector2(-1, -1))
 	# A slow drift, as if somebody were standing there
 	cam.position = Vector3(-5.2 + 0.5 * sin(age * 0.11), 1.75 + 0.12 * sin(age * 0.17), 17.5 + 0.6 * sin(age * 0.07))
 	cam.look_at(Vector3(-2.6 + 0.2 * sin(age * 0.09), 3.35, 4.0))
@@ -106,19 +116,19 @@ func _process(dt: float) -> void:
 	if fail > 0.36 and fail < 1.1:
 		guest.walk(0.0, dt, false, false)
 	# Choosing by mouse
-	if get_local_mouse_position() != _mouse:
-		_mouse = get_local_mouse_position()
+	if MenuRows.pointer != _mouse:
+		_mouse = MenuRows.pointer
 		for i in ITEMS.size():
 			if _row(i).has_point(_mouse) and i != choice and not covered() and game.state == Game.State.MENU:
 				_move_to(i)
 	queue_redraw()
 
 func _row(i: int) -> Rect2:
-	return Rect2(Vector2(maxf(40.0, size.x * 0.055), size.y * 0.44 + i * 43), Vector2(480, 40))
+	return Rect2(Vector2(maxf(40.0, size.x * 0.055), size.y * 0.43 + i * 44), Vector2(300, 40))
 
 func _move_to(i: int) -> void:
 	choice = posmod(i, ITEMS.size())
-	Sfx.play("tick", -16.0, 0.8)
+	MenuRows.tick(self)
 
 ## The options are open in front of it.
 func covered() -> bool:
@@ -127,9 +137,13 @@ func covered() -> bool:
 func _unhandled_input(e: InputEvent) -> void:
 	if game.state != Game.State.MENU or backdrop == null or covered():
 		return
-	if MenuRows.click(e) and _row(choice).has_point(_mouse):
-		get_viewport().set_input_as_handled()
-		choose()
+	if MenuRows.click(e):
+		for i in ITEMS.size():
+			if _row(i).has_point(MenuRows.pointer) and not game.address.visible:
+				get_viewport().set_input_as_handled()
+				choice = i
+				choose()
+				break
 	elif MenuRows.enter(e):
 		get_viewport().set_input_as_handled()
 		choose()
@@ -138,7 +152,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		_move_to(choice + MenuRows.way(e).y)
 
 func choose() -> void:
-	Sfx.play("key", -8.0)
+	MenuRows.tick(self, "key")
 	match choice:
 		0: game.start()
 		1: game.start_tutorial()
@@ -149,7 +163,6 @@ func choose() -> void:
 		6: get_tree().quit()
 
 func _draw() -> void:
-	var font := get_theme_default_font()
 	# Darker on the left, where the words are
 	var ink := Color(0.0, 0.005, 0.015)
 	var clear := Color(ink, 0.0)
@@ -161,11 +174,20 @@ func _draw() -> void:
 		return
 	if covered():
 		return
-	var soft := clampf(age - 1.2, 0.0, 1.0)
 	var left := _row(0).position.x
-	draw_string(font, Vector2(left + 6, size.y * 0.10 + 190), "It is blind.  When it clicks, keep still.", HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(0.68, 0.76, 0.86, soft))
+	for i in 2: # the angle iron they are bolted to
+		var last := _row(ITEMS.size() - 1).end.y
+		Style.plate(self, Rect2(left + 30 + i * 220, _row(0).position.y - 14, 20, last - _row(0).position.y + 28), 0.35, 8 + i)
 	for i in ITEMS.size():
-		MenuRows.row(self, _row(i), ITEMS[i], i == choice, NOTES[i], soft)
-	draw_string(font, Vector2(left + 6, size.y - 34), "Arrows or mouse to choose     [Enter] select", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.5, 0.56, 0.64, soft))
+		var drop := (age - 0.9 - i * 0.06) / 0.07 # they are slammed on one after another
+		if drop > 0.0:
+			var r := _row(i)
+			r.position.y -= 10.0 * (1.0 - minf(1.0, drop))
+			MenuRows.row(self, r, ITEMS[i], i == choice, "" if game.address.visible else NOTES[i], -1.0, 24)
+	MenuRows.words(self, Vector2(left + 2, size.y - 24), "Arrows or mouse to choose     [Enter] select", 14, MenuRows.PALE)
 	if game.menu_note != "":
-		draw_string(font, Vector2(left + 6, size.y - 62), game.menu_note, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(1.0, 0.75, 0.4))
+		Style.tape(self, Vector2(left + 340, size.y - 48), game.menu_note, 17)
+	if game.address.visible:
+		var r := game.address.get_rect()
+		Style.panel(self, r.grow_individual(44, 74, 44, 40), 0.42)
+		Style.stencil(self, r.position + Vector2(-8, -24), ITEMS[3], 30)

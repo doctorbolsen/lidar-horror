@@ -39,7 +39,7 @@ func _model(k: Kit) -> void:
 	k.solid_box(Vector3.ZERO, Vector3(0.14, 0.07, 0.27))
 
 func prompt() -> String:
-	return "[%s] Take the tracker" % Settings.key("interact")
+	return "[%s] Take" % Settings.key("interact")
 
 func interact(game: Game) -> void:
 	game.request_tracker()

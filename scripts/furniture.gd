@@ -80,6 +80,7 @@ static func _call(kind: String, k: Kit, rng: RandomNumberGenerator, v: int) -> v
 		"portal": _portal(k)
 		"console": _console(k, v)
 		"chair": _chair(k, Vector3.ZERO, 0.0)
+		"dev_shelves", "dev_bench", "dev_cases", "dev_cradle": Research.build(kind, k, rng, v)
 		_: Heavy.build(kind, k, rng, v)
 
 # Shared looks

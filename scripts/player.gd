@@ -27,8 +27,13 @@ var step_dist := 0.0
 var bump_cool := 0.0
 var crank_noise := 0.0
 var wet := false
-var warned_still := false ## told once what the echo test chamber does
-var warned_wet := false ## told once a run why water gives you away
+var smacking := 0.0 ## how nearly the tool in your hands has been beaten free, 0 to 1
+var _ice := {} ## tool -> how much the gas has got to it; at 1 it is stuck like that
+var _smacked := {} ## tool -> how much of that has been beaten off, 0 to 1
+var _smack_wait := 0.0
+var _warm := 0.0 ## seconds since you were last in the cold
+var _pushing := 0.0 ## seconds the tracker's frozen button has been held
+static var told_smack := false ## the key is only ever explained once
 var loudness := 0.0 ## last noise made, fades out; shown on the HUD
 var body_mesh := Node3D.new()
 # Latest network state, for teammates
@@ -126,6 +131,59 @@ func select(t: Tool) -> void:
 	swap_left = Tuning.TOOL_SWAP_TIME
 	Sfx.play("swap", -14.0)
 
+# --- Frozen tools ---
+
+## How frozen a tool is, 0 to 1.
+func frost(t: int) -> float:
+	return _ice.get(t, 0.0)
+
+## How fast a tool cranks, turns or recharges for being frozen.
+func slowed(t: int) -> float:
+	return lerpf(1.0, Tuning.FROZEN_SPEED, frost(t))
+
+## Gas gets at the tool in your hands. You can beat the ice off it, which is loud, or
+## stay out of the cold. Returns true while you are hitting it.
+func _tend_ice(dt: float, can_use: bool) -> bool:
+	if game.god:
+		_ice.clear()
+	var cold := game.is_cold(global_position)
+	_warm = 0.0 if cold else _warm + dt
+	if cold and swap_left <= 0.0:
+		var before := frost(tool)
+		_ice[tool] = minf(1.0, before + dt / Tuning.FREEZE_TIME)
+		if before < 1.0 and _ice[tool] >= 1.0:
+			game.shared_sound("ice_crackle", global_position, -9.0)
+			if not told_smack:
+				told_smack = true
+				game.say("[{smack}] BEAT THE ICE OFF".format(Settings.names()), 5.0)
+	for t: int in _ice.keys():
+		var held := t == tool and cold
+		if (_ice[t] < 1.0 and not held) or _warm >= Tuning.THAW_TIME:
+			if _ice[t] >= 1.0 and t == tool:
+				Sfx.play("ice_crackle", -14.0, 0.8)
+			_ice[t] = 0.0 if _warm >= Tuning.THAW_TIME else _ice[t] - dt / Tuning.FREEZE_TIME
+		if _ice[t] <= 0.0:
+			_ice.erase(t)
+			_smacked.erase(t)
+	var hitting := can_use and frost(tool) >= 1.0 and Input.is_action_pressed("smack")
+	for t: int in _smacked.keys():
+		if t != tool or not hitting:
+			_smacked[t] = maxf(0.0, _smacked[t] - Tuning.SMACK_SLIP * dt)
+	_smack_wait = maxf(0.0, _smack_wait - dt)
+	if hitting:
+		_smacked[tool] = _smacked.get(tool, 0.0) + dt / Tuning.SMACK_TIME
+		if _smack_wait <= 0.0:
+			_smack_wait = Tuning.SMACK_EVERY * randf_range(0.85, 1.15)
+			game.shared_sound("smack%d" % randi_range(1, 4), global_position, -3.0)
+			game.jolt = maxf(game.jolt, 0.22)
+			make_noise(Tuning.NOISE_SMACK)
+		if _smacked[tool] >= 1.0:
+			_smacked.erase(tool)
+			_ice.erase(tool)
+			game.shared_sound("ice_crackle", global_position, -5.0)
+	smacking = _smacked.get(tool, 0.0)
+	return hitting
+
 func make_noise(radius: float) -> void:
 	loudness = maxf(loudness, radius)
 	game.report_noise(global_position, radius)
@@ -147,10 +205,12 @@ func _physics_process(dt: float) -> void:
 		winded = false
 	swap_left = maxf(0.0, swap_left - dt)
 	bump_cool = maxf(0.0, bump_cool - dt)
-	ping_cool = maxf(0.0, ping_cool - dt)
+	ping_cool = maxf(0.0, ping_cool - dt * slowed(Tool.PINGER))
 	loudness = move_toward(loudness, 0.0, dt * 14.0)
 	_move(dt)
 	var can_use := not busy and not game.paused and swap_left <= 0.0
+	if _tend_ice(dt, can_use):
+		can_use = false # both hands are on it
 	var using := can_use and Input.is_action_pressed("use_tool")
 	cranking = can_use and tool == Tool.LIDAR and not using and Input.is_action_pressed("crank")
 	lidar.tick(dt, using and tool == Tool.LIDAR, cranking)
@@ -162,7 +222,12 @@ func _physics_process(dt: float) -> void:
 	if using and tool == Tool.PINGER and ping_cool <= 0.0:
 		ping_cool = Tuning.PINGER_COOLDOWN
 		game.ping_team()
-	if can_use and tool == Tool.TRACKER and Input.is_action_just_pressed("use_tool"):
+	if tool == Tool.TRACKER and frost(tool) >= 1.0: # the button has to be leaned on
+		var before := _pushing
+		_pushing = _pushing + dt if using else 0.0
+		if before < Tuning.FROZEN_BUTTON and _pushing >= Tuning.FROZEN_BUTTON:
+			game.press_tracker()
+	elif can_use and tool == Tool.TRACKER and Input.is_action_just_pressed("use_tool"):
 		game.press_tracker()
 
 ## One overload of the emergency lighting, then a long and noisy crank.
@@ -173,7 +238,7 @@ func _flash_tool(dt: float, using: bool) -> void:
 			game.use_flash()
 	elif Input.is_action_pressed("crank") and flash_charge < 1.0:
 		cranking = true
-		flash_charge = minf(1.0, flash_charge + dt / Tuning.FLASH_CRANK_TIME)
+		flash_charge = minf(1.0, flash_charge + dt / Tuning.FLASH_CRANK_TIME * slowed(Tool.FLASH))
 		crank_noise -= dt
 		if crank_noise <= 0.0:
 			crank_noise = 0.4
@@ -226,15 +291,13 @@ func _move(dt: float) -> void:
 		if stamina > 0.35:
 			winded = false
 	var speed := Tuning.CROUCH_SPEED if crouching else (Tuning.SPRINT_SPEED if sprinting else Tuning.WALK_SPEED)
-	if game.facility.wading(global_position):
-		speed *= Tuning.WADE_SPEED
 	var wish := (global_basis * Vector3(input.x, 0, input.y)) * speed
 	velocity = velocity.move_toward(wish, Tuning.ACCEL * dt)
 	velocity.y = 0
 	var before := velocity
 	var from := global_position
 	move_and_slide()
-	global_position.y = game.facility.floor_at(global_position)
+	global_position.y = 0.0
 	cam.position.y = lerpf(cam.position.y, 0.9 if crouching else 1.6, 10.0 * dt)
 	for i in get_slide_collision_count():
 		var impact := -before.dot(get_slide_collision(i).get_normal())
@@ -257,13 +320,7 @@ func _footsteps(moved: float, sprinting: bool) -> void:
 	if wet and (step_dist > 0.9 or not was_wet):
 		step_dist = 0.0
 		Sfx.play(_water_sound(), -12.0 if crouching else (-3.0 if sprinting else -7.0), randf_range(0.88, 1.12))
-		if not warned_wet:
-			warned_wet = true
-			game.say("Water. It makes a noise however carefully you step.", 5.0)
-		if game.facility.wading(global_position):
-			make_noise(Tuning.NOISE_WADE)
-		else:
-			make_noise(Tuning.NOISE_SPRINT if sprinting else Tuning.NOISE_PUDDLE)
+		make_noise(Tuning.NOISE_SPRINT if sprinting else Tuning.NOISE_PUDDLE)
 	elif step_dist > (2.0 if sprinting else 1.5):
 		step_dist = 0.0
 		Sfx.play("step", -32.0 if crouching else (-10.0 if sprinting else -24.0), randf_range(0.9, 1.1))

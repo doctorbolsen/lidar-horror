@@ -23,7 +23,7 @@ static func run(t: Node) -> void:
 			for n in f.ways(c):
 				for step in 21:
 					var p := f.cell_pos(c).lerp(f.cell_pos(n), step / 20.0)
-					q.transform = Transform3D(Basis(), p + Vector3.UP * (f.floor_at(p) + 0.9))
+					q.transform = Transform3D(Basis(), p + Vector3.UP * 0.9)
 					var hits := space.intersect_shape(q, 4).filter(func(h: Dictionary) -> bool: return not h.collider is BlastDoor)
 					if not hits.is_empty():
 						clear = false

@@ -8,11 +8,13 @@ const WAITING := Color(1.0, 0.6, 0.0)
 
 var index := 0
 var dead := false
+var lone := false ## no speaker anywhere near, and too tough for the entity: it must be hacked
 var smashed := false ## by the entity, not by you
 var puzzle := HackUI.Kind.NEEDLE ## fixed for the run, so walking away does not reroll it
 var cooldown := 0.0
 var led := StandardMaterial3D.new()
 var glow := OmniLight3D.new()
+var count := Label3D.new() ## seconds of lock-out left, on its own screen
 
 func _ready() -> void:
 	add_to_group("interactable")
@@ -25,6 +27,14 @@ func _ready() -> void:
 	glow.omni_attenuation = 1.6
 	glow.position = Vector3(0, 0.43, 0.34)
 	add_child(glow)
+	count.font = Style.DIAL
+	count.font_size = 96
+	count.pixel_size = 0.0019
+	count.outline_size = 0
+	count.modulate = WAITING
+	count.position = Vector3(-0.06, 0.2, 0.15)
+	count.visible = false
+	add_child(count)
 	_shine(LOCKED, 1.0)
 
 func _shine(col: Color, level: float) -> void:
@@ -38,6 +48,8 @@ func _process(dt: float) -> void:
 	if dead:
 		return
 	cooldown = maxf(0.0, cooldown - dt)
+	count.visible = cooldown > 0.0
+	count.text = "%02d" % ceili(cooldown)
 	var ms := Time.get_ticks_msec()
 	if cooldown > 0.0: # fast amber while locked out
 		_shine(WAITING, 1.0 if ms % 700 < 350 else 0.0)
@@ -45,11 +57,9 @@ func _process(dt: float) -> void:
 		_shine(LOCKED, 1.0 if ms % 2000 < 1200 else 0.0)
 
 func prompt() -> String:
-	if dead:
+	if dead or cooldown > 0.0: # its screen counts the seconds
 		return ""
-	if cooldown > 0.0:
-		return "Panel locked out: %d s" % ceili(cooldown)
-	return "[%s] Hack panel" % Settings.key("interact")
+	return "[%s] Hack" % Settings.key("interact")
 
 func interact(game: Game) -> void:
 	if not dead and cooldown <= 0.0:
@@ -63,6 +73,7 @@ func destroy(by_entity := false) -> void:
 	if dead:
 		return
 	dead = true
+	count.visible = false
 	smashed = by_entity
 	Sfx.play_at("power_down", self, global_position, 4.0, 60.0)
 	if smashed:

@@ -19,7 +19,7 @@ echo $parts | tr ' ' '\n' | OUT="$out" xargs -P 10 -I{} sh -c 'timeout 90 godot 
 wait
 want=$(($(echo $parts | wc -w) + 3))
 grep -hE '^(PASS|FAIL|RESULT|  [a-z])|ERROR|at: .*gd' "$out"/*
-echo "Same map and puddles for all three players (expect 3 and 3):"
-grep -hE '^(MAP|PUDDLES)' "$out"/coop_* | sort | uniq -c
+echo "Same map, puddles and cold rooms for all three players (expect 3 of each):"
+grep -hE '^(MAP|PUDDLES|COLD)' "$out"/coop_* | sort | uniq -c
 if grep -qE 'SCRIPT ERROR' "$out"/*; then echo "SCRIPT ERRORS (logs in $out)"; exit 1; fi
 [ "$(grep -lE '^RESULT.* 0 failure' "$out"/* | wc -l)" = "$want" ] && echo "ALL PASSED" || { echo "SOMETHING FAILED (logs in $out)"; exit 1; }

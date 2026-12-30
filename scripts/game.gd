@@ -53,13 +53,16 @@ var tracker: Tracker ## lying about; null while somebody has it
 var tracker_holder := 0 ## peer id, or 0
 var tracker_uses := 0 ## before the entity tears its collar off
 var overload_left := 0.0 ## seconds every lamp and speaker will go on for
+var deaf := false ## your ears are ringing from the quiet
 var stillness := 0.0 ## 1 in the echo test chamber, where you hear nothing but yourself
 var tracker_left := 0.0 ## seconds the collar will go on sounding
 var fear := ColorRect.new() ## full-screen tunnel vision
 var grain := ColorRect.new() ## film grain, over the picture but under the HUD
 var dread := 0.0 ## 0 calm, 1 about to die
 var rush := 0.0 ## 1 once adrenaline has you, from the last panel until you are out
-var learned := -1 ## how many of its lessons the players have been told about; -1 during the grace period
+var learned := -1 ## how much worse it has audibly got; -1 during the grace period
+var cues: Cues
+var lock_sign: LockSign
 var jolt := 0.0 ## a short camera shake, fading
 var breathing: AudioStreamPlayer
 var kill_clock := -1.0 ## seconds since the entity grabbed you; below 0 if it has not
@@ -130,9 +133,9 @@ func _ready() -> void:
 	room_tone = Sfx.loop("ambience", self, -8.0)
 	room_tone.play()
 	multiplayer.peer_disconnected.connect(_on_peer_left)
-	multiplayer.connected_to_server.connect(func() -> void: menu_note = "Connected. Waiting for the host to start.")
-	multiplayer.connection_failed.connect(func() -> void: to_menu("Could not reach that host."))
-	multiplayer.server_disconnected.connect(func() -> void: to_menu("The host left the game."))
+	multiplayer.connected_to_server.connect(func() -> void: menu_note = "Connected. Waiting for the host.")
+	multiplayer.connection_failed.connect(func() -> void: to_menu("No answer from that address."))
+	multiplayer.server_disconnected.connect(func() -> void: to_menu("The host has left."))
 	title.sync()
 	if "--start" in OS.get_cmdline_user_args(): # straight into a run, to try out a build
 		start.call_deferred()
@@ -167,7 +170,7 @@ func join_game(ip: String) -> void:
 	address.visible = false
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_client(ip.strip_edges(), PORT) != OK:
-		menu_note = "That address does not look right."
+		menu_note = "Not a valid address."
 		return
 	multiplayer.multiplayer_peer = peer
 	menu_note = "Connecting to %s..." % ip
@@ -230,6 +233,8 @@ func _clear_world() -> void:
 	tracker_uses = 0
 	tracker_left = 0.0
 	overload_left = 0.0
+	frozen = false
+	cold = null
 
 @rpc("authority", "call_local", "reliable")
 func _begin(map_seed: int, ids: PackedInt32Array, opening: bool) -> void:
@@ -274,6 +279,14 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool) -> void:
 	ambience.game = self
 	world.add_child(ambience)
 	panels_left = facility.panels.size()
+	cues = Cues.new()
+	cues.game = self
+	world.add_child(cues)
+	lock_sign = LockSign.new()
+	lock_sign.game = self
+	world.add_child(lock_sign)
+	lock_sign.position = facility.cell_pos(facility.exit_cell) + Vector3(0, 2.52, 0.6)
+	lock_sign.rotation.y = PI # read on the way to it
 	escaping = false
 	paused = false
 	run_time = 0.0
@@ -298,7 +311,6 @@ func _play_begins() -> void:
 		lesson.game = self
 		world.add_child(lesson)
 		return
-	say("The exit is sealed. Destroy %d lockdown panels." % panels_left, 6.0)
 	tips.start()
 
 ## Only the host can cut the opening short, so that everyone starts together.
@@ -413,9 +425,9 @@ func _process(dt: float) -> void:
 	var d := player.global_position.distance_to(monster.global_position)
 	heartbeat -= dt
 	if in_dead_air(): # your own blood, however near or far it is
-		if not player.warned_still:
-			player.warned_still = true
-			say("Nothing echoes in here. It cannot hear you, and you cannot hear it.", 5.0)
+		if not deaf: # the sound goes out of the world, and your ears ring
+			deaf = true
+			Sfx.play("ringing", -16.0)
 		if heartbeat <= 0.0 and kill_clock < 0.0:
 			heartbeat = 1.0
 			Sfx.play("heart", -17.0)
@@ -426,25 +438,22 @@ func _process(dt: float) -> void:
 	elif d < Tuning.HEART_RANGE and heartbeat <= 0.0 and kill_clock < 0.0:
 		heartbeat = lerpf(0.5, 1.2, d / Tuning.HEART_RANGE)
 		Sfx.play("heart", lerpf(-11.0, -28.0, d / Tuning.HEART_RANGE))
+	if stillness <= 0.0:
+		deaf = false
 	if escaping and player.global_position.z > Facility.GH * Facility.CELL + Tuning.WAY_OUT:
 		_player_out.rpc()
 
-## Say what the entity has just learned, once whatever is on screen has gone.
+## Let it be heard that the entity has got worse, once things have quietened down.
 func _warn_of_threat() -> void:
-	if message_left > 0.0 or tutorial or escaping or monster.threat_set >= 0.0 or monster.grace():
+	if cues.rest > 0.0 or tutorial or escaping or monster.threat_set >= 0.0 or monster.grace():
 		return
 	var now := 0
 	for t: float in [Tuning.THREAT_POUNCE, Tuning.THREAT_STALK, Tuning.THREAT_DOORS]:
 		now += 1 if monster.threat() >= t else 0
 	if now <= learned:
 		return
-	if now == 0:
-		say("Something has begun to move.", 4.0)
-	else:
-		var lessons: Array[String] = ["it leaps at people", "it stalks in silence", "it breaks down doors"]
-		say("IT IS GETTING WORSE. Now " + ", ".join(lessons.slice(maxi(0, learned), now)) + ".", 6.0)
 	learned = now
-	Sfx.play("far_screech%d" % (now % 3 + 1), -14.0, 0.85)
+	cues.worse(now)
 
 func in_dead_air() -> bool:
 	return state == State.PLAY and player.alive and not player.escaped and facility.dead_air(player.global_position)
@@ -611,7 +620,42 @@ func _overload() -> void:
 		s.overload(Tuning.OVERLOAD_TIME)
 	Sfx.play("flash", -2.0)
 	jolt = 0.3
-	say("EMERGENCY CIRCUIT OVERLOADED. IT WILL NOT LIKE THIS.", Tuning.OVERLOAD_TIME)
+
+# --- The coolant bay ---
+
+var frozen := false ## the coolant bay has burst
+var cold: Frost ## the gas it left behind, once it has
+
+## Host only: the entity has chewed through one vat too many. The one nearest to it
+## goes up. Once in a run, whatever else is going on.
+func burst_coolant() -> void:
+	if frozen or state != State.PLAY or not multiplayer.is_server():
+		return
+	var best := Vector3.INF
+	for v in Frost.vats(facility):
+		if monster.global_position.distance_to(v.position) < monster.global_position.distance_to(best):
+			best = v.position
+	if best == Vector3.INF:
+		return # nothing to burst in the tutorial
+	_coolant_burst.rpc(best)
+	NoiseBus.emit_noise(best, Tuning.NOISE_BURST)
+	if cold.zone.has(facility.cell_of(monster.global_position)):
+		monster.chill(Tuning.DOCILE_TIME)
+
+@rpc("authority", "call_local", "reliable")
+func _coolant_burst(at: Vector3) -> void:
+	if world == null or frozen:
+		return
+	frozen = true
+	cold = Frost.new()
+	cold.game = self
+	cold.fac = facility
+	cold.at = at
+	world.add_child(cold)
+
+## Is there freezing gas where this is?
+func is_cold(p: Vector3) -> bool:
+	return cold != null and cold.here(p)
 
 # --- Airlocks ---
 
@@ -626,7 +670,7 @@ func _airlock_wanted(which: int, index: int) -> void:
 	var pair: Array = facility.airlocks[which]
 	var other: BlastDoor = pair[2] if pair[1].index == index else pair[1]
 	if not other.broken and not other.closed and not move_door(other.index, true):
-		_tell.rpc_id(multiplayer.get_remote_sender_id(), "AIRLOCK: far door obstructed.")
+		_refused.rpc_id(multiplayer.get_remote_sender_id(), other.global_position)
 		return
 	cycling[which] = true
 	_airlock_hiss.rpc(which)
@@ -639,8 +683,8 @@ func _airlock_wanted(which: int, index: int) -> void:
 		move_door(index, false)
 
 @rpc("authority", "call_local", "reliable")
-func _tell(text: String) -> void:
-	say(text, 2.5)
+func _refused(at: Vector3) -> void:
+	cues.refused(at)
 
 @rpc("authority", "call_local", "reliable")
 func _airlock_hiss(which: int) -> void:
@@ -710,6 +754,7 @@ func entity_broke_panel(index: int) -> void:
 @rpc("authority", "call_local", "reliable")
 func _panel_failed(index: int) -> void:
 	facility.panels[index].fail()
+	cues.answered()
 
 @rpc("authority", "call_local", "reliable")
 func _panel_down(index: int, smashed: bool) -> void:
@@ -717,14 +762,14 @@ func _panel_down(index: int, smashed: bool) -> void:
 		return
 	facility.panels[index].destroy(smashed)
 	panels_left -= 1
+	lock_sign.show_left(panels_left)
 	if panels_left > 0:
-		say("Panel down. %d to go." % panels_left)
+		cues.panel_down()
 		return
 	escaping = true
-	say("LOCKDOWN LIFTED. GET TO THE EXIT BEFORE IT DOES.", 8.0)
 	facility.open_exit()
 	player.lidar.forget(facility.exit_opening())
-	Sfx.play("power_down", 0.0, 0.6)
+	cues.lifted()
 	for s in facility.speakers:
 		s.set_on(true)
 	if multiplayer.is_server():
@@ -761,7 +806,7 @@ func _door_wanted(index: int, closed: bool) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _door_refused() -> void:
-	board.note = "That door is blocked, moving or wrecked."
+	board.note = "DOOR NOT RESPONDING"
 
 ## Host only. Returns false if the door cannot move right now.
 func move_door(index: int, closed: bool) -> bool:
@@ -841,7 +886,7 @@ func _tracker_taken(by: int) -> void:
 	tracker_holder = by
 	if by == player.peer_id:
 		Sfx.play("pickup", -8.0)
-		say("A tracker for the collar round its neck. {tool_tracker} to hold it.".format(Settings.names()), 5.0)
+		say("TRACKER  {tool_tracker}".format(Settings.names()), 5.0)
 
 ## The local player pushes the button.
 func press_tracker() -> void:
@@ -860,11 +905,15 @@ func _tracker_pressed() -> void:
 	if state != State.PLAY or id != tracker_holder or p not in living() or tracker_uses <= 0 or tracker_left > 0.0:
 		return
 	if escaping: # by now it is racing you to the exit, and nothing turns it aside
-		_tell.rpc_id(id, "NO SIGNAL: the alarm is jamming it.")
+		_jammed.rpc_id(id)
 		return
 	if monster.state == Monster.S.KILL:
 		return
 	_tracker_sounds.rpc(tracker_uses - (0 if god and p == player else 1))
+
+@rpc("authority", "call_local", "reliable")
+func _jammed() -> void:
+	Sfx.play("tracker_dead", -14.0)
 
 @rpc("authority", "call_local", "reliable")
 func _tracker_sounds(uses: int) -> void:
@@ -878,13 +927,12 @@ func _run_tracker(dt: float) -> void:
 		return
 	tracker_left = maxf(0.0, tracker_left - dt)
 	if tracker_left <= 0.0 and tracker_uses <= 0 and tracker_holder == player.peer_id and player.alive:
-		Sfx.play("tracker_dead", -8.0)
-		say("SIGNAL LOST. It has torn the collar off.")
+		Sfx.play("collar_lost", -5.0) # metal tearing, and then only static
 
 ## Host only: somebody is out of the run, and what they carried is not.
 func _lose_tracker(p: Player) -> void:
 	if state == State.PLAY and tracker_holder == p.peer_id:
-		_tracker_dropped.rpc(Vector3(p.global_position.x, maxf(facility.floor_at(p.global_position), Facility.WATER), p.global_position.z)) # it floats
+		_tracker_dropped.rpc(p.global_position * Vector3(1, 0, 1))
 
 @rpc("authority", "call_local", "reliable")
 func _tracker_dropped(pos: Vector3) -> void:
@@ -907,26 +955,21 @@ func break_system(kind: String) -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _system_broke(kind: String, layout_seed: int) -> void:
-	var text := ""
 	broken[kind] = broken.get(kind, 0) + 1
 	seed(layout_seed)
 	match kind:
 		"sprinklers":
 			facility.burst_sprinklers()
 			player.lidar.wash_away()
-			text = "SPRINKLER FAILURE: some sections are flooding."
 		"ventilation":
 			facility.vent_smoke()
-			text = "VENTILATION FAILURE: smoke in some sections."
 		"lights":
 			events.break_lights()
-			text = "EMERGENCY LIGHTING FAULT."
 		"doors":
 			events.break_doors()
-			text = "BLAST DOOR CONTROL FAULT." if events.door_faults == 1 else "BLAST DOORS GETTING WORSE. Fault level %d." % events.door_faults
 	randomize()
 	if not escaping:
-		say(text, 5.0)
+		cues.broke(kind)
 
 func flicker_lights() -> void:
 	_flicker.rpc()
@@ -965,7 +1008,7 @@ func _player_caught(id: int) -> void:
 	p.alive = false
 	p.remove_from_play()
 	if p != player:
-		say("Player %d is dead." % p.number)
+		say("PLAYER %d DOWN" % p.number)
 		return
 	dead_for = 0.0
 	_grab()
@@ -1121,8 +1164,8 @@ func _player_out() -> void:
 	record.gone(p, true, run_time)
 	p.escaped = true
 	p.remove_from_play()
-	if co_op():
-		say("You made it out." if p == player else "Player %d made it out." % p.number)
+	if co_op() and p != player:
+		say("PLAYER %d OUT" % p.number)
 	if multiplayer.is_server():
 		_check_over()
 
@@ -1138,7 +1181,7 @@ func _on_peer_left(id: int) -> void:
 func _player_gone(id: int) -> void:
 	var p: Player = players.get(id)
 	if p:
-		say("Player %d disconnected." % p.number)
+		say("PLAYER %d DISCONNECTED" % p.number)
 		if watched == p:
 			watched = null
 		p.remove_from_play()

@@ -70,7 +70,7 @@ func tick(dt: float, firing: bool, cranking: bool) -> void:
 	else:
 		heat = maxf(0.0, heat - dt / Tuning.LIDAR_COOL_TIME)
 	if cranking and charge < 1.0:
-		charge = minf(1.0, charge + dt / Tuning.LIDAR_CRANK_TIME)
+		charge = minf(1.0, charge + dt / Tuning.LIDAR_CRANK_TIME * player.slowed(Player.Tool.LIDAR))
 		_crank_noise -= dt
 		if _crank_noise <= 0.0:
 			_crank_noise = 0.35
@@ -159,7 +159,7 @@ func forget(box: AABB) -> void:
 ## Forget dots on floor that has just flooded.
 func wash_away() -> void:
 	for i in count:
-		if pos[i].y > -10.0 and player.game.facility.swallowed(pos[i]):
+		if pos[i].y > -1.0 and player.game.facility.swallowed(pos[i]):
 			pos[i] = Vector3(0, -50, 0)
 			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pos[i]))
 

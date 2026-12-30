@@ -64,8 +64,8 @@ func prompt() -> String:
 	if not closed or broken:
 		return ""
 	if airlock >= 0:
-		return ("[%s] Cycle airlock  (loud)" % Settings.key("interact")) if settle <= 0.0 else "Airlock cycling..."
-	return "[Hold %s] Crank blast door open" % Settings.key("interact") + ("  %d%%" % int(lift * 100) if lift > 0.0 else "  (noisy)")
+		return ("[%s] Cycle" % Settings.key("interact")) if settle <= 0.0 else ""
+	return "[Hold %s] Crank" % Settings.key("interact") + ("  %d%%" % int(lift * 100) if lift > 0.0 else "")
 
 func interact(game: Game) -> void:
 	if airlock >= 0 and settle <= 0.0:

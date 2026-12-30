@@ -139,9 +139,52 @@ const CLOSE_STALK := 3.2
 const LOSE_SIGHT_TIME := Vector2(1.5, 3.0)
 const KILL_RANGE := 1.3
 ## Chance that an idle wander drifts towards the player's part of the map.
-const WANDER_BIAS := Vector2(0.05, 0.45)
+const WANDER_BIAS := Vector2(0.08, 0.52)
 ## Chance that it wanders to a security office instead.
-const WANDER_OFFICE := 0.25
+const WANDER_OFFICE := 0.17
+
+# --- Left to itself: it goes all over the building, and has its habits ---
+## Seconds after which it no longer cares that it has been somewhere.
+const ROAM_MEMORY := 700.0
+## Of this many places it picks the one with the least trodden way to it.
+const ROAM_CHOICES := 24
+## How much longer a way may seem to it for no reason, and for having just been there.
+const ROAM_WHIM := 1.0
+const ROAM_STALE := 5.0
+## Chance that it trots all the way to the next place, and how much faster that is.
+const ROAM_TROT := 0.4
+const ROAM_TROT_SPEED := 1.6
+## Seconds between its habits, and how long each lasts.
+## The worse it gets, the less it dawdles: how fast the first three of these come round.
+const HABITS := Vector2(1.0, 0.4)
+const SNIFF_REST := Vector2(20.0, 45.0)
+const SNIFF_TIME := Vector2(2.2, 4.5)
+const SNIFF_TURN := 0.3 ## chance that it then goes somewhere else instead
+const DRAG_REST := Vector2(45.0, 100.0)
+const DRAG_TIME := Vector2(6.0, 12.0)
+const DRAG_SPEED := 1.1
+const HANG_REST := Vector2(70.0, 160.0)
+const HANG_TIME := Vector2(6.0, 13.0)
+## The coolant bay bursts once it has had this many seconds of chewing in all: about
+## ten minutes into a run if nobody ever disturbs it.
+const CHEW_LIMIT := 75.0
+const CHEW_REST := Vector2(80.0, 170.0)
+const CHEW_TIME := Vector2(16.0, 28.0)
+const CHEW_WALK := 0.9
+const CHEW_REACH := 1.05 ## metres from the middle of it to what it bites
+const CHEW_MARKS := 26
+## It throws itself about in one room, then lies still for a while.
+const FRENZY_REST := Vector2(110.0, 220.0)
+const FRENZY_TIME := Vector2(9.0, 15.0)
+const FRENZY_STILL := 5.0
+const FRENZY_RATE := 1.5 ## times as fast as its other leaps
+const FRENZY_LAND := 0.22 ## and of the landing, it only takes this much
+## Chilled by the burst: seconds it lies still at a time, how long it takes to come
+## to at the end, and how long it lets everybody be after that.
+const DOCILE_CURL := Vector2(5.0, 12.0)
+const DOCILE_SPEED := 0.45
+const DOCILE_WAKE := 7.0
+const DOCILE_TIRED := 4.0
 ## It never calms below this much aggression, times the threat.
 const MENACE_AGGRESSION := 0.45
 
@@ -187,6 +230,9 @@ const SPEAKER_PATIENCE := 120.0
 # --- Panels ---
 const PANELS_MIN := 3
 const PANELS_MAX := 5
+## One panel (two of five) has no speaker within this many metres along the hallways,
+## and the entity cannot break it.
+const LONE_PATH := 28.0
 const HACK_COOLDOWN := 20.0
 ## Seconds allowed: needle, memory, signal, tumbler, circuit, pressure.
 const HACK_TIMES: Array[float] = [12.0, 24.0, 18.0, 26.0, 26.0, 15.0]
@@ -204,8 +250,6 @@ const NOISE_TUMBLER := 10.0
 
 # --- Blast doors ---
 const BLAST_DOORS := 8
-## How many of the three security boards control doors.
-const DOOR_BOARDS := 2
 ## Heard whenever a door moves, whoever or whatever moved it.
 const NOISE_DOOR := 26.0
 const NOISE_DOOR_CRANK := 12.0
@@ -229,11 +273,29 @@ const AIRLOCK_CYCLE := 3.2
 const OVERLOAD_TIME := 5.0
 const FLASH_CRANK_TIME := 25.0
 
-# --- The flooded room, and the echo test chamber ---
-## Wading there is heard this far off, crouched or not, and slows you down.
-const NOISE_WADE := 22.0
-const WADE_SPEED := 0.75
-const FLOOD_BATTERIES := 2
+# --- The coolant bay, once the entity has chewed it open ---
+## Seconds it is too cold to care about anybody.
+const DOCILE_TIME := 60.0
+## Cells from the bay that the gas gets to, and seconds it takes over each.
+const COLD_REACH := 3
+const COLD_SPREAD := 1.6
+## How thick the gas stays for the rest of the run, and seconds before lidar gets through it.
+const COLD_HAZE := 0.13
+const COLD_BLIND := 14.0
+## Seconds in the gas before the tool in your hands has frozen, and how fast it is cranked,
+## or turns, or recharges after that.
+const FREEZE_TIME := 2.5
+const FROZEN_SPEED := 0.4
+## Holding a frozen tracker's button down this long gets it to go in.
+const FROZEN_BUTTON := 1.5
+## Seconds of hitting it, or of keeping out of the cold, that free it. Stop hitting and
+## that much is lost again every second.
+const SMACK_TIME := 5.0
+const SMACK_EVERY := 0.42
+const SMACK_SLIP := 0.08
+const THAW_TIME := 30.0
+const NOISE_SMACK := 18.0
+const NOISE_BURST := 80.0
 
 # --- Secondary systems ---
 const BREAK_CHANCE_ENTITY := 0.65
@@ -247,7 +309,9 @@ const EVENT_MIN := 35.0
 const EVENT_MAX := 80.0
 ## Share of the blue floor strips in an office that still work.
 const OFFICE_LIT := 0.3
-const BATTERIES := 9
+const BATTERIES := 10
+## Security offices. They share the speakers and the blast doors between them.
+const OFFICES := 2
 const MACHINES := 3
 ## Stretches of hallway squeezed into a tunnel.
 const TUNNELS := 4

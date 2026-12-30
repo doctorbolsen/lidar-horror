@@ -12,6 +12,7 @@ for name in Linux Windows; do
 	echo "$log" | grep -E 'ERROR' && exit 1
 done
 for os in linux windows; do
+	mkdir -p build/$os/licences && cp fonts/*.txt build/$os/licences/ || exit 1 # the fonts ask for it
 	(cd build/$os && zip -q -9 -r "../Detection-$version-$os.zip" .) || exit 1
 done
 ls -la build/*.zip

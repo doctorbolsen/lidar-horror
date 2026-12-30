@@ -9,11 +9,12 @@ You do not need Godot. Windows may warn that the publisher is unknown, because t
 game is not signed: choose More info, then Run anyway. On Linux, if it does not
 start, make it executable first: `chmod +x Detection.x86_64`.
 
-F11 switches full screen on and off. The options menu has that too, with the volume,
-mouse sensitivity, tool tips and every key. What you choose is kept in `settings.cfg`,
+F11 switches full screen on and off. The options menu has that too, with a volume
+for each kind of sound, mouse sensitivity, equipment cards and every key. What you choose is kept in `settings.cfg`,
 in the game's own folder of saved files.
 
-Warning: the emergency bypass board makes red lights flash for several seconds.
+Warning: red lights pulse in the opening scene, and the emergency bypass board makes
+them flash for several seconds.
 
 ## Working on it
 
@@ -43,6 +44,7 @@ These are the keys to begin with; the CONTROLS page changes them.
 | Q | Next tool |
 | Left mouse | Use the tool |
 | R | Crank the lidar or the bypass board (noisy) |
+| F | Hold to beat the ice off a frozen tool (loud) |
 | Mouse wheel | Width of the lidar beam |
 
 ## The tutorial
@@ -56,7 +58,7 @@ The steps are in `scripts/tutorial.gd` and the map in `scripts/tutorial_map.gd`.
 It gets worse as you go. At first it keeps away and does not hunt at all. Then it is
 timid: it hears less, finds you only from close by, is slower than your sprint and
 soon gives up. Every panel destroyed makes it bolder, and it learns to leap, then
-to stalk, then to break doors down (you are told when). With one panel left it is at
+to stalk, then to break doors down. Listen for it: each time, it screams. With one panel left it is at
 its worst. Whenever it finds somebody it rears up and screams before it attacks.
 
 It is blind. It finds anyone within a few metres by echo: less if you crouch, or
@@ -68,6 +70,13 @@ It keeps mostly to the floor, but now and then takes to a wall or the ceiling, s
 scan up as well as ahead. It also leaps. When it hunches, step aside: it cannot
 turn in the air, and it needs a moment to get up again. Late in a run it is faster
 than you over a long straight.
+
+Left alone it roams the whole building, seldom by the same way twice, and has its
+habits, all of which you can hear: it snuffles at doorways, drags its claws along a
+wall, hangs rattling from the ceiling, throws itself about in some room until it
+stops dead, and gnaws at the vats in the coolant bay. Any noise puts an end to that.
+If the vats get enough of it they burst, and for a minute the cold leaves it curled
+up and harmless.
 
 The last panel stuns it for four seconds. Then it races you to the exit, but
 adrenaline keeps you going: you can sprint without tiring until you are out.
@@ -83,12 +92,25 @@ building stutters and every speaker blares for five seconds. That stuns the enti
 wherever it is, and then it is enraged. Cranking the tool up again takes 25 seconds
 and is noisy. It does nothing once the exit is open.
 
-## Two odd rooms
+## The echo test chamber
 
-- The flooded room is down a flight of steps. Every step in the water is loud, even
-  crouched, and the lidar sees nothing under it. There are batteries on the walls.
-- The echo test chamber lets no sound in or out. The entity cannot hear or echo-locate
-  you there, only bump into you, but you cannot hear it coming either.
+It lets no sound in or out. The entity cannot hear or echo-locate you there, only
+bump into you, but you cannot hear it coming either.
+
+## Panels and offices
+
+Two security offices share the speakers and blast doors between them. Most panels
+have a speaker beside them, so the entity can be lured into smashing them. One panel
+(two on a map with five) is nowhere near a speaker, and the entity cannot break it:
+somebody has to hack it.
+
+## The cold
+
+If the entity chews on the coolant vats for long enough, one of them bursts. The cold
+leaves it docile for a minute, but freezing gas stays in the bay and the rooms and halls
+near it for the rest of the run. The tool in your hands freezes there: it cranks, turns
+or recharges at 0.4 of its speed. Beat it with your hands for five seconds, which is
+loud, or keep out of the cold for thirty.
 
 ## The tracker
 
@@ -119,7 +141,10 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/tuning.gd`: every balance number (speeds, noise radii, chances, timers)
 - `scripts/game.gd`: menus, networking, winning and losing
 - `scripts/title.gd`, `scripts/intro.gd`: the title screen and the opening scene
-- `scripts/settings.gd`: saved options and the default keys
+- `scripts/research.gd`: the device room the scene starts in, and the radar and lidar you hold
+- `scripts/settings.gd`: saved options, the volume channels and the default keys
+- `scripts/sfx.gd`: playing sounds, and which volume channel each one is on
+- `scripts/cues.gd`, `scripts/lock_sign.gd`: what the building does and shows when something changes, in place of messages
 - `scripts/options_ui.gd`, `scripts/pause_ui.gd`, `scripts/tips_ui.gd`: options and controls, the pause menu, the cards about each tool
 - `scripts/outside.gd`: the forest beyond the hatch
 - `scripts/facility.gd`: building generation, puddles, smoke, lights
@@ -131,6 +156,8 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/tracker.gd`: the tracker to pick up; its rules are in `scripts/game.gd`
 - `scripts/security_board.gd`, `scripts/board_ui.gd`: the office desk and its screen
 - `scripts/heavy.gd`: heavy plant and raw concrete: coolant tanks, the generator, ribs, cable trays
+- `scripts/frost.gd`, `shaders/frost_view.gdshader`: the burst coolant bay, its gas and its ice
+- `tools/make_frost.py`: grows the frost in `textures/` (needs numpy, scipy and pillow)
 - `scripts/ambience.gd`: background noises, only for show
 - `shaders/dread.gdshader`: tunnel vision
 - `scripts/run_log.gd`, `scripts/recap.gd`: what a run leaves behind, and the map made of it

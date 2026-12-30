@@ -14,13 +14,13 @@ const THIGH := 0.55
 const SHIN := 0.58
 
 const HEIGHT := 0.66 ## of its back while crawling
+const SCRAPE_REACH := 0.85 ## metres it keeps from a wall it drags its claws along
 const LEAP_HEIGHT := 0.75 ## how far that rises in a leap
 const LIMBS := [["thighR", "shinR", "footR", 0.0], ["uparmL", "forearmL", "handL", 0.08], ["thighL", "shinL", "footL", 0.5], ["uparmR", "forearmR", "handR", 0.58]]
 
 var climb := 0.0
 var wall_gap := 0.0 ## sideways from the middle of the hall to the wall it is on
 var ceiling := 2.97
-var pitch := 0.0 ## nose up or down, on steps
 var up := 0.0 ## 1 when it has reared up onto its legs
 var wants_up := false
 var phase := 0.0 ## crawling steps taken; one per full cycle of all four limbs
@@ -29,6 +29,16 @@ var creep := 0.0 ## 1 when stalking: low, slow, head cocked
 var stunned := false
 var daze := 0.0 ## 1 while it is stunned: flat on its belly, head thrashing
 var kill := -1.0 ## seconds into killing someone; below 0 if it is not
+var gnaws := false
+var gnaw := 0.0 ## 1 with its chest up against something, tearing at it with its teeth
+var sniffs := false
+var sniff := 0.0 ## 1 with its face to the floor, following a smell
+var hangs := false
+var hang := 0.0 ## 1 when it has gone quite still
+var frozen := false
+var cold := 0.0 ## 1 while it is chilled: curled up and shivering
+var scrape := 0.0 ## claws along the wall to its right (1) or left (-1)
+var scrape_gap := 1.5 ## metres to that wall
 var leap := -1.0 ## seconds into a leap; below 0 if it is not leaping
 var collar: Node3D ## the collar and its chain, until it tears them off
 var squeeze := 0.0 ## 1 with its elbows drawn in, to get through somewhere narrow
@@ -131,7 +141,8 @@ func _hold(id: String) -> BoneAttachment3D:
 
 ## Where the body goes for the surface it is on. The origin stays on the floor.
 func _cling() -> void:
-	transform = Transform3D(Basis(Vector3.RIGHT, pitch) * Basis(Vector3.BACK, climb), Vector3(wall_gap * sin(climb), ceiling / 2 * (1.0 - cos(climb)), 0))
+	transform = Transform3D(Basis(Vector3.BACK, climb), Vector3(wall_gap * sin(climb), ceiling / 2 * (1.0 - cos(climb)), 0))
+	position += Vector3(scrape * maxf(0.0, scrape_gap - SCRAPE_REACH), 0, 0)
 	var air := (leap - Tuning.LEAP_WIND) / Tuning.LEAP_AIR
 	if air > 0.0 and air < 1.0: # up in an arc, nose first
 		var middle := Vector3(0, HEIGHT * SIZE, 0)
@@ -164,7 +175,12 @@ func walk(moved: float, dt: float, wants_fury: bool, wants_creep: bool) -> bool:
 	fury = move_toward(fury, 1.0 if wants_fury else 0.0, dt * (4.0 if wants_fury else 0.8))
 	creep = move_toward(creep, 1.0 if wants_creep else 0.0, dt)
 	daze = move_toward(daze, 1.0 if stunned else 0.0, dt * 4.0)
+	gnaw = move_toward(gnaw, 1.0 if gnaws else 0.0, dt * 1.6)
+	sniff = move_toward(sniff, 1.0 if sniffs else 0.0, dt * 2.0)
+	hang = move_toward(hang, 1.0 if hangs else 0.0, dt)
+	cold = move_toward(cold, 1.0 if frozen else 0.0, dt * 0.7)
 	flesh.set_shader_parameter("fury", fury)
+	flesh.set_shader_parameter("frost", cold)
 	pose(clampf(pace / 1.2, 0.0, 1.0), dt)
 	_hull_wait -= dt
 	if _hull_wait <= 0.0:
@@ -207,16 +223,23 @@ func _crawl_pose(moving: float) -> void:
 	var wave := phase * TAU
 	var jump := _leap_shape()
 	moving *= 1.0 - maxf(jump.x, maxf(jump.y, jump.z))
-	var low := HEIGHT - 0.14 * creep - 0.05 * fury + 0.025 * sin(wave * 2.0) * moving - 0.24 * jump.x - 0.28 * jump.z - (0.24 + 0.03 * sin(clock * 19.0)) * daze
-	skel.set_bone_pose_position(bone.hips, Vector3(0.05 * sin(wave) * moving, low, 0.42 + 0.16 * jump.x))
-	_turn("hips", -1.42 - 0.10 * jump.x, 0.0, 0.13 * sin(wave) * moving)
-	_turn("spine", -0.24 + breath * 0.02, 0.05 * sin(wave) * moving, -0.10 * sin(wave) * moving + 0.28 * sin(clock * 6.3) * daze)
-	_turn("chest", 0.16 + breath * 0.03, -0.06 * sin(wave) * moving, -0.16 * sin(wave) * moving)
+	var curl := cold * (1.0 - moving) # it only uncurls to drag itself along
+	var shiver := cold * (0.6 * sin(clock * 47.0) + 0.4 * sin(clock * 71.0)) * (0.55 + 0.45 * sin(clock * 1.9))
+	# It worries at the metal, then wrenches its whole neck back
+	var wrench := gnaw * pow(maxf(0.0, sin(clock * 2.3)), 6.0)
+	var grind := gnaw * sin(clock * 15.0) * (1.0 - wrench)
+	var low := HEIGHT - 0.14 * creep - 0.05 * fury + 0.025 * sin(wave * 2.0) * moving - 0.24 * jump.x - 0.28 * jump.z - (0.24 + 0.03 * sin(clock * 19.0)) * daze - 0.07 * sniff - 0.12 * cold - 0.24 * curl + 0.02 * wrench
+	skel.set_bone_pose_position(bone.hips, Vector3(0.05 * sin(wave) * moving, low, 0.42 + 0.16 * jump.x + 0.07 * wrench))
+	_turn("hips", -1.42 - 0.10 * jump.x + 0.42 * gnaw + shiver * 0.012, 0.0, 0.13 * sin(wave) * moving)
+	_turn("spine", -0.24 + breath * 0.02 - 0.45 * curl + 0.20 * wrench + shiver * 0.02, 0.05 * sin(wave) * moving, -0.10 * sin(wave) * moving + 0.28 * sin(clock * 6.3) * daze)
+	_turn("chest", 0.16 + breath * 0.03 - 0.55 * curl + shiver * 0.03, -0.06 * sin(wave) * moving, -0.16 * sin(wave) * moving)
 	# The neck folds right back so the face points where it is going. On the
 	# ceiling it cranes further, to hang its face down at whoever is below.
-	var crane := 0.35 * smoothstep(2.2, 3.0, absf(climb)) * creep
-	_turn("neck", 0.72 + crane + _head_turn.x * 0.4, _head_turn.z * 0.4, _head_turn.y * 0.5)
-	_turn("head", 0.62 + crane + _head_turn.x, _head_turn.z * 0.5, _head_turn.y * 0.7)
+	var crane := 0.35 * smoothstep(2.2, 3.0, absf(climb)) * maxf(creep, hang)
+	var sway := sniff * 0.55 * sin(clock * 1.9)
+	var bob := sniff * 0.05 * sin(clock * 17.0)
+	_turn("neck", 0.72 + crane - 0.42 * sniff - 0.20 * gnaw - 0.55 * curl + 0.40 * wrench + _head_turn.x * 0.4 + shiver * 0.05, _head_turn.z * 0.4 + sway * 0.5, _head_turn.y * 0.5)
+	_turn("head", 0.62 + crane - 0.10 * sniff + bob - 0.15 * gnaw - 0.50 * curl + 0.15 * wrench + _head_turn.x + shiver * 0.06, _head_turn.z * 0.5 + sway * 0.5 + 0.10 * grind, _head_turn.y * 0.7 + 0.35 * gnaw * sin(clock * 4.1) + shiver * 0.05)
 	var stride := lerpf(1.0, 1.7, clampf(pace / 5.0, 0.0, 1.0)) * 0.6 # ground covered while planted
 	for limb: Array in LIMBS:
 		var arm: bool = limb[0].begins_with("uparm")
@@ -237,14 +260,28 @@ func _crawl_pose(moving: float) -> void:
 			goal = goal.lerp(Vector3(s * (0.42 if arm else 0.44), goal.y, -0.50 if arm else 0.30), jump.x)
 			goal = goal.lerp(Vector3(s * 0.30, 0.78, -1.45) if arm else Vector3(s * 0.20, 0.50, 1.40), jump.y)
 			goal = goal.lerp(Vector3(s * 0.68, 0.07, -0.80) if arm else Vector3(s * 0.55, 0.11, 0.40), jump.z)
+		if curl > 0.0: # everything drawn in under it
+			goal = goal.lerp(Vector3(s * 0.17, 0.09, -0.34) if arm else Vector3(s * 0.24, 0.10, 0.10), curl) + Vector3(0.012 * shiver * s, 0, 0.012 * shiver)
+		if gnaw > 0.0 and arm: # it holds on to what it is eating
+			goal = goal.lerp(Vector3(s * 0.40, 1.02 + 0.05 * s * sin(clock * 1.3), -0.80), gnaw)
+		var raking := maxf(0.0, scrape * s) if arm else 0.0
+		if raking > 0.0: # trailing behind its shoulder, along the wall
+			goal = goal.lerp(Vector3(s * SCRAPE_REACH / SIZE, 0.95 + 0.05 * sin(clock * 2.2), -0.30), raking)
 		_limb(limb, goal, Vector3(s * (0.55 if arm else 0.42), 1.0, 0.45 if arm else -0.55).lerp(Vector3(-s * 0.35, 0.8, 1.0 if arm else -1.0), squeeze), arm)
 		if arm:
 			_aim(limb[2], Basis(Vector3.UP, -s * 0.18 * (1.0 - squeeze)) * Basis(Vector3.RIGHT, lerpf(1.38, 0.55, lift)))
+			if raking > 0.0 or gnaw > 0.0: # palms flat against it, fingers up
+				var flat := Basis(Vector3.UP, -s * PI / 2) if raking > 0.0 else Basis()
+				_aim(limb[2], Basis(skel.get_bone_global_pose(bone[limb[2]]).basis.get_rotation_quaternion().slerp((flat * Basis(Vector3.RIGHT, 2.6)).get_rotation_quaternion(), maxf(raking, gnaw))))
 			for i in 4: # long fingers, spread and hooked
 				_turn("finger%d%s" % [i, limb[0].right(1)], 0.22 - 0.5 * lift + 0.05 * sin(clock * 3.0 + i * 1.7), 0, s * (i - 1.5) * 0.22)
 		else:
 			_aim(limb[2], Basis(Vector3.UP, -s * 0.35) * Basis(Vector3.RIGHT, -0.55 - 0.5 * lift))
 	_jaw(lerpf(lerpf(0.10 + breath * 0.03, -0.12 + 0.10 * sin(clock * 10.0), fury), -0.18 + 0.06 * sin(clock * 31.0), daze), maxf(0.04 * fury, 0.07 * daze))
+	if gnaw > 0.0:
+		_jaw(lerpf(0.10, -0.28 + 0.26 * grind + 0.25 * wrench, gnaw), 0.035 * gnaw)
+	elif cold > 0.0: # its teeth chatter
+		_jaw(0.10 + 0.05 * cold * sin(clock * 61.0), 0.0)
 
 ## Bend a limb so that its end lands on `goal`, with the joint towards `pole`.
 func _limb(limb: Array, goal: Vector3, pole: Vector3, arm: bool) -> void:
@@ -285,7 +322,7 @@ func _shake_head(dt: float) -> void:
 			_head_goal = Vector3(randf_range(-0.3, 0.3), randf_range(-0.8, 0.8), randf_range(-0.8, 0.8))
 		elif creep > 0.5:
 			_head_goal.z = 0.5 * signf(_head_goal.z)
-	_head_turn = _head_turn.lerp(_head_goal, minf(1.0, dt * lerpf(22.0, 38.0, fury)))
+	_head_turn = _head_turn.lerp(_head_goal, minf(1.0, dt * lerpf(22.0, 38.0, fury)) * (1.0 - 0.96 * maxf(hang, cold)))
 
 ## Bones rest along the world axes, so turning about +X swings a limb forwards.
 func _stand_pose(moving: float) -> void:

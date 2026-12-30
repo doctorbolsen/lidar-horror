@@ -152,13 +152,12 @@ func _build_lines(fac: Facility) -> void:
 			col.append(ink)
 	for c: Vector2i in mapped:
 		var p := fac.cell_pos(c)
-		var y := fac.floor_at(p) - 0.03
+		var y := -0.03
 		var t: float = mapped[c]
 		var ink := Color(0.05, 0.085, 0.10)
 		match fac.kind_at(c):
 			Facility.Kind.SECURITY: ink = Color(0.03, 0.10, 0.17)
 			Facility.Kind.CONTAINMENT: ink = Color(0.16, 0.03, 0.025)
-			Facility.Kind.FLOODED: ink = Color(0.02, 0.06, 0.16)
 		quad.call(p + Vector3(-1.96, y, 0), p + Vector3(1.96, y, 0), Vector3(0, 0, 1.96), t, t, ink)
 		for d in fac.wall_dirs(c):
 			var out := Vector3(d.x, 0, d.y)
@@ -209,14 +208,14 @@ func _write_stats(fac: Facility) -> void:
 	var smashed := panels.filter(func(p: Dictionary) -> bool: return p.smashed).size()
 	stats = [
 		["TIME INSIDE", "%d:%02d" % [secs / 60, secs % 60]],
-		["LIDAR READINGS", _grouped(log.beams)],
+		["READINGS", _grouped(log.beams)],
 		["BUILDING MAPPED", "%d%%" % roundi(share * 100.0)],
 		["PANELS", "%d of %d down" % [hacked + smashed, panels.size()]],
 	]
 	if smashed > 0:
-		stats.append(["", "%d of them by the entity" % smashed])
+		stats.append(["", "%d smashed" % smashed])
 	if log.closest < INF:
-		stats.append(["NEAREST IT CAME TO YOU", "it had you" if log.ends.any(func(e: Dictionary) -> bool: return e.id == game.player.peer_id and not e.out) else "%.1f m" % log.closest])
+		stats.append(["CLOSEST CONTACT", "0 m" if log.ends.any(func(e: Dictionary) -> bool: return e.id == game.player.peer_id and not e.out) else "%.1f m" % log.closest])
 
 func _grouped(n: int) -> String:
 	var s := str(n)
@@ -282,42 +281,60 @@ func _mark(p: Vector3, col: Color, label: String, cross := false) -> void:
 	else:
 		over.draw_circle(s, 6, Color.BLACK)
 		over.draw_circle(s, 4, col)
-	var font := get_theme_default_font()
-	over.draw_string_outline(font, s + Vector2(11, 21 if cross else 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 8, Color.BLACK)
-	over.draw_string(font, s + Vector2(11, 21 if cross else 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+	var font := Style.DIAL
+	over.draw_string_outline(font, s + Vector2(11, 21 if cross else 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 8, Color.BLACK)
+	over.draw_string(font, s + Vector2(11, 21 if cross else 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, col)
 
 func _draw_over() -> void:
 	if log == null or clock < delay:
 		return
-	var font := get_theme_default_font()
 	var now := _played()
 	_mark(exit, Color(0.55, 1.0, 0.65), "EXIT")
 	if clock - delay > PLAY_TIME + FADE: # only once the run has been played through
 		for p in panels:
-			_mark(p.pos, Color(0.55, 0.55, 0.55) if p.smashed else (Color(0.4, 1.0, 0.75) if p.dead else RED), "smashed" if p.smashed else ("hacked" if p.dead else "panel, still up"))
+			_mark(p.pos, Color(0.55, 0.55, 0.55) if p.smashed else (Color(0.4, 1.0, 0.75) if p.dead else RED), "smashed" if p.smashed else ("hacked" if p.dead else "panel"))
 	for e in log.ends:
 		if now.x >= e.time and not e.out:
 			var p: Player = game.players.get(e.id)
-			_mark(e.pos + Vector3.UP * 0.5, RED, "it caught you" if e.id == game.player.peer_id else "it caught player %d" % (p.number if p else 0), true)
-	var at := Vector2(maxf(36.0, over.size.x * 0.045), over.size.y * 0.13)
-	over.draw_string(font, at, "YOU GOT OUT" if won and game.player.escaped else ("SOMEBODY GOT OUT" if won else "IT FOUND YOU" if not game.co_op() else "IT FOUND ALL OF YOU"), HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color.WHITE if won else Color(0.9, 0.16, 0.12))
-	over.draw_string(font, at + Vector2(0, 24), "What the lidar saw" if not game.co_op() else "What your lidars saw", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.55, 0.62, 0.66))
-	at.y += 66
-	for s in stats:
-		if s[0] != "":
-			over.draw_string(font, at, s[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.48, 0.55, 0.58))
-			at.y += 24
-		over.draw_string(font, at, s[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 21 if s[0] != "" else 15, Color(0.9, 0.94, 0.95))
-		at.y += 31
-	at.y += 6
+			_mark(e.pos + Vector3.UP * 0.5, RED, "LAST POSITION" if e.id == game.player.peer_id else "PLAYER %d" % (p.number if p else 0), true)
+	var at := Vector2(maxf(48.0, over.size.x * 0.045), 0)
+	var head := "YOU GOT OUT" if won and game.player.escaped else ("%d OUT" % game.players.values().filter(func(p: Player) -> bool: return p.escaped).size() if won else "NO PULSE" if not game.co_op() else "NO SURVIVORS")
+	var wide := maxf(330.0, Style.wide_of(head, 36, Style.HEAD)) + 56.0
+	var door := Rect2(at.x - 28, 18, wide, over.size.y - 36)
+	Style.panel(over, door, 0.36, 9)
+	at.y = door.position.y + 66
+	Style.stencil(over, at, head, 36, Style.BONE if won else Color(0.66, 0.12, 0.08), Color(0.2, 0.2, 0.19), 4)
+	MenuRows.words(over, at + Vector2(1, 26), "SCAN RECORD", 16, MenuRows.PALE)
+	at.y += 46
+	# The figures, each in its own window. They close up if there are many.
+	var bottom := door.end.y - 104 - log.tracks.size() * 22
+	var heads := stats.filter(func(s: Array) -> bool: return s[0] != "").size()
+	var gap := minf(66.0, (bottom - at.y - 22.0 * (stats.size() - heads)) / maxi(heads, 1))
+	for i in stats.size():
+		var s: Array = stats[i]
+		if s[0] == "":
+			MenuRows.words(over, at + Vector2(4, 12), s[1], 15, MenuRows.PALE)
+			at.y += 22
+			continue
+		var well := Rect2(at, Vector2(wide - 56, gap - 8))
+		over.draw_rect(well, Color(0.025, 0.027, 0.025))
+		Style.bevel(over, well, true, 1.5)
+		MenuRows.words(over, at + Vector2(10, 16), s[0], 13, MenuRows.DIM, Style.HEAD)
+		MenuRows.words(over, Vector2(at.x + 10, well.end.y - 9), s[1], 23, Color(0.80, 0.80, 0.70), Style.DIAL)
+		at.y += gap
+	at.y = bottom + 16
 	for id: int in log.tracks:
 		var p: Player = game.players.get(id)
-		over.draw_line(at + Vector2(0, -5), at + Vector2(22, -5), colour(id), 4.0)
-		over.draw_string(font, at + Vector2(32, 0), "the entity" if id == RunLog.IT else ("you" if id == game.player.peer_id else "player %d" % (p.number if p else 0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.76, 0.78))
-		at.y += 21
+		over.draw_rect(Rect2(at + Vector2(0, -9), Vector2(26, 8)), Color(0.02, 0.02, 0.02))
+		over.draw_rect(Rect2(at + Vector2(2, -7), Vector2(22, 4)), colour(id))
+		MenuRows.words(over, at + Vector2(36, 0), "occupant" if id == RunLog.IT else ("you" if id == game.player.peer_id else "player %d" % (p.number if p else 0)), 16, MenuRows.NOTE)
+		at.y += 22
 	var secs := int(now.y)
-	var bar := Rect2(Vector2(at.x, over.size.y - 74), Vector2(230, 3))
-	over.draw_rect(bar, Color(0.16, 0.19, 0.2))
-	over.draw_rect(Rect2(bar.position, Vector2(bar.size.x * minf(1.0, now.y / length), 3)), YOU)
-	over.draw_string(font, bar.position + Vector2(240, 6), "%d:%02d" % [secs / 60, secs % 60], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.76, 0.78))
-	over.draw_string(font, Vector2(at.x, over.size.y - 34), game.hud._again(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.7, 0.7, 0.7))
+	var bar := Rect2(Vector2(at.x, door.end.y - 70), Vector2(wide - 130, 8))
+	for i in 5: # quarters of the run
+		over.draw_rect(Rect2(bar.position.x + bar.size.x * i / 4.0 - 1, bar.position.y - 7, 2, 7), MenuRows.PALE)
+	over.draw_rect(bar, Color(0.02, 0.02, 0.02))
+	over.draw_rect(Rect2(bar.position + Vector2(0, 2), Vector2(bar.size.x * minf(1.0, now.y / length), 4)), YOU * Color(0.7, 0.7, 0.7))
+	Style.bevel(over, bar, true, 1.0)
+	MenuRows.words(over, bar.position + Vector2(bar.size.x + 14, 9), "%d:%02d" % [secs / 60, secs % 60], 18, MenuRows.NOTE, Style.DIAL)
+	MenuRows.words(over, Vector2(at.x, door.end.y - 34), game.hud._again(), 15, MenuRows.PALE)

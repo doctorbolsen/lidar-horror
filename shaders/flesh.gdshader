@@ -4,6 +4,7 @@ shader_type spatial;
 // the pattern stays put while it moves. See tools/make_entity.py.
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float fury = 0.0;
+uniform float frost = 0.0; // 1 when it has been chilled: rimed all over
 varying vec3 rest;
 varying vec3 facing;
 
@@ -111,6 +112,8 @@ void fragment() {
 	vec3 col = mix(skin, vec3(0.014, 0.011, 0.011) * (0.6 + 0.9 * blotch), rot);
 	col = mix(col, vec3(0.34, 0.27, 0.16) * mix(0.35, 1.0, fine) * (0.6 + 0.6 * bumps(rest * vec3(160.0, 40.0, 160.0))), bone);
 	col = mix(col, meat, raw);
+	float rime = frost * smoothstep(0.30, 0.62, blotch * 0.6 + fine * 0.4) * (1.0 - raw);
+	col = mix(col, vec3(0.52, 0.60, 0.66) * (0.7 + 0.5 * bumps(rest * 330.0)), rime * 0.75);
 	ALBEDO = col;
 	// Dead skin does not shine. A few patches weep, and the rot is wet in places.
 	float weep = smoothstep(0.66, 0.74, bumps(rest * 13.0 + 21.0) * 0.7 + bumps(rest * 70.0) * 0.3) * (1.0 - dry);

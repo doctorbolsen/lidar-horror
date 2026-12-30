@@ -359,3 +359,165 @@ for i, (long, first, top, last, flap) in enumerate(((1.5, 88, 196, 82, 31), (1.9
     far = np.fft.rfft(wet(y)); hz = np.fft.rfftfreq(len(x), 1 / SR)
     muffled = np.fft.irfft(far / (1 + (hz / 900) ** 2), len(x))
     save(f"far_screech{i}", press(hall(hall(muffled, 1.1, .5), 1.6, .8), 11), (.37, .45, .28)[i - 1])
+
+# --- What the building does instead of telling you ---------------------------
+own = np.random.default_rng(1911)
+rough = lambda x: own.uniform(-1, 1, len(x))
+
+# A relay that cannot pull in: chatter, and the buzz of its coil
+x = t(.75); y = np.zeros(len(x))
+for d in np.cumsum(own.uniform(.028, .062, 13)):
+    n = np.maximum(0, x - d); y += (x >= d) * band(rough(x), 700, 5200) * np.exp(-n * 260)
+buzz = band(np.tanh(4 * saw(100, x)) + .5 * rough(x) * (sine(50, x) > .2), 90, 2600)
+save("relay", y + .45 * buzz * (x < .62) * np.minimum(1, x * 30), .8)
+
+# Air in the pipes: heavy knocks that hurry, and then the water
+x = t(3.4); y = np.zeros(len(x)); d = .05; i = 0
+while d < 2.0:
+    n = np.maximum(0, x - d); f = own.uniform(.95, 1.06)
+    ring = sum(g * sine(f * h, n) * np.exp(-n * k) for h, g, k in ((83, 1, 9), (211, .6, 13), (367, .4, 17), (598, .25, 24)))
+    y += (x >= d) * (.55 + .45 * min(1, d)) * (ring + .7 * band(rough(x), 120, 2400) * np.exp(-n * 60))
+    d += max(.085, .30 - i * .022) * own.uniform(.85, 1.2); i += 1
+save("pipe_hammer", y + .55 * band(rough(x), 500, 5200) * np.clip((x - 1.5) / .5, 0, 1) * np.exp(-np.maximum(0, x - 2.1) * 1.6), .92)
+
+# A big fan losing a bearing: it scrapes round, slower and slower, and stops
+x = t(3.6); f = 11 * np.exp(-x * .75) + .4; turn = np.cumsum(f) / SR
+blade = (.5 + .5 * np.cos(2 * np.pi * turn)) ** 6
+save("vent_fail", blade * (band(rough(x), 280, 2100) + .6 * np.sin(2 * np.pi * np.cumsum(170 + 90 * blade + 20 * f) / SR)) * np.exp(-x * .5)
+     + .5 * band(rough(x), 60, 420) * np.exp(-x * .9), .85)
+
+# Sheet steel torn across, and the carrier gone
+x = t(2.3); rip = np.repeat(own.uniform(0, 1, len(x) // 90 + 1), 90)[:len(x)] ** 3
+tear = band(rough(x) * rip, 500, 6500) + .5 * np.sin(2 * np.pi * np.cumsum(700 + 900 * rip + 500 * x) / SR) * rip
+hush = band(rough(x), 900, 7000) * (.55 + .45 * np.repeat(own.uniform(0, 1, len(x) // 700 + 1), 700)[:len(x)])
+save("collar_lost", tear * np.minimum(1, x * 40) * np.clip((.8 - x) / .12, 0, 1) + .4 * hush * np.clip((x - .7) / .05, 0, 1) * np.exp(-np.maximum(0, x - 1.0) * 1.8), .85)
+
+# Your own ears, when there is nothing else to hear
+x = t(5); env = np.minimum(1, x / .5) * np.exp(-np.maximum(0, x - .8) * .75)
+save("ringing", env * (sine(5230, x) + .7 * sine(5236.5, x) + .3 * sine(7870, x) + .12 * band(rough(x), 3500, 8000)), .3)
+
+# A breaker lets go, and every motor in the building sags and picks up again
+x = t(2.2); dip = 1 - .55 * np.exp(-((x - .5) / .32) ** 2)
+mains = np.cumsum(50 * dip) / SR * 2 * np.pi
+save("power_dip", (np.sin(mains) + .6 * np.sin(2 * mains) + .35 * np.tanh(3 * np.sin(4 * mains))) * dip * np.minimum(1, x * 20) * np.exp(-x * 1.1)
+     + 1.1 * band(rough(x), 40, 900) * np.exp(-x * 22), .85)
+
+# --- Version 11: the coolant bay bursts ---
+rng = np.random.default_rng(1111)
+
+
+def ice(x, density, lo, hi, fall):
+    """Ice giving way: sharp ticks, each ringing for a moment at its own pitch."""
+    y = np.zeros(len(x)); rate = density if np.ndim(density) else np.full(len(x), density)
+    for at in np.flatnonzero(rng.random(len(x)) < rate / SR):
+        n = np.arange(min(len(x) - at, int(SR * .09))) / SR; f = lo * (hi / lo) ** rng.random()
+        y[at:at + len(n)] += rng.exponential(.5) * (np.sin(2 * np.pi * f * n * (1 - n)) + .8 * rng.normal(0, 1, len(n)) * np.exp(-n * 700)) * np.exp(-n * fall * rng.uniform(.6, 1.6))
+    return y
+
+
+rush = lambda x, lo, hi: band(rng.normal(0, 1, len(x)), lo, hi)
+x = t(5.0)  # the vessel lets go, its plates fly, and everything in it comes out as gas
+y = 5 * rush(x, 24, 95) * np.exp(-x * 2.6) + 3.2 * rush(x, 70, 900) * np.exp(-x * 7) + 2.4 * rush(x, 700, 8000) * np.exp(-x * 26)
+y += 1.1 * rush(x, 900, 7500) * np.minimum(1, x * 5) * np.exp(-x * .95) * drift(x, 14, .22) + .8 * rush(x, 200, 1400) * np.minimum(1, x * 3) * np.exp(-x * 1.2)
+for d in (.32, .47, .81, .93, 1.36, 1.9):  # pieces coming down
+    n = np.maximum(0, x - d); f = rng.uniform(180, 420)
+    y += (x >= d) * rng.uniform(.3, .8) * sum(g * np.sin(2 * np.pi * f * r * n) * np.exp(-n * (9 + 4 * r)) for r, g in ((1, 1), (2.32, .8), (4.17, .6), (6.4, .4))) * (1 - np.exp(-n * 900))
+y += .5 * ice(x, 90 * np.minimum(1, x * 2) * np.exp(-x * .5), 1800, 6500, 60)
+save("coolant_blast", press(hall(wet(y, 1.25), 1.3, .3), 11), 0.96)
+x = t(8)  # cold air pouring along the floor: whole cycles, no seam
+gust = .6 + .25 * sine(1 / 8, x) + .2 * sine(3 / 8, x + .7)
+save("cold_wind", rush(x, 90, 420) * gust + .45 * rush(x, 500, 1100) * gust ** 3 + .10 * rush(x, 3000, 7500) * gust, 0.5, True)
+for i in range(1, 4):  # metal shrinking under it
+    x = t(1.5); f = rng.uniform(70, 120) * (1 + .5 * x) * drift(x, 9, .10); pulls, _ = folds(x, f * .35, .25, .5, .3, .03)
+    body = sum(np.convolve(pulls, np.sin(2 * np.pi * rng.uniform(.95, 1.05) * h * np.arange(900) / SR) * np.exp(-np.arange(900) / SR * 45), "full")[:len(x)] * g for h, g in ((310, 1), (690, .7), (1240, .5), (2100, .3)))
+    save(f"frost_creak{i}", hall(wet((body / np.abs(body).max() + .5 * ice(x, 16, 1500, 5000, 80)) * np.sin(np.pi * np.minimum(1, x / 1.4)) ** .7), .9, .3), 0.55)
+x = t(.9); save("ice_crackle", ice(x, 190 * np.exp(-x * 3.5) + 12, 1700, 7000, 90) + .12 * rush(x, 3000, 8000) * np.exp(-x * 6), 0.6)
+for i in range(1, 5):  # an open hand on a steel case, and ice jumping off it
+    x = t(.42); f = rng.uniform(210, 290)
+    y = 1.6 * rush(x, 120, 1500) * np.exp(-x * 75) + .8 * rush(x, 1500, 6000) * np.exp(-x * 160) + .9 * np.sin(2 * np.pi * 95 * x) * np.exp(-x * 32)
+    y += sum(g * np.sin(2 * np.pi * f * r * x + r) * np.exp(-x * (14 + 6 * r)) for r, g in ((1, .7), (2.41, .5), (3.9, .4), (5.3, .25))) * np.minimum(1, x * 900)
+    save(f"smack{i}", hall(wet(y + .45 * ice(x, 70 * np.exp(-x * 9), 2500, 7500, 110)), .3, .12), 0.88)
+
+# A steel bolt shot home by a solenoid, for the panel in the opening scene.
+# A generator of its own, so that nothing above changes when this does.
+steel = np.random.default_rng(1111)
+x = t(.5); y = np.zeros(len(x))
+for d, g in ((0, .35), (.028, 1), (.047, .3)):  # drawn, home, and a bounce
+    n = np.maximum(0, x - d)
+    y += g * (x >= d) * (band(steel.normal(0, 1, len(x)), 900, 7000) * np.exp(-n * 210) * 1.6 + .9 * np.sin(2 * np.pi * 92 * n) * np.exp(-n * 34)
+        + sum(a * np.sin(2 * np.pi * f * n + f) * np.exp(-n * k) for f, a, k in ((412, .35, 30), (1130, .28, 42), (2270, .2, 60), (3890, .12, 85))))
+save("bolt", np.tanh(1.6 * y), 0.9)
+
+# --- Version 11: its habits ---
+rng = np.random.default_rng(1111)  # its own dice again
+
+
+def metal(x, at, base, decay, g=1.0, partials=9):
+    """A struck plate: partials that fit no scale, the high ones gone first."""
+    n = np.maximum(0, x - at); y = np.zeros(len(x))
+    for k in range(partials):
+        f = base * (1 + k * rng.uniform(.55, .95) + .07 * k * k)
+        y += rng.uniform(.4, 1) / (1 + .35 * k) * np.sin(2 * np.pi * f * n + rng.uniform(0, 6)) * np.exp(-n * decay * (1 + .45 * k))
+    return g * (x >= at) * y
+
+
+def grate(x, f, rough=26):
+    """Something hard dragged over steel: it sticks and slips, and the plate sings along."""
+    slip = np.clip(np.sin(2 * np.pi * np.cumsum(rough * drift(x, 9, .35)) / SR), 0, 1) ** 1.5
+    tone = np.tanh(2.2 * sum(g * np.sin(2 * np.pi * np.cumsum(f * r * drift(x, 14, .03)) / SR) for r, g in ((1, 1), (1.41, .7), (2.27, .55), (3.19, .4), (4.6, .25))))
+    return (.25 + .75 * slip) * (tone + .9 * band(rng.normal(0, 1, len(x)), 900, 6500) * 2.5)
+
+
+# Teeth on a steel vat: crunches as they go through, a long wrenching grind, the vat booming behind
+for i, (bites, f, base) in enumerate((((.04, .27, .46, .95), 410, 96), ((.03, .19, .62, .78, 1.05), 520, 118), ((.05, .5, .66, 1.2), 340, 84)), 1):
+    x = t(1.7); y = np.zeros(len(x))
+    for d in bites:
+        n = np.maximum(0, x - d); g = rng.uniform(.6, 1)
+        crunch = rng.normal(0, 1, len(x)) * drift(x, 260, 1.0)
+        y += g * (x >= d) * (3.4 * band(crunch, 300, 5200) * np.exp(-n * rng.uniform(26, 48)) + 1.8 * band(crunch, 60, 300) * np.exp(-n * 24))
+        y += metal(x, d, base * rng.uniform(.95, 1.05), 4.5, .55 * g) + metal(x, d, base * 5.3, 16, .3 * g, 6)
+    pull = np.clip((x - bites[-2]) / .12, 0, 1) * np.exp(-np.maximum(0, x - bites[-1] - .15) * 7)
+    y += 1.0 * pull * grate(x, f * glide(x, (0, .8), (bites[-1], 1.25), (1.7, .7)))
+    y += .5 * swell(x, .1, .8, 4) * voice(x, glide(x, (0, 62), (.8, 80), (1.7, 48)), ((0, *SHUT), (1.7, *SHUT)), .6, 24, .6, jitter=.06, double=.5)
+    save(f"chew{i}", press(hall(wet(y, 1.2), .9, .28), 11), .95)
+
+# The whole weight of it against a wall, a ceiling, a rack of something
+for i, (base, loose) in enumerate(((58, 0), (74, 5), (49, 9)), 1):
+    x = t(1.3)
+    y = 1.6 * np.sin(2 * np.pi * np.cumsum(glide(x, (0, 92), (.12, 44), (1.3, 38))) / SR) * np.exp(-x * 9) + 2.2 * band(rng.normal(0, 1, len(x)), 50, 1500) * np.exp(-x * 30)
+    y += metal(x, 0, base * 2.6, 6, .5) + metal(x, .012, base * 7.1, 11, .3, 7)
+    for k in range(loose): # what was standing there
+        y += metal(x, .08 + rng.exponential(.18), rng.uniform(700, 2100), 22, rng.uniform(.08, .28), 5)
+    save(f"slam{i}", press(hall(wet(y, 1.3), 1.0, .3), 10), .97)
+
+# Four claws down a wall
+x = t(1.9); y = np.zeros(len(x))
+for k in range(4):
+    y += grate(x, (930, 1130, 1480, 1710)[k] * glide(x, (0, 1.05), (.9, .93), (1.9, 1.0)), 34 + 7 * k) * np.roll(np.clip(x / .25, 0, 1) * np.clip((1.9 - x) / .5, 0, 1), k * 500)
+save("scrape", hall(band(y, 350, 7000) * (.6 + .4 * drift(x, 3, .5)), .8, .25), .7)
+
+# Snuffling: short wet draughts through a ruined nose
+x = t(1.25); y = np.zeros(len(x))
+for d, long, g in ((.02, .13, .7), (.2, .11, .6), (.36, .15, .9), (.62, .42, 1.0)):
+    u = np.clip((x - d) / long, 0, 1); puff = np.sin(np.pi * u) ** .8 * (u > 0) * (u < 1)
+    y += g * puff * (band(rng.normal(0, 1, len(x)), 350, 3600) * (1 + .7 * np.sin(2 * np.pi * 41 * x)) + .35 * band(rng.normal(0, 1, len(x)), 120, 420))
+save("sniff", hall(y + .12 * spittle(x, 40), .4, .14), .8)
+
+# Hanging there, breathing: a slow rattle deep in the neck
+x = t(2.6); env = np.sin(np.pi * np.clip(x / 2.5, 0, 1)) ** 1.4
+save("rattle", hall(env * (voice(x, glide(x, (0, 26), (1.2, 33), (2.6, 21)), ((0, *SHUT), (1.3, 380, 900, 1700, 2600), (2.6, *SHUT)), .5, 13, .5, jitter=.09, shimmer=.45, double=.35, edge=.04) + .1 * spittle(x, 18)), .6, .18), .75)
+
+# Too cold: the breath shakes, and the teeth knock together
+x = t(2.4); shake = .55 + .45 * np.sin(2 * np.pi * np.cumsum(9.5 * drift(x, 4, .12)) / SR); env = np.sin(np.pi * np.clip(x / 2.35, 0, 1)) ** .8
+y = env * shake * voice(x, glide(x, (0, 118), (.7, 150), (2.4, 92)), ((0, *SHUT), (1.0, 330, 900, 1700, 2500), (2.4, *SHUT)), 1.5, 19, .5, jitter=.05, double=.3)
+for d in np.arange(.5, 1.9, .083):
+    y += clack(x, d + rng.normal(0, .008), rng.uniform(1900, 2500), .5 * rng.uniform(.3, 1))
+save("shiver", hall(y, .5, .15), .7)
+
+# Coming back to itself: ice cracking off it, slowly and then all at once, over a rising growl
+x = t(6.5); y = np.zeros(len(x))
+for d in np.concatenate([6.0 * rng.random(26) ** .55, [5.5, 5.56, 5.64, 5.7]]):
+    n = np.maximum(0, x - d); g = rng.uniform(.25, 1)
+    y += g * (x >= d) * (1.6 * band(rng.normal(0, 1, len(x)), 900, 7500) * np.exp(-n * 90) + .5 * np.sin(2 * np.pi * rng.uniform(1300, 3200) * n) * np.exp(-n * 45))
+y += np.clip(x / 5.5, 0, 1) ** 2 * np.clip((6.5 - x) / .5, 0, 1) * voice(x, glide(x, (0, 38), (4, 60), (5.8, 104), (6.5, 80)), ((0, *SHUT), (4.5, *SHUT), (5.7, *ROAR), (6.5, *SHUT)), .7, 24, .65, jitter=.06, double=.5)
+save("thaw", press(hall(wet(y, 1.1), .8, .22), 11), .9)

@@ -149,26 +149,29 @@ static func _timid(t: Node) -> void:
 		reach.append(m.echo_reach(g.player))
 	t.check(reach[0] < reach[1] and reach[1] < reach[2] and reach[0] <= 3.0, "its echo finds you from further and further off %s" % [reach])
 
-## Each time it gets worse, you are told.
+## Each time it gets worse it is heard once, after the panel itself, and never said.
 static func _lessons(t: Node) -> void:
 	await t.fresh()
 	var g: Game = t.g
 	g.monster.set_physics_process(false)
 	g.player.set_physics_process(false)
 	g.monster.threat_set = -1.0
-	var said: Array[String] = []
+	g.message = ""
+	var levels: Array[int] = []
 	for p in g.facility.panels.slice(1):
-		g.message_left = 0.0
+		g.cues.rest = 0.0
+		var before := g.learned
 		g.report_hack(p.index, true)
-		t.check(g.message.begins_with("Panel down"), "the panel is reported first")
+		t.check(g.cues.rest > 0.0, "the panel is heard first")
 		await t.frames(3)
-		g.message_left = 0.0
+		t.check(g.learned == before, "and the entity waits for it")
+		g.cues.rest = 0.0
 		await t.frames(3)
-		if g.message.begins_with("IT IS GETTING WORSE"):
-			said.append(g.message)
-	var all := " ".join(said)
-	var once: Array = ["leaps", "stalks", "doors"].map(func(w: String) -> int: return all.count(w))
-	t.check(once == [1, 1, 1], "and then what it has learned, each thing once %s" % [said])
+		if g.learned > before:
+			levels.append(g.learned)
+			t.check(["far_screech1", "far_screech2", "far_screech3"].any(func(id: String) -> bool: return t._playing(id)), "then it screeches")
+	t.check(not levels.is_empty() and levels[-1] == 3, "up to everything it can learn %s" % [levels])
+	t.check(g.message == "", "and nobody says a word about it")
 
 static func _escape(t: Node) -> void:
 	await t.fresh()

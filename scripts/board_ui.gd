@@ -120,7 +120,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		toggle(e.physical_keycode - KEY_1)
 
 func _write(p: Vector2, text: String, px := 14, col := TEAL) -> void:
-	draw_string(ThemeDB.fallback_font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
+	draw_string(Style.DIAL, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
 
 func _box(r: Rect2, title: String) -> void:
 	draw_rect(r, Color(0.03, 0.06, 0.065))
@@ -133,11 +133,10 @@ func _draw() -> void:
 		return
 	var blink := Time.get_ticks_msec() % 900 < 500
 	var jump := Vector2(randf_range(-3, 3), 0) if randf() < 0.015 else Vector2.ZERO # a bad cable
-	draw_set_transform(jump)
 	var full := Rect2(size / 2 - Vector2(600, 335), Vector2(1200, 670))
+	Style.housing(self, full, 24.0)
+	draw_set_transform(jump)
 	var o := full.position
-	draw_rect(full.grow(14), Color(0.07, 0.075, 0.075)) # the monitor's housing
-	draw_rect(full.grow(14), Color(0.16, 0.17, 0.17), false, 3.0)
 	draw_rect(full, Color(0.012, 0.028, 0.03))
 	if opened < 0.22: # warming up
 		var h := full.size.y * opened / 0.22
@@ -157,7 +156,7 @@ func _draw() -> void:
 	for i in lines.size():
 		var line: String = lines[i]
 		_write(term.position + Vector2(10, 34 + i * 16), ("> " if not line.begins_with(" ") else "  ") + line, 13, TEAL * (0.66 + 0.06 * i))
-	_write(o + Vector2(20, 652), "Number keys: switch speakers and doors. Every switch is heard; doors are louder.     {interact} or [Esc] step away".format(Settings.names()), 14, TEAL * 0.8)
+	_write(o + Vector2(20, 652), "[1]-[9]  SWITCH.  CAUTION: AUDIBLE SWITCHGEAR     {interact} / [Esc]  STEP AWAY".format(Settings.names()), 14, TEAL * 0.8)
 	if note != "":
 		_write(o + Vector2(820, 652), note, 14, RED)
 	# Scan lines, and a band rolling down the glass
@@ -175,19 +174,19 @@ func _draw_controls(o: Vector2) -> void:
 		var col := GREY if s.dead else (RED if s.on else TEAL)
 		var y := 44 + i * 44
 		_write(o + Vector2(12, y), "[%d]  %s" % [i + 1, s.label], 18, col)
-		_write(o + Vector2(200, y), "DESTROYED" if s.dead else ("BROADCASTING" if s.on else "silent"), 15, col)
+		_write(o + Vector2(200, y), "DESTROYED" if s.dead else ("BROADCASTING" if s.on else "STANDBY"), 15, col)
 		if s.near_panel:
-			_write(o + Vector2(46, y + 17), "beside a lockdown panel", 12, col * 0.8)
+			_write(o + Vector2(46, y + 17), "PANEL ADJACENT", 12, col * 0.8)
 	o.y += 184
 	_box(Rect2(o, Vector2(334, 256)), "BLAST DOORS")
 	if board.doors.is_empty():
-		_write(o + Vector2(12, 46), "ERROR: not wired to this station", 14, RED * 0.8)
-		_write(o + Vector2(12, 70), "Try the other offices.", 13, TEAL * 0.6)
+		_write(o + Vector2(12, 46), "NO CIRCUIT AT THIS STATION", 14, RED * 0.8)
+		_write(o + Vector2(12, 70), "SEE OTHER STATION", 13, TEAL * 0.6)
 	for i in board.doors.size():
 		var d := board.doors[i]
 		var col := GREY if d.broken else (RED if d.closed else AMBER)
 		_write(o + Vector2(12, 46 + i * 32), "[%d]  DOOR %s" % [board.speakers.size() + i + 1, LETTERS[d.index % 10]], 18, col)
-		_write(o + Vector2(200, 46 + i * 32), "WRECKED" if d.broken else ("CLOSED" if d.closed else "open"), 15, col)
+		_write(o + Vector2(200, 46 + i * 32), "WRECKED" if d.broken else ("CLOSED" if d.closed else "OPEN"), 15, col)
 
 func _draw_status(o: Vector2, blink: bool) -> void:
 	var list := systems()
@@ -228,7 +227,6 @@ func _draw_map(map: Rect2, blink: bool) -> void:
 				Facility.Kind.SECURITY: fill = Color(0.08, 0.3, 0.29)
 				Facility.Kind.SHAFT, Facility.Kind.GENERATOR: fill = Color(0.02, 0.035, 0.04)
 				Facility.Kind.COOLANT: fill = Color(0.03, 0.20, 0.24)
-				Facility.Kind.FLOODED: fill = Color(0.03, 0.09, 0.22)
 				Facility.Kind.CONTAINMENT: fill = Color(0.30, 0.05, 0.04) if blink else Color(0.15, 0.03, 0.03)
 		var at := origin + Vector2(cell) * px
 		draw_rect(Rect2(at, Vector2(px, px)), fill)
@@ -275,7 +273,7 @@ func _draw_map(map: Rect2, blink: bool) -> void:
 	_write(exit + Vector2(px * 0.7, 4), "EXIT", 12)
 	var here := origin + Vector2(board.global_position.x, board.global_position.z) * k
 	draw_circle(here, 5, Color.WHITE)
-	_write(here + Vector2(8, 4), "you", 12, Color.WHITE)
+	_write(here + Vector2(8, 4), "HERE", 12, Color.WHITE)
 
 func _door_mark(d: BlastDoor, origin: Vector2, k: float, px: float, col: Color) -> Vector2:
 	var p := origin + Vector2(d.global_position.x, d.global_position.z) * k

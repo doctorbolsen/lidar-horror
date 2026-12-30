@@ -68,6 +68,10 @@ func _host() -> void:
 	print("PUDDLES ", hash(f.puddles))
 	await wait(1.0)
 	check(g.record.others.size() == 2 and g.record.others[ids[1]].size() > 100 and g.record.others[ids[2]].size() > 100, "both guests' lidar dots arrived")
+	g.monster.global_position = Frost.vats(f)[0].position + Vector3(1.6, 0, 0)
+	g.burst_coolant()
+	print("COLD ", hash(g.cold.zone))
+	check(g.frozen and g.monster.docile > 0.0, "a vat bursts and the entity is chilled")
 	g.catch_player(second)
 	check(g.state == Game.State.PLAY and not second.alive, "one death does not end the run")
 	check(g.tracker != null and g.tracker_holder == 0, "the dead guest dropped the tracker")
@@ -94,7 +98,7 @@ func _host() -> void:
 	await wait(1.0)
 	g.start()
 	await wait(1.0)
-	check(g.state == Game.State.PLAY and g.living().size() == 3, "next run starts with everyone back")
+	check(g.state == Game.State.PLAY and not g.frozen and g.cold == null and g.living().size() == 3, "next run starts with everyone back")
 	await wait(1.0)
 
 func _guest() -> void:
@@ -130,6 +134,8 @@ func _guest() -> void:
 	print("PUDDLES ", hash(f.puddles))
 	# The failed hack may have broken the doors as well, and a faulty door moves.
 	check(f.blast_doors[1].closed or g.events.door_faults > 1, "door closed here too")
+	check(await until(func() -> bool: return g.frozen and g.cold.zone.size() == Frost.reach(f).size(), 6.0), "the vat burst here too")
+	print("COLD ", hash(g.cold.zone))
 	check(await until(func() -> bool: return not g.player.alive, 20.0), "caught by the host's entity")
 	if me == 2:
 		await _watch()

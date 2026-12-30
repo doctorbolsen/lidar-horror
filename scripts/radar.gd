@@ -19,7 +19,7 @@ func tick(dt: float, on: bool) -> void:
 	if not active:
 		return
 	battery = maxf(0.0, battery - dt / Tuning.RADAR_BATTERY_TIME)
-	var step := TAU * dt / Tuning.RADAR_SWEEP_TIME
+	var step := TAU * dt / Tuning.RADAR_SWEEP_TIME * player.slowed(Player.Tool.RADAR)
 	for n: Node3D in get_tree().get_nodes_in_group("radar_contact"):
 		if n is Monster:
 			continue

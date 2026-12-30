@@ -6,12 +6,12 @@ enum Kind { NEEDLE, MEMORY, SIGNAL, TUMBLER, CIRCUIT, PRESSURE }
 
 const TITLES := ["ROTARY LOCK", "SEQUENCE KEY", "CARRIER SIGNAL", "TUMBLER LOCK", "BYPASS CIRCUIT", "PRESSURE SEAL"]
 const HELP := [
-	"[Space] or click: stop the needle in the zone",
-	"Watch, then repeat it with {forward} {left} {back} {right}",
-	"{left} {right} stretch, {forward} {back} height: lay your wave over the other and hold it",
-	"Turn it slowly, {left} {right} or mouse. [Space] or click where the trace breaks the lines",
-	"{forward} {left} {back} {right} choose, [Space] turns: carry the power from left to right",
-	"Hold [Space] or click to pump. Keep the mark inside the band",
+	"[Space] / click   STOP IN THE MARK",
+	"{forward} {left} {back} {right}   REPEAT THE SEQUENCE",
+	"{left} {right} LENGTH   {forward} {back} HEIGHT   MATCH THE CARRIER AND HOLD",
+	"{left} {right} / mouse   TURN SLOWLY     [Space] / click   WHERE THE TRACE CROSSES",
+	"{forward} {left} {back} {right} SELECT   [Space] TURN     CLOSE THE CIRCUIT, LEFT TO RIGHT",
+	"Hold [Space] / click   PUMP     KEEP THE MARK IN THE BAND",
 ]
 const STEPS := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 const GRID := Vector2i(5, 3)
@@ -356,16 +356,16 @@ func _fail() -> void:
 	var p := panel
 	close()
 	game.report_hack(p.index, false)
-	game.say("It heard that. Panel locked for %d seconds." % int(Tuning.HACK_COOLDOWN))
 
 # --- Looks ---
 
 func _draw() -> void:
 	var c := size / 2
-	var font := get_theme_default_font()
+	var font := Style.DIAL
 	var box := Rect2(c - Vector2(300, 170), Vector2(600, 340))
 	var ink := GREEN.lerp(RED, slip / 0.4)
-	draw_rect(box, Color(0.012, 0.035, 0.028, 0.96))
+	Style.housing(self, box)
+	draw_rect(box, Color(0.012, 0.035, 0.028))
 	for y in range(0, int(box.size.y), 4): # scan lines
 		draw_rect(Rect2(box.position + Vector2(0, y), Vector2(box.size.x, 1)), Color(0, 0, 0, 0.35))
 	draw_rect(box, ink * Color(0.5, 0.5, 0.5), false, 2.0)
@@ -375,8 +375,10 @@ func _draw() -> void:
 	var hurry := left < 4.0
 	draw_string(font, c + Vector2(175, -132), "%.1f s" % maxf(0.0, left), HORIZONTAL_ALIGNMENT_RIGHT, 100, 22, RED if hurry else ink)
 	draw_rect(Rect2(c + Vector2(-275, -118), Vector2(550 * clampf(left / Tuning.HACK_TIMES[kind], 0.0, 1.0), 3)), RED if hurry else ink * Color(0.6, 0.6, 0.6))
-	draw_string(font, c + Vector2(-275, 142), HELP[kind].format(Settings.names()), HORIZONTAL_ALIGNMENT_LEFT, 550, 14, GREEN * Color(0.75, 0.75, 0.75))
-	draw_string(font, c + Vector2(-275, 160), "[Esc] back away", HORIZONTAL_ALIGNMENT_LEFT, 550, 12, GREEN * Color(0.5, 0.5, 0.5))
+	var help: String = HELP[kind].format(Settings.names())
+	var px := mini(14, int(14 * 550.0 / Style.wide_of(help, 14, font))) # long key names must fit too
+	draw_string(font, c + Vector2(-275, 142), help, HORIZONTAL_ALIGNMENT_LEFT, -1, px, GREEN * Color(0.75, 0.75, 0.75))
+	draw_string(font, c + Vector2(-275, 160), "[Esc] STEP AWAY", HORIZONTAL_ALIGNMENT_LEFT, 550, 12, GREEN * Color(0.5, 0.5, 0.5))
 	match kind:
 		Kind.NEEDLE: _draw_needle(c)
 		Kind.MEMORY: _draw_memory(c)
@@ -411,7 +413,7 @@ func _draw_memory(c: Vector2) -> void:
 		draw_polyline(_arrow(p, i, 34), GREEN * Color(0.6, 0.6, 0.6), 1.5)
 	for i in sequence.size():
 		draw_circle(c + Vector2((i - (sequence.size() - 1) / 2.0) * 22, 118), 6, GREEN if i < entered else DIM)
-	draw_string(get_theme_default_font(), c + Vector2(130, -70), "OBSERVE" if showing >= 0.0 else "REPEAT", HORIZONTAL_ALIGNMENT_RIGHT, 145, 16, GREEN if showing < 0.0 else Color(1, 0.7, 0.3))
+	draw_string(Style.DIAL, c + Vector2(130, -70), "OBSERVE" if showing >= 0.0 else "REPEAT", HORIZONTAL_ALIGNMENT_RIGHT, 145, 16, GREEN if showing < 0.0 else Color(1, 0.7, 0.3))
 
 func _arrow(p: Vector2, way: int, r: float) -> PackedVector2Array:
 	var d := Vector2(STEPS[way])
@@ -472,7 +474,7 @@ func _draw_tumbler(c: Vector2, font: Font) -> void:
 		line.append(p)
 	draw_multiline(line, RED if too_fast() else (Color.WHITE if shake == 1.0 else GREEN), 2.0)
 	draw_circle(line[-1], 4, Color.WHITE)
-	draw_string(font, paper.position + Vector2(0, 172), "TOO FAST: nothing but rattle" if too_fast() else "{sprint} spins it faster: loud, and blind".format(Settings.names()), HORIZONTAL_ALIGNMENT_LEFT, 315, 13, RED if too_fast() else soft)
+	draw_string(font, paper.position + Vector2(0, 172), "OVERSPEED" if too_fast() else "{sprint} FREEWHEEL: NO TRACE".format(Settings.names()), HORIZONTAL_ALIGNMENT_LEFT, 315, 13, RED if too_fast() else soft)
 
 func _draw_circuit(c: Vector2) -> void:
 	var live := _powered()
@@ -506,4 +508,4 @@ func _draw_pressure(c: Vector2) -> void:
 		draw_line(Vector2(tube.position.x - 22, y.call(i / 10.0)), Vector2(tube.position.x - 14, y.call(i / 10.0)), GREEN * Color(0.5, 0.5, 0.5), 1.5)
 	draw_arc(c + Vector2(130, 8), 58, 0, TAU, 48, DIM, 16)
 	draw_arc(c + Vector2(130, 8), 58, -PI / 2, -PI / 2 + TAU * clampf(filled, 0.001, 1.0), 48, GREEN, 16)
-	draw_string(get_theme_default_font(), c + Vector2(80, 16), "%d%%" % int(filled * 100), HORIZONTAL_ALIGNMENT_CENTER, 100, 22, GREEN)
+	draw_string(Style.DIAL, c + Vector2(80, 16), "%d%%" % int(filled * 100), HORIZONTAL_ALIGNMENT_CENTER, 100, 22, GREEN)

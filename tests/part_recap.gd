@@ -57,9 +57,9 @@ static func run(t: Node) -> void:
 	var still: Panel3D = f.panels[2]
 	t.check(await t.until(func() -> bool: return still.glow.visible, 60.0) and still.glow.light_color == Panel3D.LOCKED, "one that holds blinks red")
 	# Boards
-	g.open_board(f.boards[2])
+	g.open_board(f.boards[1])
 	await t.frames(3)
-	t.check(g.board.visible and g.board.systems().size() == 10, "the third office's board opens without any sensors")
+	t.check(g.board.visible and g.board.systems().size() == 10, "a board opens without any sensors")
 	g.board.close()
 	# Walk, die, and look at the map
 	p.global_position = f.cell_pos(f.exit_cell + Vector2i.UP * 3)
@@ -69,10 +69,10 @@ static func run(t: Node) -> void:
 	t.check(g.state == Game.State.DEAD and g.recap.clock >= 0.0 and not g.recap.visible, "the ending plays first")
 	t.check(g.recap.mapped.size() > 2 and g.recap.share > 0.0 and g.recap.share < 0.3, "only what was scanned is on the map (%d of %d cells)" % [g.recap.mapped.size(), f.cells.size()])
 	t.check(g.record.tracks[1][0].size() > 1 and g.record.ends.size() == 1 and not g.record.ends[0].out, "with your route, and where it caught you")
-	t.check(g.recap.stats.any(func(s: Array) -> bool: return s[1] == "2 of %d down" % f.panels.size()) and g.recap.stats.any(func(s: Array) -> bool: return s[1].begins_with("1 of them")), "and honest figures")
+	t.check(g.recap.stats.any(func(s: Array) -> bool: return s[1] == "2 of %d down" % f.panels.size()) and g.recap.stats.any(func(s: Array) -> bool: return s[1] == "1 smashed"), "and honest figures")
 	g.recap.clock = Tuning.KILL_TIME + 1.0
 	await t.frames(5)
-	t.check(not g.recap.visible, "IT FOUND YOU stays up a while")
+	t.check(not g.recap.visible, "the last words stay up a while")
 	g.recap.clock = 30.0
 	await t.frames(5)
 	t.check(g.recap.visible and g.recap.modulate.a == 1.0, "then the map comes")

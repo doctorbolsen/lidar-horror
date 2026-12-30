@@ -3,9 +3,12 @@ extends Control
 var game: Game
 var end_time := 0.0
 var font: Font
+var gauges := Gauges.new() ## the instruments, drawn over this
 
 func _ready() -> void:
 	font = get_theme_default_font()
+	gauges.game = game
+	add_child(gauges)
 
 func _process(dt: float) -> void:
 	end_time += dt
@@ -15,25 +18,12 @@ func _text(s: String, y: float, px: int, col: Color) -> void:
 	draw_string_outline(font, Vector2(0, y), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, 10, Color(0, 0, 0, col.a))
 	draw_string(font, Vector2(0, y), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, col)
 
-func _bar(p: Vector2, label: String, v: float, col: Color) -> void:
-	draw_string(font, p + Vector2(0, -6), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0.6, 0.6, 0.6))
-	draw_rect(Rect2(p, Vector2(170, 7)), Color(0.13, 0.13, 0.13))
-	draw_rect(Rect2(p, Vector2(170 * clampf(v, 0, 1), 7)), col)
-
 func _draw() -> void:
 	match game.state:
 		Game.State.INTRO:
 			_draw_opening()
 		Game.State.LOBBY:
-			_text("CO-OP", size.y * 0.27, 40, Color.WHITE)
-			if game.multiplayer.is_server():
-				_text("%d of %d players here" % [game.lobby_size(), Game.MAX_PLAYERS], size.y * 0.4, 22, Color.WHITE)
-				_text("Friends join with one of these addresses:", size.y * 0.5, 16, Color(0.6, 0.6, 0.6))
-				_text("     ".join(_addresses()), size.y * 0.56, 22, Color(0.5, 0.9, 0.85))
-				_text("Enter to start     Esc to cancel", size.y * 0.8, 18, Color(0.9, 0.3, 0.25))
-			else:
-				_text(game.menu_note, size.y * 0.45, 20, Color.WHITE)
-				_text("Esc to leave", size.y * 0.8, 18, Color(0.7, 0.7, 0.7))
+			_draw_lobby()
 		Game.State.PLAY:
 			if not game.player.alive or game.player.escaped:
 				_draw_spectator()
@@ -42,14 +32,38 @@ func _draw() -> void:
 		Game.State.DEAD:
 			draw_rect(Rect2(Vector2.ZERO, size), _death_black())
 			if end_time > (Tuning.KILL_TIME if _dying() else 1.6):
-				_text("IT FOUND YOU" if not game.co_op() else "IT FOUND ALL OF YOU", size.y * 0.42, 48, Color(0.8, 0.1, 0.08))
-				_text(_again(), size.y * 0.58, 18, Color(0.7, 0.7, 0.7))
+				Style.banner(self, size.y * 0.45, size.x, "NO PULSE" if not game.co_op() else "NO SURVIVORS", 84, Color(0.60, 0.07, 0.05))
+				Style.typed(self, size.y * 0.58, size.x, _again(), 19, MenuRows.PALE)
 		Game.State.WON when game.tutorial:
 			pass # the lesson has its own ending
 		Game.State.WON:
 			var soft := clampf((end_time - 3.0) / 1.5, 0.0, 1.0)
-			_text("YOU GOT OUT", size.y * 0.72, 48, Color(1, 1, 1, soft))
-			_text("%d:%02d     %s" % [int(game.run_time) / 60, int(game.run_time) % 60, _again()], size.y * 0.81, 18, Color(0.75, 0.82, 0.92, soft))
+			Style.banner(self, size.y * 0.73, size.x, "YOU GOT OUT", 72, Color(0.86, 0.85, 0.80, soft), Color(0.05, 0.06, 0.09))
+			Style.typed(self, size.y * 0.81, size.x, "%d:%02d     %s" % [int(game.run_time) / 60, int(game.run_time) % 60, _again()], 19, Color(0.80, 0.80, 0.76, soft))
+
+## Waiting for the others: a cabinet with the addresses in its windows.
+func _draw_lobby() -> void:
+	var r := Rect2(size / 2 - Vector2(380, 235), Vector2(760, 470))
+	Style.panel(self, r, 0.42)
+	Style.stencil(self, r.position + Vector2(48, 86), "CO-OP", 58, Style.BONE, Color(0.22, 0.22, 0.21))
+	if not game.multiplayer.is_server():
+		_centred(r, 250, game.menu_note, 21, Style.BONE)
+		_centred(r, 424, "[Esc] Leave", 18, MenuRows.PALE)
+		return
+	for i in Game.MAX_PLAYERS: # a lamp for each who is here
+		Style.lamp(self, r.position + Vector2(r.size.x - 200 + i * 42, 66), 1.0 if i < game.lobby_size() else 0.0, 10.0, Color(0.25, 0.5, 0.2))
+	_centred(r, 142, "%d / %d" % [game.lobby_size(), Game.MAX_PLAYERS], 21, Style.BONE)
+	_centred(r, 186, "ADDRESS", 17, MenuRows.PALE)
+	var all := _addresses().slice(0, 4)
+	for i in all.size():
+		var well := Rect2(r.position + Vector2(200, 202 + i * 46), Vector2(360, 40))
+		draw_rect(well, Color(0.02, 0.022, 0.02))
+		Style.bevel(self, well, true, 2.0)
+		draw_string(Style.DIAL, well.position + Vector2(0, 28), all[i], HORIZONTAL_ALIGNMENT_CENTER, well.size.x, 25, Color(0.66, 0.74, 0.60))
+	_centred(r, 424, "[Enter] Start     [Esc] Cancel", 18, Color(0.80, 0.30, 0.20))
+
+func _centred(r: Rect2, y: float, text: String, px: int, col: Color) -> void:
+	draw_string(Style.BODY, r.position + Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, px, col)
 
 ## Black bars, like a film.
 func _draw_opening() -> void:
@@ -72,7 +86,7 @@ func _death_black() -> Color:
 	return Color(0, 0, 0, cut if _dying() else clampf(end_time - 0.3, 0, 1))
 
 func _again() -> String:
-	return "Enter for a new facility     Esc for menu" if game.multiplayer.is_server() else "Waiting for the host     Esc for menu"
+	return "[Enter] Again     [Esc] Menu" if game.multiplayer.is_server() else "Waiting for the host     [Esc] Menu"
 
 ## Addresses other computers are likely to be able to reach.
 func _addresses() -> PackedStringArray:
@@ -89,13 +103,24 @@ func _draw_spectator() -> void:
 		return
 	if who == null: # somebody is always being watched, but for the first moment
 		return
-	_text("YOU ESCAPED" if game.player.escaped else "YOU ARE DEAD", size.y * 0.1, 26, Color(0.8, 0.8, 0.8))
 	var caught := not who.alive or who.escaped
-	_text(("PLAYER %d GOT OUT" if who.escaped else "PLAYER %d IS DEAD") % who.number if caught else "Watching player %d" % who.number, size.y * 0.15, 18, Color(0.9, 0.3, 0.25) if caught and not who.escaped else Color(0.75, 0.9, 0.88))
+	var tag := "PLAYER %d" % who.number
+	if caught:
+		tag += "  OUT" if who.escaped else "  DOWN"
+	_stamp(tag, 46.0, 24, Style.BLOOD.lightened(0.15) if caught and not who.escaped else Style.BONE)
+	_stamp("OUT" if game.player.escaped else "NO PULSE", 68.0, 13, Style.FADED)
 	if game.living().size() > 1:
-		_text("Click or {tool_swap}: next player".format(Settings.names()), size.y * 0.94, 14, Color(0.6, 0.6, 0.6))
+		var key := Settings.key("tool_swap")
+		var wide := Gauges.cap_width(key, 12)
+		Gauges.cap(self, Vector2((size.x - wide) / 2 - 34, size.y - 44), key, 12, 0.8)
+		draw_string(Style.HEAD, Vector2((size.x + wide) / 2 - 24, size.y - 30), "NEXT", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Style.FADED)
 	if game.message_left > 0.0:
-		_text(game.message, size.y * 0.2, 22, Color(1, 1, 1, minf(1.0, game.message_left)))
+		_message()
+
+## Stencilled across the top of the picture.
+func _stamp(s: String, y: float, px: int, col: Color) -> void:
+	draw_string_outline(Style.HEAD, Vector2(0, y), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, 8, Color.BLACK)
+	draw_string(Style.HEAD, Vector2(0, y), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, Color(col, 0.9))
 
 func _draw_play() -> void:
 	var p := game.player
@@ -108,66 +133,44 @@ func _draw_play() -> void:
 	var c := size / 2
 	for contact in p.radar.contacts:
 		var fade: float = 1.0 - contact.age / contact.life
-		_marker(contact.pos, Color(contact.color, fade), "%s %d m" % [contact.label, int(p.global_position.distance_to(contact.pos))])
+		_marker(contact.pos, Color(contact.color, fade), "%s %dM" % [contact.label, int(p.global_position.distance_to(contact.pos))])
 	if game.escaping:
 		_marker(game.facility.cell_pos(game.facility.exit_cell) + Vector3(0, 1.5, 2), Color(0.5, 1, 0.6), "EXIT")
 	draw_circle(c, 1.5, Color(1, 1, 1, 0.5))
-	# Tool readout
-	var base := Vector2(30, size.y - 60)
-	if p.swap_left > 0.0:
-		draw_string(font, base, "switching...", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.6, 0.6, 0.6))
-	elif p.tool == Player.Tool.LIDAR:
-		draw_string(font, base + Vector2(0, -30), "LIDAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
-		_bar(base, "charge" if p.lidar.charge > 0.0 else "charge: hold %s to crank" % Settings.key("crank"), p.lidar.charge, Color.WHITE)
-		var hot := p.lidar.heat > Tuning.LIDAR_CORRUPT_HEAT
-		_bar(base + Vector2(0, 32), "OVERHEATING: SCAN DATA CORRUPTING" if p.lidar.glitching else "heat", p.lidar.heat, Color(1, 0.35, 0.2) if hot else Color(0.7, 0.55, 0.3))
-	elif p.tool == Player.Tool.FLASH:
-		var amber := Color(1.0, 0.65, 0.25)
-		draw_string(font, base + Vector2(0, -30), "EMERGENCY BYPASS BOARD", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, amber)
-		var reads := "ready: overload the building" if p.flash_charge >= 1.0 else "spent: hold %s to crank" % Settings.key("crank")
-		if game.escaping:
-			reads = "no use: the alarm has the circuit"
-		elif game.overload_left > 0.0:
-			reads = "OVERLOADING"
-		_bar(base, reads, p.flash_charge, amber)
-	elif p.tool == Player.Tool.TRACKER:
-		var green := Color(0.62, 0.95, 0.35)
-		var left := game.tracker_uses
-		var dead := left <= 0 and game.tracker_left <= 0.0
-		draw_string(font, base + Vector2(0, -30), "TRACKER", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.5, 0.5, 0.5) if dead else green)
-		var reads := "SIGNAL LOST" if dead else ("SOUNDING" if game.tracker_left > 0.0 else "collar signals left: %d" % left)
-		_bar(base, reads, float(left) / Tuning.TRACKER_USES, green)
-	elif p.tool == Player.Tool.PINGER:
-		draw_string(font, base + Vector2(0, -30), "PINGER", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.45, 0.7, 1.0))
-		_bar(base, "ready: everyone's device will chirp" if p.ping_cool <= 0.0 else "recharging", 1.0 - p.ping_cool / Tuning.PINGER_COOLDOWN, Color(0.45, 0.7, 1.0))
-	else:
-		draw_string(font, base + Vector2(0, -30), "RADAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 0.4, 0.35))
-		_bar(base, "battery" if p.radar.battery > 0.0 else "battery: empty", p.radar.battery, Color(0.4, 0.9, 0.5))
-		var o := base + Vector2(230, -10)
-		draw_arc(o, 32, 0, TAU, 40, Color(1, 0.3, 0.25, 0.4), 1.5)
-		if p.radar.active: # up on the dial is where you are facing
-			var a := p.radar.angle + p.rotation.y - PI / 2
-			draw_line(o, o + Vector2(cos(a), sin(a)) * 32, Color(1, 0.4, 0.3), 2.0)
-	var right := Vector2(size.x - 200, size.y - 60)
-	_bar(right, "noise", p.loudness / 25.0, Color(1, 0.4, 0.3) if p.loudness > 11.0 else Color(0.8, 0.8, 0.5))
-	if game.escaping:
-		var beat := 0.85 + 0.15 * sin(Time.get_ticks_msec() * 0.001 * TAU / Tuning.ADRENALINE_PULSE)
-		_bar(right + Vector2(0, 32), "ADRENALINE: you cannot tire", 1.0, Color(1.0 * beat, 0.3 * beat, 0.2 * beat))
-	else:
-		_bar(right + Vector2(0, 32), "stamina", p.stamina, Color(0.5, 0.3, 0.3) if p.winded else Color(0.5, 0.7, 0.9))
-	draw_string(font, Vector2(30, 40), "ESCAPE" if game.escaping else "Panels left: %d" % game.panels_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.7, 0.7, 0.7))
 	if game.message_left > 0.0 and not game.tips.holding():
-		_text(game.message, size.y * 0.2, 22, Color(1, 1, 1, minf(1.0, game.message_left)))
+		_message()
 	if not p.busy:
 		var target := p.find_interactable()
 		if target:
-			_text(target.call("prompt"), size.y * 0.62, 20, Color.WHITE)
+			_prompt(target.call("prompt"), size.y * 0.62)
+
+func _message() -> void:
+	var soft := minf(1.0, game.message_left)
+	draw_string_outline(Style.BODY, Vector2(0, size.y * 0.2), game.message, HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, 8, Color(0, 0, 0, soft))
+	draw_string(Style.BODY, Vector2(0, size.y * 0.2), game.message, HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, Color(Style.BONE, soft))
+
+## "[E] Open the thing": the key as a key, and the rest typed beside it.
+func _prompt(text: String, y: float) -> void:
+	var key := ""
+	if text.begins_with("[") and text.contains("]"):
+		key = text.substr(1, text.find("]") - 1)
+		text = text.substr(text.find("]") + 1).strip_edges()
+	var wide := Style.BODY.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	if key != "":
+		var cap := Gauges.cap_width(key, 12)
+		var x := ((size.x - wide - cap - 9) / 2)
+		Gauges.cap(self, Vector2(x, y - 14), key, 12, 0.9)
+		draw_string_outline(Style.BODY, Vector2(x + cap + 9, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 6, Color.BLACK)
+		draw_string(Style.BODY, Vector2(x + cap + 9, y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(Style.BONE, 0.9))
+	else:
+		draw_string_outline(Style.BODY, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, 6, Color.BLACK)
+		draw_string(Style.BODY, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, Color(Style.BONE, 0.9))
 
 func _draw_god() -> void:
 	var m := game.monster
 	var yellow := Color(1, 0.9, 0.3)
-	draw_string(font, Vector2(30, 70), "GOD MODE     [F1] off     [F2] lights %s     [F3] unseen %s" % ["on" if game.bright else "off", "on" if game.unseen else "off"], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, yellow)
-	draw_string(font, Vector2(30, 92), "Entity: %s   %.0f m   aggression %.2f   next stalk %.0f s   dread %.2f   %d fps" % [Monster.S.keys()[m.state], game.player.global_position.distance_to(m.global_position), m.aggression, maxf(0.0, m.stalk_rest), game.dread, Engine.get_frames_per_second()], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, yellow)
+	draw_string(font, Vector2(30, 72), "GOD MODE     [F1] off     [F2] lights %s     [F3] unseen %s" % ["on" if game.bright else "off", "on" if game.unseen else "off"], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, yellow)
+	draw_string(font, Vector2(30, 94), "Entity: %s   %.0f m   aggression %.2f   next stalk %.0f s   dread %.2f   %d fps" % [Monster.S.keys()[m.state], game.player.global_position.distance_to(m.global_position), m.aggression, maxf(0.0, m.stalk_rest), game.dread, Engine.get_frames_per_second()], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, yellow)
 	_marker(m.global_position + Vector3.UP * 2.9, yellow, "entity")
 
 func _marker(world_pos: Vector3, col: Color, label: String) -> void:
@@ -175,7 +178,14 @@ func _marker(world_pos: Vector3, col: Color, label: String) -> void:
 	if cam.is_position_behind(world_pos):
 		return
 	var s := cam.unproject_position(world_pos)
-	draw_circle(s, 9, Color(0, 0, 0, col.a))
-	draw_circle(s, 6, col)
-	draw_string_outline(font, s + Vector2(10, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 8, Color(0, 0, 0, col.a))
-	draw_string(font, s + Vector2(10, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+	# A bracketed fix with a scored label, like something stamped on the glass
+	var k := 7.0
+	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		var arms := PackedVector2Array([s + Vector2(corner.x * k, corner.y * 2.5), s + corner * k, s + Vector2(corner.x * 2.5, corner.y * k)])
+		draw_polyline(arms, Color(0, 0, 0, col.a), 4.0)
+		draw_polyline(arms, col, 1.5)
+	draw_rect(Rect2(s - Vector2.ONE * 2.5, Vector2.ONE * 5), Color(0, 0, 0, col.a))
+	draw_rect(Rect2(s - Vector2.ONE * 1.5, Vector2.ONE * 3), col)
+	label = label.strip_edges().to_upper()
+	draw_string_outline(Style.DIAL, s + Vector2(13, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 6, Color(0, 0, 0, col.a))
+	draw_string(Style.DIAL, s + Vector2(13, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)

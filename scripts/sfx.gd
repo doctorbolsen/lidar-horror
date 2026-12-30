@@ -2,10 +2,49 @@ extends Node
 ## Small helpers for playing the generated sounds in res://audio.
 var cache := {}
 
-## Everything with a place in the world has its own bus, so it can be shut out.
+## Which volume control each sound answers to (see Settings.CHANNELS).
+const CHANNEL := {
+	"ambience": ["ambience", "wall_bang1", "wall_bang2", "wall_bang3", "creak1", "creak2", "machinery", "pipe_knock", "wind",
+		"cold_wind", "frost_creak1", "frost_creak2", "frost_creak3"],
+	# The distant screeches go with its real voice, or the slider would tell them apart
+	"entity": ["growl", "stomp", "scuttle", "screech", "far_screech1", "far_screech2", "far_screech3", "jumpscare", "grab", "bite", "clicks", "click", "snap", "leap", "land", "caught",
+		"chew1", "chew2", "chew3", "slam1", "slam2", "slam3", "scrape", "sniff", "rattle", "shiver", "thaw"],
+	"tools": ["step", "bump", "crank", "tick", "swap", "ping", "sweep", "pickup", "glitch", "heart", "breath", "flash", "grate", "chirp", "ringing",
+		"splash", "splash2", "splash3", "splash4", "wade1", "wade2", "wade3", "wade4", "tracker", "tracker_button", "tracker_dead", "collar_lost",
+		"ice_crackle", "smack1", "smack2", "smack3", "smack4"],
+	"facility": ["hum", "siren", "buzzer", "power_down", "power_dip", "smash", "spray", "hiss", "radio", "airlock", "blast_door", "door_hit", "breaker", "flicker",
+		"fluoro", "hatch_groan", "hatch_slam", "klaxon", "bolt", "plate", "relay", "pipe_hammer", "vent_fail", "coolant_blast"],
+	"interface": ["key"],
+	"music": ["title"],
+}
+var channel_of := {}
+
+## Every channel has two buses: "tools" for what is in your ears and "tools@" for what
+## has a place in the world. The second kind all go through "World", so that the
+## world can be shut out without touching anybody's volume settings.
 func _ready() -> void:
+	_bus("World", "Master")
+	for id: String in CHANNEL:
+		_bus(id, "Master")
+		_bus(id + "@", "World")
+		for sound: String in CHANNEL[id]:
+			channel_of[sound] = id
+
+func _bus(id: String, to: String) -> void:
 	AudioServer.add_bus()
-	AudioServer.set_bus_name(AudioServer.bus_count - 1, "World")
+	AudioServer.set_bus_name(AudioServer.bus_count - 1, id)
+	AudioServer.set_bus_send(AudioServer.bus_count - 1, to)
+
+func set_volume(channel: String, v: float) -> void:
+	var db := linear_to_db(maxf(v, 0.0001))
+	if channel == "master":
+		AudioServer.set_bus_volume_db(0, db)
+		return
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(channel), db)
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(channel + "@"), db)
+
+func bus(id: String) -> String:
+	return channel_of.get(id, "facility")
 
 func stream(id: String, loop := false) -> AudioStreamWAV:
 	var key := id + str(loop)
@@ -21,6 +60,7 @@ func stream(id: String, loop := false) -> AudioStreamWAV:
 func play(id: String, db := 0.0, pitch := 1.0) -> void:
 	var p := AudioStreamPlayer.new()
 	p.stream = stream(id)
+	p.bus = bus(id)
 	p.volume_db = db
 	p.pitch_scale = pitch
 	add_child(p)
@@ -29,6 +69,7 @@ func play(id: String, db := 0.0, pitch := 1.0) -> void:
 
 func play_at(id: String, parent: Node, pos: Vector3, db := 0.0, max_dist := 40.0, pitch := 1.0) -> void:
 	var p := _make(parent, db, max_dist)
+	p.bus = ("entity" if parent is Monster else bus(id)) + "@" # its splashes are its own
 	p.stream = stream(id)
 	p.pitch_scale = pitch
 	p.global_position = pos
@@ -38,11 +79,13 @@ func play_at(id: String, parent: Node, pos: Vector3, db := 0.0, max_dist := 40.0
 func loop_at(id: String, parent: Node, db := 0.0, max_dist := 40.0) -> AudioStreamPlayer3D:
 	var p := _make(parent, db, max_dist)
 	p.stream = stream(id, true)
+	p.bus = bus(id) + "@"
 	return p
 
 func loop(id: String, parent: Node, db := 0.0) -> AudioStreamPlayer:
 	var p := AudioStreamPlayer.new()
 	p.stream = stream(id, true)
+	p.bus = bus(id)
 	p.volume_db = db
 	parent.add_child(p)
 	return p
@@ -51,7 +94,6 @@ func _make(parent: Node, db: float, max_dist: float) -> AudioStreamPlayer3D:
 	var p := AudioStreamPlayer3D.new()
 	p.volume_db = db
 	p.unit_size = 5.0
-	p.bus = "World"
 	p.max_distance = max_dist
 	parent.add_child(p)
 	return p

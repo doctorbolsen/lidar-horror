@@ -233,6 +233,34 @@ static func _manifold(k: Kit) -> void:
 	k.solid_box(Vector3(0, 0.55, 0), Vector3(2.05, 1.1, 1.25))
 	k.solid_box(Vector3(0, 1.75, -0.1), Vector3(1.65, 1.6, 0.5))
 
+## Where teeth have been: a few ragged punctures and gouges, their edges bent out
+## bright. `out` is the way the surface faces.
+static func bite(to: Node3D, at: Vector3, out: Vector3) -> void:
+	if _teeth.is_empty():
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 11
+		var hole := Looks.paint(Color(0.004, 0.004, 0.005), 0.95)
+		var torn := Looks.metal(Color(0.24, 0.245, 0.25), -100.0, 0.25)
+		for n in 4:
+			var k := Kit.new()
+			for row: float in [-1.0, 1.0]: # upper and lower teeth
+				for i in 5:
+					var p := Vector3((i - 2) * 0.052 + rng.randf_range(-0.01, 0.01), row * (0.075 - 0.008 * (i - 2) * (i - 2)), 0.0)
+					var tall := rng.randf_range(0.035, 0.095)
+					k.box(p, Vector3(0.026, tall, 0.012), hole)
+					for s: float in [-1.0, 1.0]:
+						var turn := Basis.from_euler(Vector3(rng.randf_range(-0.2, 0.2), s * 0.6, rng.randf_range(-0.15, 0.15)))
+						k.box(p + Vector3(s * 0.014, 0, 0.006), Vector3(0.004, tall * rng.randf_range(0.5, 1.0), 0.013), torn, false, turn, 0.0)
+			_teeth.append(k.mesh())
+	var m := MeshInstance3D.new()
+	m.mesh = _teeth.pick_random()
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	to.add_child(m)
+	var facing := Basis.looking_at(-out, Vector3.UP if absf(out.y) < 0.9 else Vector3.RIGHT)
+	m.global_transform = Transform3D(facing * Basis(Vector3.BACK, randf_range(-0.5, 0.5)), at)
+
+static var _teeth: Array[Mesh] = []
+
 # --- The generator: from the bottom of the pit into the roof ---
 # Nothing walks nearer than 4.3 m to its middle.
 

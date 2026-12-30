@@ -107,7 +107,7 @@ static func run(t: Node) -> void:
 	t.check(await at(t, "puddle"), "running")
 	await walk(t, f.cell_pos(TutorialMap.PUDDLE))
 	await t.frames(100)
-	t.check(await at(t, "battery") and p.warned_wet, "water")
+	t.check(await at(t, "battery"), "water")
 	await t.frames(100)
 	await use(t, f.batteries[0])
 	t.check(await at(t, "radar") and p.radar.battery > 0.3, "the battery")

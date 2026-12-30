@@ -7,7 +7,7 @@ func _ready() -> void:
 	Furniture.dress(self, "battery")
 
 func prompt() -> String:
-	return "[%s] Take battery" % Settings.key("interact")
+	return "[%s] Take" % Settings.key("interact")
 
 func interact(game: Game) -> void:
 	game.request_battery(index)

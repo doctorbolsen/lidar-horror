@@ -67,7 +67,7 @@ func _process(_dt: float) -> void:
 		lamps[i].albedo_color = col if on else col * 0.12
 
 func prompt() -> String:
-	return "[%s] Use security board" % Settings.key("interact")
+	return "[%s] Use" % Settings.key("interact")
 
 func interact(game: Game) -> void:
 	game.open_board(self)

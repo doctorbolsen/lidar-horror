@@ -13,9 +13,17 @@ static func run(t: Node) -> void:
 	var o := g.options
 	t.check(o.visible and o.page == OptionsUI.Page.OPTIONS and g.title.covered(), "OPTIONS opens from the title")
 	t.press(KEY_S)
+	t.press(KEY_ENTER)
+	t.check(o.page == OptionsUI.Page.SOUND and o.rows() == Settings.CHANNELS.size() + 1, "every channel has its slider on the sound page")
 	t.press(KEY_LEFT)
 	t.press(KEY_A)
-	t.check(is_equal_approx(Settings.volume, 0.9) and absf(AudioServer.get_bus_volume_db(0) - linear_to_db(0.9)) < 0.01, "the volume goes down in steps, and is heard")
+	t.check(is_equal_approx(Settings.volumes.master, 0.9) and absf(AudioServer.get_bus_volume_db(0) - linear_to_db(0.9)) < 0.01, "the volume goes down in steps, and is heard")
+	t.press(KEY_S)
+	t.press(KEY_S)
+	t.press(KEY_LEFT)
+	t.check(is_equal_approx(Settings.volumes.entity, 0.95), "each on its own")
+	Settings.volumes.entity = 1.0
+	t.press(KEY_ESCAPE)
 	t.press(KEY_S)
 	t.press(KEY_RIGHT)
 	t.check(is_equal_approx(Settings.mouse, 1.1), "so does the mouse sensitivity")
@@ -55,15 +63,15 @@ static func run(t: Node) -> void:
 	Settings.save(file)
 	var kept: Dictionary = Settings.keys.duplicate()
 	Settings.keys = {}
-	Settings.volume = 1.0
+	Settings.volumes.master = 1.0
 	Settings.load_file(file)
-	t.check(Settings.keys == kept and kept.size() == 5 and is_equal_approx(Settings.volume, 0.9), "saved and loaded again")
+	t.check(Settings.keys == kept and kept.size() == 5 and is_equal_approx(Settings.volumes.master, 0.9), "saved and loaded again")
 	var bad := ConfigFile.new()
 	bad.set_value("settings", "keys", {"crank": "what", "nonsense": 4, "left": KEY_ESCAPE, "right": KEY_L})
 	bad.set_value("settings", "volume", 90.0)
 	bad.save(file)
 	Settings.load_file(file)
-	t.check(Settings.keys == {"right": KEY_L} and Settings.volume == 1.0, "nonsense in the file is ignored")
+	t.check(Settings.keys == {"right": KEY_L} and Settings.volumes.master == 1.0, "nonsense in the file is ignored")
 	DirAccess.remove_absolute(file)
 	o.choice = OptionsUI.ACTIONS.size()
 	t.press(KEY_ENTER)

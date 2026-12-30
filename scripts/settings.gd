@@ -7,7 +7,9 @@ extends Node
 signal changed
 
 const FILE := "user://settings.cfg"
-const KEPT := ["fullscreen", "volume", "mouse", "tips", "keys"]
+const KEPT := ["fullscreen", "volumes", "mouse", "tips", "keys"]
+## The volume controls, in the order to show them. Which sound is on which: Sfx.CHANNEL.
+const CHANNELS := [["master", "Master"], ["ambience", "Ambience"], ["entity", "Entity"], ["tools", "Tools and player"], ["facility", "Facility"], ["interface", "Interface"], ["music", "Music"]]
 const MOUSE_RANGE := Vector2(0.2, 3.0)
 ## Physical keys, or mouse buttons as negative numbers. The first can be changed; any
 ## others go on working too, unless something else is put on them.
@@ -15,14 +17,14 @@ const DEFAULTS := {
 	"forward": [KEY_W, KEY_UP], "back": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
 	"sprint": [KEY_SHIFT], "crouch": [KEY_CTRL, KEY_C], "interact": [KEY_E],
 	"tool_lidar": [KEY_1], "tool_radar": [KEY_2], "tool_flash": [KEY_3], "tool_tracker": [KEY_4], "tool_pinger": [KEY_0], "tool_swap": [KEY_Q],
-	"use_tool": [-MOUSE_BUTTON_LEFT], "crank": [KEY_R], "spread_up": [-MOUSE_BUTTON_WHEEL_UP], "spread_down": [-MOUSE_BUTTON_WHEEL_DOWN],
+	"use_tool": [-MOUSE_BUTTON_LEFT], "crank": [KEY_R], "smack": [KEY_F], "spread_up": [-MOUSE_BUTTON_WHEEL_UP], "spread_down": [-MOUSE_BUTTON_WHEEL_DOWN],
 }
 ## These always do the same thing.
 const RESERVED := [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_F1, KEY_F2, KEY_F3, KEY_F11]
 const BUTTONS := {MOUSE_BUTTON_LEFT: "Left mouse", MOUSE_BUTTON_RIGHT: "Right mouse", MOUSE_BUTTON_MIDDLE: "Middle mouse", MOUSE_BUTTON_WHEEL_UP: "Wheel up", MOUSE_BUTTON_WHEEL_DOWN: "Wheel down", MOUSE_BUTTON_XBUTTON1: "Mouse 4", MOUSE_BUTTON_XBUTTON2: "Mouse 5"}
 
 var fullscreen := false
-var volume := 1.0 ## master, 0 to 1
+var volumes := {} ## channel -> 0 to 1; every one of CHANNELS is always in it
 var mouse := 1.0 ## times Tuning.MOUSE_SENS
 var tips := true ## explain the tools at the start of a run
 var keys := {} ## action -> its key, as in DEFAULTS, only where it differs from the default
@@ -30,6 +32,7 @@ var persist := true ## the tests turn this off
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_check_volumes()
 	if Array(OS.get_cmdline_args()).any(func(a: String) -> bool: return a.begins_with("res://tests/")):
 		persist = false # never touch, or depend on, what the real player chose
 		tips = false
@@ -45,11 +48,21 @@ func load_file(path := FILE) -> void:
 		if typeof(v) == typeof(get(id)):
 			set(id, v)
 	# Nonsense in the file must not leave somebody unable to play
-	volume = clampf(volume, 0.0, 1.0)
+	if not f.has_section_key("settings", "volumes"): # from when there was only one
+		volumes = {"master": f.get_value("settings", "volume", 1.0)}
+	_check_volumes()
 	mouse = clampf(mouse, MOUSE_RANGE.x, MOUSE_RANGE.y)
 	for action: Variant in keys.keys():
 		if not DEFAULTS.has(action) or not keys[action] is int or not bindable(keys[action]):
 			keys.erase(action)
+
+## Every channel, and nothing else, with a sensible number in it.
+func _check_volumes() -> void:
+	var kept := {}
+	for c: Array in CHANNELS:
+		var v: Variant = volumes.get(c[0], 1.0)
+		kept[c[0]] = clampf(v, 0.0, 1.0) if v is float or v is int else 1.0
+	volumes = kept
 
 func save(path := FILE) -> void:
 	apply()
@@ -62,7 +75,8 @@ func save(path := FILE) -> void:
 	f.save(path)
 
 func apply() -> void:
-	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
+	for id: String in volumes:
+		Sfx.set_volume(id, volumes[id])
 	if fullscreen != is_full():
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
 	for action: String in DEFAULTS:

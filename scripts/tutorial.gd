@@ -5,36 +5,34 @@ extends Node
 ## marked `threat`, and if it catches you there you only go back a little.
 
 ## Colours of the title screen
-const RED := Color(0.75, 0.1, 0.07)
-const PALE := Color(0.68, 0.76, 0.86)
 const AMBER := Color(1.0, 0.75, 0.4)
 const WIDE := 640.0
 
 ## [name, what to do, why]. Words in braces turn into the keys bound to that action.
 const STEPS := [
-	["look", "Move the mouse to look around.", "There is no light in here. That is normal."],
+	["look", "Look around with the mouse.", "There is no lighting."],
 	["move", "Walk with {forward} {left} {back} {right}.", ""],
-	["scan", "Hold {use_tool} to scan the room.", "Your lidar leaves a dot on whatever it hits. {spread_up} and {spread_down} change how wide it scans."],
-	["crank", "Hold {crank} to wind the lidar up again.", "It runs down as you use it. Winding it makes a noise."],
-	["leave", "The blast door is open. Scan for it and go through.", ""],
-	["crouch", "Hold {crouch} and walk along the hallway.", "The entity is blind. It listens. Crouched, you make no sound, and its clicks find you less easily."],
-	["wall", "Now walk into a wall, on purpose.", "Watch the noise bar, bottom right. Touching anything can be heard."],
-	["sprint", "Hold {sprint} and run.", "Running is loud, and only lasts until your stamina is gone."],
-	["puddle", "Step into the puddle, halfway along the hallway.", "Water is loud even if you crouch. Go round it when you can."],
-	["battery", "Pick up the battery: walk up to it and press {interact}.", "Your radar is flat. It is the only tool that needs batteries."],
-	["radar", "Take out the radar with {tool_radar}, then hold {use_tool} for a whole turn.", "It marks everything with a heartbeat. {tool_lidar} brings the lidar back."],
-	["office", "Go to the security office.", "That red mark was the entity, waiting in the hallway you need."],
-	["board", "Press {interact} to use the security board.", ""],
-	["speaker", "Press [1] to switch on the speaker at the far end.", "Loud speakers draw the entity in."],
-	["wait", "Wait. It is on its way to the speaker.", ""],
-	["pen", "It is there. Press [2] to shut the blast door behind it.", "It can break a door down, but that takes time."],
-	["panel", "Press {interact} to close the board, then find the lockdown panel.", "The hallway is clear now. Press {interact} at the panel to break in."],
-	["hack", "Break the lock.", "If you run out of time, the panel screams and everything hears it."],
-	["bypass", "It heard you. Take out the emergency bypass board with {tool_flash}.", ""],
-	["stun", "It is coming. Press {use_tool}!", "Every light and speaker in the building goes off at once. That stuns it, wherever it is."],
-	["clear", "It is stunned. Get away from it: the way on is open.", "When it comes round it is furious, so never stay to watch."],
-	["last", "Break the last panel.", "Then the lockdown lifts and the exit opens."],
-	["run", "RUN! Hold {sprint} and follow the EXIT mark.", "It is coming for the exit as well."],
+	["scan", "Hold {use_tool} to scan.", "Each dot is something solid. {spread_up} {spread_down} set the width."],
+	["crank", "Hold {crank} to wind the lidar.", "It runs down. Winding can be heard."],
+	["leave", "The blast door is open. Find it and go through.", ""],
+	["crouch", "Hold {crouch} and walk on.", "The occupant is blind. It clicks, and listens. Crouched, you are silent and harder to find."],
+	["wall", "Walk into a wall.", "The noise gauge, bottom right, shows what can be heard."],
+	["sprint", "Hold {sprint} and run.", "Loud, and it tires you."],
+	["puddle", "Step into the puddle halfway along.", "Water is loud, even crouched. Go round."],
+	["battery", "Take the battery with {interact}.", "The radar is flat. Nothing else uses batteries."],
+	["radar", "Select the radar, {tool_radar}, and hold {use_tool} for a full turn.", "It marks anything with a pulse. {tool_lidar} is the lidar."],
+	["office", "Go to the security office.", "The red mark was the occupant. It is in your way."],
+	["board", "Use the security board with {interact}.", ""],
+	["speaker", "Press [1] to switch on the far speaker.", "It goes to loud speakers."],
+	["wait", "Wait.", ""],
+	["pen", "Press [2] to shut the door behind it.", "Doors hold it for a while, not for good."],
+	["panel", "Step away with {interact} and find the lockdown panel.", "{interact} at the panel to start."],
+	["hack", "Break the lock.", "Out of time, and the panel sounds an alarm."],
+	["bypass", "It heard. Select the emergency bypass board, {tool_flash}.", ""],
+	["stun", "Press {use_tool} when it comes.", "Every lamp and siren in the building. It is stunned wherever it is."],
+	["clear", "Leave. The way on is open.", "It wakes angry."],
+	["last", "Break the last panel.", "The exit opens when the last one is down."],
+	["run", "RUN. Hold {sprint}. Follow the EXIT mark.", "It is going there too."],
 ]
 
 var game: Game
@@ -164,7 +162,7 @@ func _physics_process(dt: float) -> void:
 	for panel in game.facility.panels: # a slip here should not cost a long wait
 		if panel.cooldown > 4.0:
 			panel.cooldown = 4.0
-			hint = "That failed, and it screamed. It opens again in a moment."
+			hint = "Failed. The panel reopens in a moment."
 	_lead()
 	if step < STEPS.size() - 1 and _done():
 		_enter(step + 1)
@@ -251,11 +249,11 @@ func put_back() -> void:
 		m.state = Monster.S.SEARCH
 		m.target = m.global_position
 		m.timer = Tuning.ESCAPE_STUN + 2.0
-		hint = "It caught you. Out there, that is the end. Do not stop: run straight for the exit."
+		hint = "Caught. Do not stop: straight to the exit."
 	else:
 		m.global_position = game.facility.cell_pos(TutorialMap.FAR)
 		p.flash_charge = 1.0
-		hint = "It caught you. Out there, that is the end. Do not wait for it: press {use_tool} now."
+		hint = "Caught. Press {use_tool} sooner."
 
 # --- What you read ---
 
@@ -283,36 +281,35 @@ func _process(_dt: float) -> void:
 	paper.queue_redraw()
 
 func _draw_page() -> void:
-	var font := paper.get_theme_default_font()
+	var font := Style.BODY
 	if game.state == Game.State.WON:
-		_draw_end(font)
+		_draw_end()
 		return
 	if game.state != Game.State.PLAY or game.paused or game.kill_clock >= 0.0:
 		return
 	var what := words(STEPS[step][1])
 	var why := words(hint if hint != "" else STEPS[step][2])
 	var wide := minf(WIDE, paper.size.x - 60.0)
-	var inner := wide - 36.0
-	var h := 38.0 + font.get_multiline_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, inner, 22).y
+	var inner := wide - 76.0
+	var first := font.get_multiline_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, inner, 22).y
+	var h := 58.0 + first
 	if why != "":
-		h += 4.0 + font.get_multiline_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, inner, 16).y
-	var soft := clampf(since * 3.0, 0.0, 1.0)
-	var r := Rect2((paper.size.x - wide) / 2, paper.size.y - h - 56 if game.board.visible else 18.0, wide, h)
-	paper.draw_rect(r, Color(0.0, 0.005, 0.015, 0.86))
-	var lit := Color(RED, 0.42 + 0.4 * (1.0 - soft))
-	paper.draw_polygon([r.position, r.position + Vector2(wide, 0), r.end, r.position + Vector2(0, h)], [lit, Color(RED, 0), Color(RED, 0), lit])
-	paper.draw_rect(Rect2(r.position, Vector2(4, h)), Color(1.0, 0.28, 0.2))
-	var o := r.position + Vector2(20, 0)
-	paper.draw_string(font, o + Vector2(0, 19), "TUTORIAL   %d / %d" % [step + 1, STEPS.size()], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(PALE, 0.75))
-	paper.draw_multiline_string(font, o + Vector2(0, 28 + font.get_ascent(22)), what, HORIZONTAL_ALIGNMENT_LEFT, inner, 22, -1, Color.WHITE)
+		h += 6.0 + font.get_multiline_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, inner, 17).y
+	var new := clampf(since / 0.08, 0.0, 1.0) # each one is slapped up over the last
+	var r := Rect2((paper.size.x - wide) / 2, paper.size.y - h - 40 if game.board.visible else 14.0 - 10.0 * (1.0 - new), wide, h)
+	Style.plate(paper, r, 0.38, 11 + step, false, true)
+	Style.bolts(paper, r, 14.0, 14.0)
+	Style.lamp(paper, r.position + Vector2(44, 21), 1.0 if since < 0.7 or hint != "" else 0.0, 5.0)
+	var o := r.position + Vector2(38, 0)
+	MenuRows.words(paper, o + Vector2(20, 26), "TUTORIAL   %d / %d" % [step + 1, STEPS.size()], 14, MenuRows.PALE, Style.HEAD)
+	paper.draw_multiline_string(font, o + Vector2(0, 38 + font.get_ascent(22)), what, HORIZONTAL_ALIGNMENT_LEFT, inner, 22, -1, Color(0.90, 0.88, 0.81))
 	if why != "":
-		var y := 32 + font.get_multiline_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, inner, 22).y
-		paper.draw_multiline_string(font, o + Vector2(0, y + font.get_ascent(16)), why, HORIZONTAL_ALIGNMENT_LEFT, inner, 16, -1, AMBER if hint != "" else PALE)
+		paper.draw_multiline_string(font, o + Vector2(0, 44 + first + font.get_ascent(17)), why, HORIZONTAL_ALIGNMENT_LEFT, inner, 17, -1, MenuRows.AMBER if hint != "" else MenuRows.PALE)
 
-func _draw_end(font: Font) -> void:
+func _draw_end() -> void:
 	var soft := clampf((game.hud.end_time - 2.0) / 1.5, 0.0, 1.0)
 	var w := paper.size.x
 	var y := paper.size.y
-	for line: Array in [[0.70, "TUTORIAL COMPLETE", 48], [0.77, "The real facility is bigger, different every time, and it does not let you try again.", 18], [0.84, "Enter or Esc for the menu", 16]]:
-		paper.draw_string_outline(font, Vector2(0, y * line[0]), line[1], HORIZONTAL_ALIGNMENT_CENTER, w, line[2], 4 + line[2] / 8, Color(0, 0.01, 0.03, 0.8 * soft))
-		paper.draw_string(font, Vector2(0, y * line[0]), line[1], HORIZONTAL_ALIGNMENT_CENTER, w, line[2], Color(1, 1, 1, soft))
+	Style.banner(paper, y * 0.71, w, "INDUCTION COMPLETE", 66, Color(0.86, 0.85, 0.80, soft), Color(0.05, 0.06, 0.09))
+	Style.typed(paper, y * 0.78, w, "The site is larger. The layout varies.", 19, Color(0.82, 0.81, 0.76, soft))
+	Style.typed(paper, y * 0.85, w, "[Enter] Menu", 17, Color(0.72, 0.71, 0.66, soft))

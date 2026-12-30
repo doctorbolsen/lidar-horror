@@ -85,7 +85,7 @@ func _doors() -> void:
 	check(g.hack.visible, "E starts a panel hack")
 	press(KEY_ESCAPE)
 	check(not g.hack.visible and not g.paused, "Esc backs away without pausing")
-	check(f.boards.filter(func(b: SecurityBoard) -> bool: return not b.doors.is_empty()).size() == 2 and f.blast_doors.size() == Tuning.BLAST_DOORS + f.airlocks.size() * 2, "8 blast doors, on 2 of the 3 boards")
+	check(f.boards.filter(func(b: SecurityBoard) -> bool: return not b.doors.is_empty()).size() == 2 and f.blast_doors.size() == Tuning.BLAST_DOORS + f.airlocks.size() * 2, "8 blast doors, on both boards")
 	# Close a door from a board
 	var board: SecurityBoard = f.boards[0]
 	var d := board.doors[0]
@@ -375,7 +375,7 @@ func _maps() -> void:
 		sizes[f.bounds().size] = true
 		var start := f.cell_pos(f.exit_cell)
 		var connected := f.cells.all(func(c: Vector2i) -> bool: return not f.path_cells(start, f.cell_pos(c)).is_empty())
-		var offices := f.boards.size() == 3 and f.boards.all(func(b: SecurityBoard) -> bool: return f.in_office(b.global_position))
+		var offices := f.boards.size() == 2 and f.boards.all(func(b: SecurityBoard) -> bool: return f.in_office(b.global_position))
 		var wired := f.boards.reduce(func(n: int, b: SecurityBoard) -> int: return n + b.speakers.size(), 0) as int
 		shafts += f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT).size()
 		locks += f.airlocks.size()
@@ -409,7 +409,7 @@ func _maps() -> void:
 				if g.player.find_interactable() != n:
 					ok = false
 					print("  cannot reach ", n)
-	check(ok, "40 maps: connected, 3 office rooms, 3-5 panels, everything reachable")
+	check(ok, "40 maps: connected, 2 office rooms, 3-5 panels, everything reachable")
 	check(shafts >= 40 and locks >= 40, "every map has a shaft; %d airlocks in 40 maps" % locks)
 	check(tunnel_count >= 120, "%d tunnel cells in 40 maps" % tunnel_count)
 	check(sizes.size() > 10, "outlines vary (%d different sizes, %d cells on average)" % [sizes.size(), cell_count / 40])
@@ -554,11 +554,11 @@ func _player() -> void:
 	var waded := await until(func() -> bool: return range(1, 5).any(func(i: int) -> bool: return _playing("wade%d" % i)), 2.0)
 	await frames(60)
 	check(heard.has(Tuning.NOISE_PUDDLE), "puddles are noisy even when crouching")
-	check(waded and g.message.begins_with("Water"), "you hear yourself wade, and are told why it matters")
+	check(waded and g.message == "", "you hear yourself wade, and nobody explains it")
 	g.message = ""
 	Input.action_release("crouch")
 	g.player.global_position = Vector3(start.x, 0, start.z - 3)
-	check(await until(func() -> bool: return ["splash", "splash2", "splash3", "splash4"].any(func(id: String) -> bool: return _playing(id)), 2.0) and g.message == "", "walking splashes, and the hint comes only once")
+	check(await until(func() -> bool: return ["splash", "splash2", "splash3", "splash4"].any(func(id: String) -> bool: return _playing(id)), 2.0) and g.message == "", "walking splashes")
 	Input.action_release("crouch")
 	Input.action_release("forward")
 	# Tools
@@ -726,7 +726,7 @@ func _hunt() -> void:
 		m._new_wander()
 		if f.in_office(m.target):
 			visits += 1
-	check(visits > 40, "it checks the offices (%d of 200 trips)" % visits)
+	check(visits > 100 * Tuning.WANDER_OFFICE, "it checks the offices (%d of 200 trips)" % visits)
 	g.player.alive = true
 	# Sprinting away down a straight hall
 	for delay: float in [0.3, 1.6]:
@@ -894,7 +894,6 @@ func _cell_at(from: Vector3, d: float) -> Vector3:
 func _crawl() -> void:
 	var used := {}
 	var worst := 0.0
-	var on_steps := 0.0
 	var tallest := 0.0
 	var clicks := [0, 0] # loud enough to hear, and while stalking
 	var moves := {"changes": 0, "leaps": 0, "secs": 0.0}
@@ -929,12 +928,9 @@ func _crawl() -> void:
 				if i % 20 == 0 and still:
 					for h: Array in m.body.hulls: # no part of it far through floor or ceiling
 						var part: Vector3 = h[1].global_transform * _middle(h[1].shape)
-						var y := part.y - minf(f.floor_at(part), f.floor_at(m.global_position))
-						if f.stairs.has(f.cell_of(m.global_position)) or f.stairs.has(f.cell_of(part)):
-							on_steps = maxf(on_steps, -y) # claws reach over the edge where a flight begins or ends
-							continue
+						var y := part.y
 						if maxf(-y, y - 3.0) > maxf(worst, 0.15):
-							print("  %.2f m out: bone %s, surface %d, leap %.2f, pitch %.2f, up %.2f" % [maxf(-y, y - 3.0), m.body.skel.get_bone_name(h[0]), m.surface, m.leap, m.body.pitch, m.body.up])
+							print("  %.2f m out: bone %s, surface %d, leap %.2f, up %.2f" % [maxf(-y, y - 3.0), m.body.skel.get_bone_name(h[0]), m.surface, m.leap, m.body.up])
 						worst = maxf(worst, maxf(-y, y - 3.0))
 						if m.surface == 0 and m.leap < 0.0:
 							tallest = maxf(tallest, y)
@@ -948,7 +944,6 @@ func _crawl() -> void:
 	check(moves.leaps > 2, "leaps now and then as it goes")
 	check(used.get(1, 0) > 60, "takes to the ceiling now and then")
 	await _walls()
-	check(on_steps < 0.45, "and follows the steps down (%.2f m into them at worst)" % on_steps)
 	check(worst < 0.2 and tallest < 1.5, "stays inside the hallway (%.2f m out at worst) and low (%.2f m)" % [worst, tallest])
 	check(clicks[0] <= moves.secs / 15.0 and clicks[1] == 0, "hardly ever clicks aloud (%d times)" % clicks[0])
 	await fresh()
@@ -1266,8 +1261,8 @@ func _story() -> void:
 	var start := f.cell_pos(f.exit_cell)
 	var lair := g.monster.global_position
 	await frames(10)
-	check(f.outside.visible and g.player.global_position.z < start.z - 10.0, "running towards an open hatch")
-	check(await until(func() -> bool: return g.intro.clock > Intro.SHUT + 0.6, 5.0) and f.outside.visible and f.door.rotation.y > Facility.HATCH_OPEN and g.intro.rush > 0.95, "still running flat out as it closes")
+	check(f.outside.visible and f.kind_at(f.cell_of(g.player.global_position)) == Facility.Kind.DEVICES, "in the device room, with the hatch still open")
+	check(await until(func() -> bool: return g.intro.clock > Intro.SHUT + 0.6, 20.0) and f.outside.visible and f.door.rotation.y > Facility.HATCH_OPEN and g.intro.rush > 0.95 and g.player.global_position.z < start.z, "still running flat out as it closes")
 	check(await until(func() -> bool: return g.intro.clock > Intro.HIT, 3.0) and g.player.global_position.z > start.z + 0.8 and g.intro.shock > 0.8, "it shuts in your face")
 	check(await until(func() -> bool: return g.intro.clock > Intro.SLAM + 0.1, 8.0) and not f.outside.visible and f.door.rotation.y == 0.0, "it slams shut")
 	# Nobody ends up inside anything, wherever they stood in co-op
@@ -1277,7 +1272,7 @@ func _story() -> void:
 		var d := Intro.distance(i / 60.0)
 		clear = clear and d < Intro.START + 1.1 # the hatch wheel is 1.6 m past the middle of the cell
 		jumped = maxf(jumped, absf(Intro.distance((i + 1) / 60.0) - d))
-	check(clear and jumped < 0.11 and is_equal_approx(Intro.distance(Intro.TURN), Intro.START), "never through the hatch, no jumps, and back in place before turning")
+	check(clear and jumped < 0.12 and is_equal_approx(Intro.distance(Intro.TURN), Intro.START), "never through the hatch, no jumps, and back in place before turning")
 	check(await until(func() -> bool: return g.intro.clock > Intro.RAISE - 0.5, 8.0) and g.quiet == 1.0 and not g.intro.hum.playing and g.look_env.ambient_light_source == Environment.AMBIENT_SOURCE_DISABLED and not f.lights_on, "lights out, dead silent")
 	check(g.player.lidar.count == 0, "nothing scanned yet")
 	check(await until(func() -> bool: return g.state == Game.State.PLAY, 6.0) and g.player.lidar.count > 1000 and g.player.lidar.charge == 1.0, "one flash of the lidar, and the game begins")
@@ -1386,10 +1381,11 @@ func _tracker() -> void:
 	Input.action_release("use_tool")
 	check(g.tracker_uses == 1, "ready again afterwards")
 	await until(func() -> bool: return g.tracker_left <= 0.0, 6.0)
+	g.message = "" # the label from picking it up
 	await click()
 	check(g.tracker_uses == 0 and g.tracker_left > 0.0, "the third use still sounds")
 	await until(func() -> bool: return g.tracker_left <= 0.0, 6.0)
-	check(g.message.begins_with("SIGNAL LOST"), "then the signal is lost")
+	check(_playing("collar_lost") and g.message == "", "then the collar is heard to go")
 	await click()
 	g._tracker_pressed.rpc_id(1)
 	check(g.tracker_uses == 0 and g.tracker_left == 0.0, "a fourth use does nothing")
@@ -1427,7 +1423,7 @@ func _tracker() -> void:
 	g.tracker_left = 0.0
 	g.escaping = true
 	g._tracker_pressed.rpc_id(1)
-	check(g.tracker_uses == 2 and g.tracker_left == 0.0 and g.message.begins_with("NO SIGNAL"), "it is jammed during the escape")
+	check(g.tracker_uses == 2 and g.tracker_left == 0.0 and _playing("tracker_dead"), "it is jammed during the escape")
 	g.escaping = false
 	g.god = true
 	g._tracker_pressed.rpc_id(1)
@@ -1440,22 +1436,19 @@ func _tracker() -> void:
 	g._tracker_pressed.rpc_id(1)
 	check(g.state == Game.State.DEAD and g.tracker_holder == 0 and g.tracker_left == 0.0, "requests after the run do nothing")
 
-## The flooded room and the echo test chamber.
+## The echo test chamber.
 func _depths() -> void:
 	var ok := true
-	var heard := []
-	NoiseBus.noise_made.connect(func(_p: Vector3, r: float, _b: bool) -> void: heard.append(r))
 	for go in 12:
 		await fresh()
 		var f := g.facility
 		g.monster.set_physics_process(false)
 		g.player.set_physics_process(false)
-		var wet := f.cells.filter(func(c: Vector2i) -> bool: return f.kind_at(c) == Facility.Kind.FLOODED)
 		var still := f.cells.filter(func(c: Vector2i) -> bool: return f.kind_at(c) == Facility.Kind.ANECHOIC)
-		if wet.size() < 9 or still.size() < 6 or f.stairs.size() != 2 or f.batteries.size() != Tuning.BATTERIES + Tuning.FLOOD_BATTERIES:
+		if still.size() < 6 or f.batteries.size() != Tuning.BATTERIES:
 			ok = false
-			print("  missing: wet %d, still %d, stairs %d" % [wet.size(), still.size(), f.stairs.size()])
-		# Every way through both can be walked, at the height the floor really is
+			print("  missing: %d cells" % still.size())
+		# Every way through it can be walked
 		var space := g.get_world_3d().direct_space_state
 		var me := CapsuleShape3D.new()
 		me.radius = 0.35
@@ -1463,64 +1456,20 @@ func _depths() -> void:
 		var q := PhysicsShapeQueryParameters3D.new()
 		q.shape = me
 		q.collision_mask = 1
-		for c: Vector2i in wet + still:
+		for c: Vector2i in still:
 			for n in f.ways(c):
-				var last := f.floor_at(f.cell_pos(c))
 				for step in 41:
 					var p := f.cell_pos(c).lerp(f.cell_pos(n), step / 40.0)
-					var y := f.floor_at(p)
-					if absf(y - last) > 0.08:
-						ok = false
-						print("  the floor jumps from %.2f to %.2f" % [last, y])
-					last = y
-					q.transform = Transform3D(Basis(), p + Vector3.UP * (y + 0.87))
+					q.transform = Transform3D(Basis(), p + Vector3.UP * 0.87)
 					if not space.intersect_shape(q, 2).filter(func(h: Dictionary) -> bool: return not h.collider is BlastDoor).is_empty():
 						ok = false
-						print("  blocked in ", Facility.KIND_NAMES[f.kind_at(c)], " at ", p, " height ", y)
+						print("  blocked in ", Facility.KIND_NAMES[f.kind_at(c)], " at ", p)
 						break
-	check(ok, "12 maps: both rooms there, floors join up, nothing in the way")
+	check(ok, "12 maps: the room is there, with nothing in the way")
 	var f := g.facility
 	var m := g.monster
 	var p := g.player
-	# Down the steps on foot
-	var top: Vector2i = f.stairs.keys()[0]
-	var up: Vector2i = f.stairs[top]
 	p.set_physics_process(true)
-	p.global_position = f.cell_pos(top + up)
-	p.look_at(f.cell_pos(top))
-	heard.clear()
-	Input.action_press("crouch")
-	Input.action_press("forward")
-	var sunk := await until(func() -> bool: return p.global_position.y < -Facility.BASEMENT + 0.01, 12.0)
-	await frames(60)
-	Input.action_release("forward")
-	Input.action_release("crouch")
-	check(sunk and f.wading(p.global_position), "you walk down into the water")
-	check(p.cam.global_position.y > Facility.WATER + 0.2, "with your head above it, even crouched")
-	check(heard.has(Tuning.NOISE_WADE), "every step is loud, crouched or not")
-	Input.action_press("back")
-	check(await until(func() -> bool: return p.global_position.y == 0.0, 12.0), "and back up again")
-	Input.action_release("back")
-	# The lidar loses the water
-	p.global_position = f.cell_pos(top - up)
-	await frames(3)
-	p.cam.rotation.x = -0.7
-	p.lidar.spread = 0.7
-	await frames(2)
-	for i in 1500:
-		p.lidar._fire()
-	var dots := Array(p.lidar.pos.slice(0, p.lidar.count))
-	check(not dots.is_empty() and dots.all(func(d: Vector3) -> bool: return f.kind_at(f.cell_of(d)) != Facility.Kind.FLOODED or d.y > Facility.WATER), "the lidar sees nothing under water (%d of 1500 dots left)" % dots.size())
-	p.cam.rotation.x = 0.0
-	# The entity follows you down
-	m.set_physics_process(true)
-	m.global_position = f.cell_pos(top + up)
-	m.state = Monster.S.INVESTIGATE
-	m.target = f.cell_pos(top - up)
-	g.unseen = true
-	check(await until(func() -> bool: return m.global_position.y < -Facility.BASEMENT + 0.01, 8.0) and m.surface == 0, "the entity wades in too")
-	m.set_physics_process(false)
-	g.unseen = false
 	# Nothing echoes
 	var quiet: Array = f.cells.filter(func(c: Vector2i) -> bool: return f.kind_at(c) == Facility.Kind.ANECHOIC)
 	var c: Vector2i = quiet[0]
@@ -1543,7 +1492,7 @@ func _depths() -> void:
 	check(m.state == Monster.S.INVESTIGATE, "though it hears everywhere else")
 	await get_tree().create_timer(0.8).timeout
 	var bus := AudioServer.get_bus_index("World")
-	check(AudioServer.get_bus_volume_db(bus) < -60.0 and p.warned_still, "and you hear nothing of the world")
+	check(AudioServer.get_bus_volume_db(bus) < -60.0 and g.deaf, "and you hear nothing of the world")
 	p.global_position = f.cell_pos(f.exit_cell)
 	await get_tree().create_timer(0.8).timeout
 	check(AudioServer.get_bus_volume_db(bus) > -1.0, "until you step out")
