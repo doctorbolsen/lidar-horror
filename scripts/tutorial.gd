@@ -6,7 +6,7 @@ extends Node
 
 ## Colours of the title screen
 const AMBER := Color(1.0, 0.75, 0.4)
-const WIDE := 640.0
+const WIDE := 540.0
 
 ## [name, what to do, why]. Words in braces turn into the keys bound to that action.
 const STEPS := [
@@ -290,21 +290,21 @@ func _draw_page() -> void:
 	var what := words(STEPS[step][1])
 	var why := words(hint if hint != "" else STEPS[step][2])
 	var wide := minf(WIDE, paper.size.x - 60.0)
-	var inner := wide - 76.0
-	var first := font.get_multiline_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, inner, 22).y
-	var h := 58.0 + first
+	var inner := wide - Style.PAD * 2.0
+	var first := font.get_multiline_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, inner, 19).y
+	var h := 52.0 + first
 	if why != "":
-		h += 6.0 + font.get_multiline_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, inner, 17).y
+		h += 5.0 + font.get_multiline_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, inner, 16).y
 	var new := clampf(since / 0.08, 0.0, 1.0) # each one is slapped up over the last
-	var r := Rect2((paper.size.x - wide) / 2, paper.size.y - h - 40 if game.board.visible else 14.0 - 10.0 * (1.0 - new), wide, h)
-	Style.plate(paper, r, 0.38, 11 + step, false, true)
-	Style.bolts(paper, r, 14.0, 14.0)
-	Style.lamp(paper, r.position + Vector2(44, 21), 1.0 if since < 0.7 or hint != "" else 0.0, 5.0)
-	var o := r.position + Vector2(38, 0)
-	MenuRows.words(paper, o + Vector2(20, 26), "TUTORIAL   %d / %d" % [step + 1, STEPS.size()], 14, MenuRows.PALE, Style.HEAD)
-	paper.draw_multiline_string(font, o + Vector2(0, 38 + font.get_ascent(22)), what, HORIZONTAL_ALIGNMENT_LEFT, inner, 22, -1, Color(0.90, 0.88, 0.81))
+	var r := Rect2((paper.size.x - wide) / 2, BoardUI.log_middle(paper.size) - h / 2 if game.board.visible else Style.MARGIN - 10.0 * (1.0 - new), wide, h)
+	Style.plate(paper, r, 0.42, 11 + step, false, true)
+	Style.bolts(paper, r, 11.0, 9.0)
+	Style.lamp(paper, r.position + Vector2(Style.PAD + 7, 22), 1.0 if since < 0.7 or hint != "" else 0.0, 5.0)
+	var o := r.position + Vector2(Style.PAD, 0)
+	MenuRows.words(paper, o + Vector2(22, 27), "TUTORIAL   %d / %d" % [step + 1, STEPS.size()], 14, MenuRows.PALE, Style.HEAD)
+	paper.draw_multiline_string(font, o + Vector2(0, 36 + font.get_ascent(19)), what, HORIZONTAL_ALIGNMENT_LEFT, inner, 19, -1, Color(0.90, 0.88, 0.81))
 	if why != "":
-		paper.draw_multiline_string(font, o + Vector2(0, 44 + first + font.get_ascent(17)), why, HORIZONTAL_ALIGNMENT_LEFT, inner, 17, -1, MenuRows.AMBER if hint != "" else MenuRows.PALE)
+		paper.draw_multiline_string(font, o + Vector2(0, 41 + first + font.get_ascent(16)), why, HORIZONTAL_ALIGNMENT_LEFT, inner, 16, -1, MenuRows.AMBER if hint != "" else MenuRows.PALE)
 
 func _draw_end() -> void:
 	var soft := clampf((game.hud.end_time - 2.0) / 1.5, 0.0, 1.0)

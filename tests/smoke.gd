@@ -494,7 +494,7 @@ func _building() -> void:
 		# Scenery gives no light; no strip can shine as far as another room
 		for m: MeshInstance3D in f.find_children("*", "MeshInstance3D", true, false):
 			var owner_node := m.get_parent()
-			if owner_node is SecurityBoard or owner_node is Panel3D or owner_node is Battery or f.outside.is_ancestor_of(m) or f.beacons.is_ancestor_of(m) or owner_node == f:
+			if owner_node is SecurityBoard or owner_node is Panel3D or owner_node is Battery or f.outside.is_ancestor_of(m) or f.beacons.is_ancestor_of(m) or f.ranging.is_ancestor_of(m) or owner_node == f:
 				continue
 			for s in m.mesh.get_surface_count():
 				var mat := m.material_override if m.material_override else m.mesh.surface_get_material(s)

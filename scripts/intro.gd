@@ -172,6 +172,8 @@ func finish() -> void:
 	fac.hatch_wheel.rotation.z = 0.0
 	fac.hatch_bolts.scale = Vector3.ONE
 	fac.set_red_lights(false)
+	fac.powered = false
+	fac.sight.forget(Array(white_lamps, TYPE_NIL, &"", null))
 	_ambient(0.0)
 	game.player.lidar.beam.visible = false
 	for n: Node3D in [scanner, hand, radar]:
@@ -349,7 +351,7 @@ func _scanner() -> void:
 	game.player.cam.add_child(scanner)
 
 func _radar() -> void:
-	var glove := Research.glove()
+	var glove := Research.glove(game.player.number)
 	_part(hand, glove)
 	hand.visible = false
 	game.player.cam.add_child(hand)
@@ -519,16 +521,18 @@ func _lights() -> void:
 		lit.add_child(l)
 		l.position.y = 2.7
 		white_lamps.append(l)
+		fac.sight.watch(l)
 		if yours or c.x == fac.exit_cell.x and far < 7:
 			var r := OmniLight3D.new()
 			r.light_color = Color(1.0, 0.07, 0.04)
 			r.omni_range = 5.5
 			r.visible = false
 			r.light_volumetric_fog_energy = 0.4
-			lit.add_child(r)
-			r.position.y = 2.6
+			l.add_child(r)
+			r.position.y = -0.1
 			red_lamps.append(r)
 		banks[mini(far, 7)].append(lit)
+	fac.powered = true
 	_ambient(1.0)
 
 func _ambient(share: float) -> void:

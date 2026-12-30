@@ -15,11 +15,11 @@ const DOOR_W := 2.0
 const DOOR_H := 2.65
 const DIRS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 
-enum Kind { SECURITY, STORAGE, SERVERS, LAB, PLANT, SHAFT, CONTAINMENT, COOLANT, GENERATOR, LOBBY, OBSERVATION, ANECHOIC, DEVICES }
+enum Kind { SECURITY, STORAGE, SERVERS, LAB, PLANT, SHAFT, CONTAINMENT, COOLANT, GENERATOR, LOBBY, OBSERVATION, ANECHOIC, DEVICES, RANGING }
 ## Short names, as printed on the office floor plans.
-const KIND_NAMES: Array[String] = ["SEC", "STO", "SRV", "LAB", "PLT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY", "OBS", "ECHO TEST", "DEV"]
+const KIND_NAMES: Array[String] = ["SEC", "STO", "SRV", "LAB", "PLT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY", "OBS", "ECHO TEST", "DEV", "LIDAR TEST"]
 ## Painted beside the doors, in full.
-const SIGNS: Array[String] = ["SECURITY", "STORAGE", "SERVERS", "LABORATORY", "PLANT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY", "OBSERVATION", "ACOUSTICS", "DEVICES"]
+const SIGNS: Array[String] = ["SECURITY", "STORAGE", "SERVERS", "LABORATORY", "PLANT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY", "OBSERVATION", "ACOUSTICS", "DEVICES", "LIDAR TEST"]
 const WALK_W := 1.6 ## catwalk width
 const PIT := 6.0 ## how far down a shaft goes
 const ROOF := 7.0 ## height of the generator hall
@@ -84,10 +84,13 @@ var lair := Vector2i.ZERO ## where the entity starts
 var tracker_spot := Vector3.ZERO ## where the tracker lies in the entity's chamber
 var deck_way := Vector2i.ZERO ## from the chamber towards its observation deck
 var windows := {} ## edges with a broken window in them, instead of a whole wall
+var ranging: Ranging ## the lidar test room; none on the tutorial map
 var breach := Vector2i.ZERO ## the cell of the chamber whose ceiling has come down
 var surging := false ## the emergency lighting is being overloaded
 var grate_mat := ShaderMaterial.new()
 var lights_on := false
+var powered := false ## the white lights of the opening scene are on
+var sight := Sight.new()
 var alarm := false
 var tutorial := false ## build the fixed tutorial map instead (see TutorialMap)
 
@@ -111,10 +114,11 @@ func build() -> void:
 		_populate()
 	_furnish()
 	if not tutorial:
-		_dress_lair()
+		Chamber.new(self).build()
 	_dress_coolant()
 	_dress_anechoic()
 	_dress_devices()
+	Ranging.furnish(self)
 	_dress_halls()
 	_place_red_lights()
 	mirror.facility = self
@@ -325,6 +329,8 @@ func _layout() -> bool:
 		return false
 	if not _add_room(Kind.ANECHOIC, [Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random()):
 		return false
+	if not _add_room(Kind.RANGING, [Vector2i(2, 3), Vector2i(3, 2)].pick_random()):
+		return false
 	for i in randi_range(9, 12):
 		_add_room([Kind.LAB, Kind.LAB, Kind.STORAGE, Kind.SERVERS, Kind.PLANT].pick_random(), [Vector2i(2, 2), Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random())
 	# Second and third doors, so most rooms lead somewhere.
@@ -333,7 +339,7 @@ func _layout() -> bool:
 			continue
 		if randf() < (0.5 if rooms[i].kind == Kind.SECURITY else 0.9):
 			_extra_door(i)
-		if rooms[i].kind != Kind.SECURITY and randf() < 0.35:
+		if rooms[i].kind not in [Kind.SECURITY, Kind.RANGING] and randf() < 0.35:
 			_extra_door(i)
 	# Every arm of the generator hall has to go on to somewhere.
 	return rooms.size() >= 14 and stubs.all(func(c: Vector2i) -> bool: return ways(c).size() >= 2)
@@ -440,7 +446,7 @@ func _add_room(kind: Kind, room_size: Vector2i) -> bool:
 		if base.y > GH - 4 or room_of.has(n) or voids.has(n):
 			continue
 		var host: int = room_of[base]
-		if host >= 0 and (kind in [Kind.SECURITY, Kind.CONTAINMENT] or rooms[host].kind in [Kind.DEVICES, Kind.SECURITY, Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT, Kind.OBSERVATION]):
+		if host >= 0 and (kind in [Kind.SECURITY, Kind.CONTAINMENT] or rooms[host].kind in [Kind.DEVICES, Kind.SECURITY, Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT, Kind.OBSERVATION, Kind.RANGING]):
 			continue # offices open onto hallways only
 		var rect := _slot(n, d, room_size)
 		var o := rect.position
@@ -450,6 +456,8 @@ func _add_room(kind: Kind, room_size: Vector2i) -> bool:
 				if Vector2(r.rect.get_center()).distance_to(rect.get_center()) < 9.0 - attempt * 0.05:
 					fits = false
 		if kind == Kind.CONTAINMENT and Vector2(rect.get_center()).distance_to(exit_cell) < 19.0 - attempt * 0.05:
+			fits = false
+		if kind == Kind.RANGING and Vector2(rect.get_center()).distance_to(exit_cell) < 9.0:
 			fits = false
 		if not fits:
 			continue
@@ -591,6 +599,7 @@ func _add_deck() -> bool:
 		edges[_edge(w[0], w[1])] = true
 	# The ceiling came down in a corner away from the deck.
 	breach = lair - deck_way + line * (1 if randf() < 0.5 else -1)
+	Chamber.seal(self)
 	return true
 
 func _fill(room: Room) -> void:
@@ -701,7 +710,7 @@ func _extra_door(index: int) -> void:
 			if not room_of.has(n) or room_of[n] == index or is_open(c, n) or n.y > GH - 4:
 				continue
 			var other: int = room_of[n]
-			if other >= 0 and (rooms[other].kind in [Kind.DEVICES, Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT, Kind.OBSERVATION] or Kind.SECURITY in [rooms[index].kind, rooms[other].kind]):
+			if other >= 0 and (rooms[other].kind in [Kind.DEVICES, Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT, Kind.OBSERVATION, Kind.RANGING] or Kind.SECURITY in [rooms[index].kind, rooms[other].kind]):
 				continue
 			options.append([c, n])
 	if not options.is_empty():
@@ -716,7 +725,7 @@ func _choose_blast_doors() -> void:
 			var n := c + d
 			if not room_of.has(n) or not is_open(c, n) or maxi(c.y, n.y) > GH - 4:
 				continue
-			if in_office(cell_pos(c)) or in_office(cell_pos(n)) or taken.has(c) or taken.has(n) or Kind.DEVICES in [kind_at(c), kind_at(n)]:
+			if in_office(cell_pos(c)) or in_office(cell_pos(n)) or taken.has(c) or taken.has(n) or Kind.DEVICES in [kind_at(c), kind_at(n)] or Chamber.owns(self, c, n):
 				continue
 			if (room_of[c] < 0 and room_of[n] < 0) or is_door(c, n):
 				options.append([c, n])
@@ -796,7 +805,7 @@ func _build_geometry() -> void:
 				continue # open air
 			if inside and (d == Vector2i.LEFT or d == Vector2i.UP) and kind_at(n) != Kind.GENERATOR:
 				continue # shared edges are built once
-			if c == exit_cell and d == Vector2i.DOWN:
+			if c == exit_cell and d == Vector2i.DOWN or Chamber.owns(self, c, n):
 				continue
 			var mat := _wall_look(c, n)
 			# Reach round a corner, but never into the next wall along.
@@ -1158,7 +1167,7 @@ func _add_speaker(c: Vector2i, near_panel: bool) -> void:
 
 func _populate() -> void:
 	for c in cells:
-		if kind_at(c) in [Kind.DEVICES, Kind.SHAFT, Kind.CONTAINMENT, Kind.GENERATOR, Kind.COOLANT, Kind.OBSERVATION, Kind.ANECHOIC]:
+		if kind_at(c) in [Kind.DEVICES, Kind.SHAFT, Kind.CONTAINMENT, Kind.GENERATOR, Kind.COOLANT, Kind.OBSERVATION, Kind.ANECHOIC, Kind.RANGING]:
 			taken[c] = true
 	var puzzles := HackUI.Kind.values()
 	puzzles.shuffle()
@@ -1366,7 +1375,7 @@ func _dress_halls() -> void:
 			mark.rotation.y = atan2(ran.x, ran.y) + randf_range(-0.2, 0.2)
 			mark.scale = Vector3(0.6, 1, 1.9)
 	for c in cells: # ceiling lamps, long dead
-		if not tunnels.has(c) and not is_catwalk(kind_at(c)) and kind_at(c) not in [Kind.CONTAINMENT, Kind.ANECHOIC]:
+		if not tunnels.has(c) and not is_catwalk(kind_at(c)) and kind_at(c) not in [Kind.CONTAINMENT, Kind.ANECHOIC, Kind.RANGING]:
 			# Most still hang straight. Near the exit they all do.
 			var lamp := Furniture.make("ceiling" if c.y > GH - 4 or randf() < 0.6 else ["lamp_down", "lamp_gone"].pick_random())
 			_shadowless(lamp) # flat against the ceiling: nothing is lit from above it
@@ -1515,289 +1524,13 @@ func _dress_anechoic() -> void:
 		_centre("subject", room.rect.position + Vector2i.ONE)
 
 ## A finished kit of parts, standing at p. The lidar sees every piece of it.
-func _put(k: Kit, p: Vector3) -> void:
+func _put(k: Kit, p: Vector3, turn := Basis()) -> void:
 	var built := k.mesh()
 	var body := StaticBody3D.new()
 	add_child(body)
-	body.position = p
+	body.transform = Transform3D(turn, p)
 	Kit.fit(body, built, k.solids)
 	Kit.scannable(body, Kit.outline(built))
-
-func _any_turn() -> Basis:
-	return Basis.from_euler(Vector3(randf_range(-0.6, 0.6), randf() * TAU, randf_range(-0.6, 0.6)))
-
-## Lumps of concrete heaped up around a point, biggest at the bottom.
-func _rubble(k: Kit, at: Vector3, spread: float, pieces: int) -> void:
-	var mats: Array[Material] = [wall_mat, wall_mat, panel_mat]
-	for i in pieces:
-		var far := spread * sqrt(randf())
-		var a := randf() * TAU
-		var size := Vector3(randf_range(0.5, 1.0), randf_range(0.25, 0.6), randf_range(0.4, 0.9)) * lerpf(0.75, 0.16, float(i) / pieces)
-		var y := maxf(0.0, 0.42 * (1.0 - far / spread)) + size.y * 0.3
-		k.box(at + Vector3(cos(a) * far, y, sin(a) * far), size, mats.pick_random(), false, _any_turn(), 0.03)
-	k.solid_box(at + Vector3.UP * 0.25, Vector3(spread * 1.2, 0.5, spread * 1.2))
-
-## A slack line of wire through some points.
-func _wire(k: Kit, points: Array[Vector3], thick: float, mat: Material) -> void:
-	for i in points.size() - 1:
-		k.pipe(points[i], points[i + 1], thick, mat)
-
-func _hanging_wire(k: Kit, top: Vector3, long: float, mat: Material) -> void:
-	var points: Array[Vector3] = [top]
-	var lean := Vector3(randf_range(-0.12, 0.12), 0, randf_range(-0.12, 0.12))
-	for i in 4:
-		points.append(top + Vector3.DOWN * long * (i + 1) / 4.0 + lean * (i + 1) * 0.5 * (1.0 if i < 3 else 0.3))
-	_wire(k, points, randf_range(0.009, 0.02), mat)
-
-## What it broke out of. Everything solid stays by the walls and near the corners
-## where four cells meet, so the ways through the middle of each cell stay clear.
-func _dress_lair() -> void:
-	var p := cell_pos(lair)
-	var steel := Looks.paint(Color(0.50, 0.52, 0.54), 0.28, 0.85)
-	var black := Looks.paint(Color(0.02, 0.02, 0.022), 0.6)
-	var stain := Looks.paint(Color(0.015, 0.012, 0.012), 0.15)
-	_burst_cage(p, black)
-	_breach(black)
-	_battered_walls(stain)
-	_deck(steel)
-	# The slab it was strapped to, with the tracker left lying on it
-	var k := Kit.new()
-	var slab := Vector3(-1.25, 0, -1.3)
-	k.box(slab + Vector3(0, 0.33, 0), Vector3(0.9, 0.66, 0.7), wall_mat, true, Basis(), 0.04)
-	k.box(slab + Vector3(0, 0.68, 0), Vector3(1.1, 0.10, 0.9), steel, true, Basis(), 0.02)
-	for x: float in [-0.35, 0.36]: # straps, bitten through
-		k.box(slab + Vector3(x, 0.735, 0.22), Vector3(0.08, 0.012, 0.44), black)
-		k.box(slab + Vector3(x, 0.52, 0.462), Vector3(0.08, 0.42, 0.012), black, false, Basis(Vector3.BACK, 0.12 * signf(x)))
-	tracker_spot = p + slab + Vector3(0.05, 0.75, 0.1)
-	for i in 16: # black fluid, and grit everywhere
-		var middle := Vector3(randf_range(-5.2, 5.2), 0.004 + i * 0.0003, randf_range(-5.2, 5.2))
-		var size := randf_range(0.15, 0.55)
-		var rim: Array[Vector3] = []
-		for n in 14:
-			rim.append(middle + Vector3(cos(n * TAU / 14), 0, sin(n * TAU / 14)) * size * randf_range(0.65, 1.25))
-		for n in 14:
-			k.shard(middle, rim[n], rim[(n + 1) % 14], stain)
-	for i in 70:
-		k.box(Vector3(randf_range(-5.6, 5.6), 0.015, randf_range(-5.6, 5.6)), Vector3.ONE * randf_range(0.03, 0.10), wall_mat, false, _any_turn(), 0.01)
-	for i in 5: # dead lamps, half torn out of the ceiling
-		var at := Vector3(randi_range(-1, 1) * 4.0, WALL_H, randi_range(-1, 1) * 4.0) + Vector3(randf_range(-0.6, 0.6), 0, randf_range(-0.6, 0.6))
-		if cell_of(p + at) == breach:
-			continue
-		var tilt := Basis.from_euler(Vector3(randf_range(-0.25, 0.25), randf() * TAU, randf_range(0.2, 0.45)))
-		k.box(at + Vector3.DOWN * 0.42, Vector3(1.3, 0.05, 0.42), steel, false, tilt)
-		_wire(k, [at, at + Vector3.DOWN * 0.42 + tilt * Vector3(0.55, 0, 0)], 0.012, black)
-		_wire(k, [at + tilt * Vector3(-0.6, 0, 0) * Vector3(1, 0, 1), at + Vector3.DOWN * 0.42 + tilt * Vector3(-0.6, 0, 0)], 0.012, black)
-	_put(k, p)
-
-## Four posts, one of them torn loose, with the bars forced outwards from inside.
-func _burst_cage(p: Vector3, black: Material) -> void:
-	var k := Kit.new()
-	var torn := randi() % 4
-	var drooping := randi() % 4
-	for i in 4:
-		var corner := Vector3(2.0 if i % 2 else -2.0, 0, 2.0 if i / 2 else -2.0)
-		if i == torn: # a stump, and the rest swinging from the head rail
-			k.box(corner + Vector3(0, 0.3, 0), Vector3(0.22, 0.6, 0.22), pipe_mat, true)
-			var foot := corner * 1.42 + Vector3.UP * 0.55
-			var head := corner + Vector3.UP * 2.75
-			k.box((foot + head) / 2, Vector3(0.2, foot.distance_to(head), 0.2), pipe_mat, true, Basis(Quaternion(Vector3.UP, (head - foot).normalized())))
-		else:
-			k.box(corner + Vector3(0, 1.5, 0), Vector3(0.22, 3.0, 0.22), pipe_mat, true)
-		var out: Vector3 = [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD][i]
-		var side := out.cross(Vector3.UP)
-		var from := out * 2.0 - side * 2.0 + Vector3.UP * 2.75
-		var to := out * 2.0 + side * 2.0 + Vector3.UP * (2.2 if i == drooping else 2.75)
-		k.box((from + to) / 2, Vector3(from.distance_to(to), 0.13, 0.13), pipe_mat, false, _frame_along(side, to - from))
-		for n in 13:
-			var at := -1.68 + n * 0.28
-			var top := from.lerp(to, (at + 2.0) / 4.0)
-			var base := out * 2.0 + side * at
-			var bend := out * randf_range(0.15, 0.5) + side * signf(at) * randf_range(0.05, 0.25)
-			if absf(at) < 1.0: # ripped away here: short ends above, stubs in the floor
-				var long := randf_range(0.15, 0.5)
-				k.pipe(top, top + Vector3.DOWN * long + bend * 0.5, 0.024, pipe_mat)
-				if absf(at) > 0.8:
-					k.pipe(base, base + Vector3.UP * randf_range(0.05, 0.2) + bend * 0.15, 0.024, pipe_mat)
-				continue
-			var knee := base + Vector3.UP * randf_range(0.5, 1.3)
-			k.pipe(base, knee, 0.024, pipe_mat)
-			if randf() < 0.45: # snapped, and folded outwards
-				k.pipe(knee, knee + bend * 0.9 + Vector3.UP * randf_range(0.3, 0.7), 0.024, pipe_mat)
-			else:
-				var belly := knee.lerp(top, 0.4) + bend * 0.7
-				k.pipe(knee, belly, 0.024, pipe_mat)
-				k.pipe(belly, top, 0.024, pipe_mat)
-		for s: float in [-1.4, 1.4]: # what is left still stops you
-			k.solid_box(out * 2.0 + side * s + Vector3.UP * 1.4, Vector3(0.7, 2.8, 0.06), _frame_along(side, side))
-	for i in 7: # chains still hanging from the ceiling
-		var a := i * TAU / 7 + PI / 12
-		k.box(Vector3(cos(a) * 1.3, WALL_H - 0.4 - i % 3 * 0.12, sin(a) * 1.3), Vector3(0.035, 0.8 + i % 3 * 0.24, 0.035), black, false, Basis(), 0.0)
-	_put(k, p)
-
-## Axes with X along `way`, for a beam that runs level or nearly so.
-func _frame_along(side: Vector3, way: Vector3) -> Basis:
-	var x := way.normalized()
-	var z := side.cross(Vector3.UP).normalized()
-	return Basis(x, z.cross(x), z)
-
-## A corner of the ceiling is down: a black hole above, and the heap below.
-func _breach(black: Material) -> void:
-	var c := cell_pos(breach)
-	var body := StaticBody3D.new()
-	add_child(body)
-	var up := WALL_H + 0.75
-	for d in DIRS: # the space above the ceiling
-		var out := Vector3(d.x, 0, d.y)
-		Props.box(body, c + out * CELL / 2 + Vector3.UP * up, out.cross(Vector3.UP).abs() * CELL + out.abs() * 0.1 + Vector3.UP * 1.5, wall_mat)
-	Props.box(body, c + Vector3.UP * (WALL_H + 1.5), Vector3(CELL, 0.1, CELL), wall_mat)
-	var k := Kit.new()
-	for d in DIRS: # what still hangs on round the edge, broken off unevenly
-		var out := Vector3(d.x, 0, d.y)
-		var side := out.cross(Vector3.UP)
-		for i in 5:
-			var long := randf_range(0.35, 1.0)
-			var at := out * (CELL / 2 - long / 2) + side * (-1.6 + i * 0.8)
-			k.box(at + Vector3.UP * (WALL_H + 0.1), Vector3(0.84, 0.19, long), wall_mat, false, Basis(side, Vector3.UP, -out), 0.03)
-			if randf() < 0.7: # bent reinforcement
-				var end := at - out * long / 2 + Vector3.UP * (WALL_H + 0.08)
-				k.pipe(end, end - out * 0.25 + Vector3.DOWN * randf_range(0.05, 0.3), 0.01, pipe_mat)
-	for i in 3: # pipes and ducts up in the dark
-		k.pipe(Vector3(-2, WALL_H + 0.7 + i * 0.2, -1.1 + i * 0.8), Vector3(2, WALL_H + 0.7 + i * 0.2, -0.9 + i * 0.8), 0.07, pipe_mat)
-	for i in 9:
-		var a := randf() * TAU
-		_hanging_wire(k, Vector3(cos(a) * 1.3, WALL_H + 0.6, sin(a) * 1.3), randf_range(0.8, 1.5), black)
-	# The biggest pieces slid into the far corner; the rest lies towards the cage.
-	var far := Vector3(signf(c.x - cell_pos(lair).x), 0, signf(c.z - cell_pos(lair).z))
-	var foot := far * 1.02
-	var head := far * 1.62 + Vector3.UP * 2.0
-	var yaw := Basis(Vector3.UP, atan2(far.x, far.z))
-	var lean := atan2(head.distance_to(Vector3(foot.x, 2.0, foot.z)), 2.0)
-	k.box((foot + head) / 2, Vector3(1.1, 2.2, 0.2), wall_mat, true, yaw * Basis(Vector3.RIGHT, lean), 0.03)
-	k.box((foot + head) / 2 + far * 0.1 + Vector3.UP * 0.35, Vector3(0.7, 2.0, 0.12), panel_mat, false, yaw * Basis(Vector3.BACK, 0.3) * Basis(Vector3.RIGHT, lean + 0.12), 0.02)
-	_rubble(k, far * 1.45, 0.5, 16)
-	_rubble(k, far * -1.55, 0.55, 22)
-	for i in 6:
-		var from := far * -1.5 + Vector3(randf_range(-0.4, 0.4), 0.3, randf_range(-0.4, 0.4))
-		k.pipe(from, from + Vector3(randf_range(-0.35, 0.35), randf_range(0.3, 0.8), randf_range(-0.35, 0.35)), 0.012, pipe_mat)
-	_put(k, c)
-
-## Walls beaten out of shape from the inside, clawed, and coming apart; and the
-## things that were thrown at them.
-func _battered_walls(stain: Material) -> void:
-	var battered := Looks.displaced({"tint": Color(0.34, 0.33, 0.31), "deep": Color(0.17, 0.155, 0.145), "amount": 0.24, "scale": 0.10, "shine": 0.9})
-	var body := StaticBody3D.new() # keeps you from putting your head through them
-	body.set_meta("stand_in", true)
-	add_child(body)
-	var k := Kit.new()
-	var free: Array[Array] = []
-	for x in 3:
-		for y in 3:
-			var c := lair + Vector2i(x - 1, y - 1)
-			for d in wall_dirs(c):
-				if windows.has(_edge(c, c + d)):
-					used.get_or_add(c, []).append(d)
-					depth[[c, d]] = 9.0
-					continue
-				depth[[c, d]] = 0.4
-				if c != breach:
-					free.append([c, d])
-				var out := Vector3(d.x, 0, d.y)
-				var side := out.cross(Vector3.UP)
-				var flat := cell_pos(c) + out * (CELL / 2 - WALL_T / 2 - 0.19)
-				_skin(flat + Vector3.UP * WALL_H / 2, -out, Vector2(CELL, WALL_H), battered)
-				var c_box := CollisionShape3D.new()
-				var box := BoxShape3D.new()
-				box.size = side.abs() * CELL + out.abs() * 0.2 + Vector3.UP * WALL_H
-				c_box.shape = box
-				body.add_child(c_box)
-				c_box.position = cell_pos(c) + out * (CELL / 2 - WALL_T / 2 - 0.1) + Vector3.UP * WALL_H / 2
-				for set_of in randi_range(1, 2): # four claws at a time
-					var from := side * randf_range(-1.4, 1.0) + Vector3.UP * randf_range(1.2, 2.5)
-					var slant := side * randf_range(-0.5, 0.5)
-					var long := randf_range(0.6, 1.1)
-					for claw in 4:
-						var line: PackedVector3Array = []
-						for i in 7:
-							line.append(flat + from + side * claw * 0.085 + (slant + Vector3.DOWN) * long * (i / 6.0 + claw % 2 * 0.06))
-						line = Looks.pushed(battered, line, [-out])
-						for i in 6:
-							var way := line[i + 1] - line[i]
-							k.box((line[i] + line[i + 1]) / 2, Vector3(0.022, way.length() + 0.01, 0.014), stain, false, Basis(Quaternion(Vector3.UP, way.normalized())), 0.0)
-	free.shuffle()
-	for i in free.size():
-		var c: Vector2i = free[i][0]
-		var out := Vector3(free[i][1].x, 0, free[i][1].y)
-		var side := out.cross(Vector3.UP)
-		var wall := cell_pos(c) + out * (CELL / 2 - WALL_T / 2 - 0.3)
-		var turn := Basis(Vector3.UP, atan2(-out.x, -out.z)) # local Z points into the room
-		if i < 3: # thrown down against the wall
-			var thing := Furniture.make(["cabinet", "gurney", "trolley"][i])
-			add_child(thing)
-			thing.basis = turn * Basis(Vector3.BACK, PI / 2)
-			thing.position = wall + Vector3.UP * [0.6, 0.95, 0.48][i] + side * 0.4
-			if i == 1: # on its side, wheels to the room
-				thing.basis = turn * Basis(Vector3.UP, 0.1) * Basis(Vector3.RIGHT, -PI / 2)
-				thing.position = wall + Vector3.UP * 0.76 - out * 0.05
-			depth[[c, free[i][1]]] = 9.0
-		else: # cladding peeled off, hanging by its top edge or slumped on the floor
-			var slumped := i % 2 == 0
-			var tilt := randf_range(0.18, 0.3)
-			var at := wall + side * randf_range(-1.0, 1.0) + Vector3.UP * (0.62 if slumped else 1.9) - out * (0.12 if slumped else 0.2)
-			k.box(at, Vector3(1.2, 1.25, 0.03), panel_mat, false, turn * Basis(Vector3.BACK, randf_range(-0.25, 0.25)) * Basis(Vector3.RIGHT, -tilt if slumped else tilt), 0.005)
-	_put(k, Vector3.ZERO)
-	# Two heaps of masonry on the floor, near corners of the cage
-	var heaps := Kit.new()
-	var away := breach - lair
-	for corner: Vector2i in [Vector2i(-away.x, away.y), Vector2i(away.x, -away.y)]:
-		_rubble(heaps, Vector3(corner.x, 0, corner.y) * 2.55, 0.42, 12)
-	_put(heaps, cell_pos(lair))
-
-## The observation deck: consoles under a window that burst inwards, on them.
-func _deck(steel: Material) -> void:
-	var glass := Looks.paint(Color(0.45, 0.62, 0.66, 0.28), 0.06)
-	var k := Kit.new()
-	var out := Vector3(deck_way.x, 0, deck_way.y) # from the chamber to the deck
-	var side := out.cross(Vector3.UP)
-	var fallen := false
-	for i: int in [-1, 0, 1]:
-		var inside := lair + deck_way + Vector2i(absi(deck_way.y), absi(deck_way.x)) * i
-		var c := inside + deck_way
-		var walls := wall_dirs(c)
-		for w in walls.size():
-			if windows.has(_edge(c, c + walls[w])):
-				_stand("console", c, w, 1 if fallen else 0)
-				depth[[c, walls[w]]] = 9.0
-				fallen = true
-			elif randf() < 0.75:
-				_stand(["cabinet", "lockers", "screens"].pick_random(), c, w)
-		if not windows.has(_edge(inside, c)):
-			continue
-		var chair := Furniture.make("chair") # kicked over against the back wall
-		add_child(chair)
-		chair.position = cell_pos(c) + out * 1.35 + side * randf_range(-1.2, 1.2) + Vector3.UP * 0.24
-		chair.basis = Basis(Vector3.UP, randf() * TAU) * Basis(Vector3.BACK, PI / 2)
-		var mid := cell_pos(inside) + out * CELL / 2
-		for y: float in [SILL + 0.03, LINTEL - 0.03]:
-			k.box(mid + Vector3.UP * y, Vector3(CELL, 0.07, 0.36), steel, false, Basis(side, Vector3.UP, side.cross(Vector3.UP)))
-		for s: float in [-1.0, 1.0]:
-			k.box(mid + side * s * 1.96 + Vector3.UP * (SILL + LINTEL) / 2, Vector3(0.09, LINTEL - SILL, 0.34), steel, true, Basis(side, Vector3.UP, side.cross(Vector3.UP)))
-		# The bar down the middle has been bent out of the way.
-		var knee := mid + Vector3.UP * (SILL + 0.75) + out * 0.42 + side * 0.15
-		k.pipe(mid + Vector3.UP * SILL, knee, 0.035, steel)
-		k.pipe(knee, mid + Vector3.UP * LINTEL, 0.035, steel)
-		for n in 26: # teeth of glass all round the frame
-			var along := randf_range(-1.85, 1.85)
-			var wide := randf_range(0.08, 0.26)
-			var up := n % 2 == 0
-			var root := mid + side * along + Vector3.UP * (SILL + 0.06 if up else LINTEL - 0.06)
-			var tip := root + Vector3.UP * randf_range(0.1, 0.55) * (1.0 if up else -1.0) + side * randf_range(-0.15, 0.15)
-			k.shard(root - side * wide, root + side * wide, tip, glass)
-		for n in 46: # and the rest of it on the floor, mostly on the deck
-			var at := mid + side * randf_range(-1.9, 1.9) + out * (randf_range(0.9, 3.2) if n % 4 else randf_range(-1.6, -0.3)) + Vector3.UP * 0.012
-			var a := randf() * TAU
-			var size := randf_range(0.04, 0.17)
-			k.shard(at, at + Vector3(cos(a), 0.05, sin(a)) * size, at + Vector3(cos(a + 0.9), 0.02, sin(a + 0.9)) * size * randf_range(0.6, 1.3), glass)
-	_put(k, Vector3.ZERO)
 
 # --- Lights and lockdown ---
 
@@ -1820,6 +1553,13 @@ func _place_red_lights() -> void:
 	for c in cells: # every room and stretch of hall has at least one
 		if not zone_lights.has(zone_of(c)):
 			_red_light(cell_pos(c) + Vector3.UP * _lamp_height(c))
+	sight.fac = self
+	add_child(sight)
+	for l: Light3D in beacons.find_children("*", "Light3D", true, false):
+		sight.watch(l)
+	sight.watch_meshes([outside, beacons, ranging, door])
+	if outside:
+		sight.watch_beyond(outside, exit_cell)
 
 func _lamp_height(c: Vector2i) -> float:
 	if tunnels.has(c):
@@ -1865,6 +1605,8 @@ func _red_light(p: Vector3) -> void:
 func set_red_lights(on: bool) -> void:
 	lights_on = on
 	beacons.visible = on
+	if on:
+		sight.look()
 	caustic_mat.set_shader_parameter("strength", 0.35 if on else 0.0)
 
 ## Every lamp in the building stutters. Never three flashes in a second or more:

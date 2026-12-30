@@ -1,5 +1,5 @@
 shader_type spatial;
-// The entity: thin, dead skin with veins, wrinkled, pored and flaking, rotting to
+// The entity: loose, dead skin with veins, wrinkled, pored and flaking, rotting to
 // black at the hands, feet and mouth. The mesh carries its rest position in the UVs, so
 // the pattern stays put while it moves. See tools/make_entity.py.
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap_anisotropic;

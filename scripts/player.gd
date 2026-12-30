@@ -35,7 +35,9 @@ var _warm := 0.0 ## seconds since you were last in the cold
 var _pushing := 0.0 ## seconds the tracker's frozen button has been held
 static var told_smack := false ## the key is only ever explained once
 var loudness := 0.0 ## last noise made, fades out; shown on the HUD
-var body_mesh := Node3D.new()
+var body_mesh := Node3D.new() ## what the others see: see Thief
+var thief: Thief
+var firing := false ## the tool in their hands is on
 # Latest network state, for teammates
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
@@ -54,6 +56,7 @@ func _ready() -> void:
 	cam.fov = 75
 	cam.near = 0.05
 	add_child(cam)
+	Thief.prepare()
 	if local:
 		lidar = Lidar.new()
 		radar = Radar.new()
@@ -64,19 +67,38 @@ func _ready() -> void:
 	else:
 		net_pos = global_position
 		add_to_group("radar_contact") # teammates have heartbeats too
-		var suit := StandardMaterial3D.new()
-		suit.albedo_color = Color(0.7, 0.6, 0.3)
+		shape.disabled = true # the lidar finds the shapes of their body instead
+		_show_body()
+
+func _show_body() -> void:
+	if thief == null:
 		add_child(body_mesh)
-		Props.mesh(body_mesh, Vector3(0, 1.1, 0), Vector3(0.45, 0.65, 0.25), suit)
-		Props.mesh(body_mesh, Vector3(0, 1.6, 0), Vector3(0.24, 0.28, 0.24), suit)
-		for x: float in [-0.12, 0.12]:
-			Props.mesh(body_mesh, Vector3(x, 0.4, 0), Vector3(0.16, 0.8, 0.18), suit)
+		thief = Thief.new()
+		body_mesh.add_child(thief)
+		thief.setup(self)
+
+## How they stand and what is in their hands, in one number for the network.
+func hands() -> int:
+	return (Thief.CROUCHING if crouching else 0) | (Thief.CRANKING if cranking else 0) | (Thief.USING if firing else 0) | (Thief.BUSY if busy else 0) | Thief.TOOL * tool
+
+func set_hands(how: int) -> void:
+	crouching = how & Thief.CROUCHING != 0
+	cranking = how & Thief.CRANKING != 0
+	firing = how & Thief.USING != 0
+	busy = how & Thief.BUSY != 0
+	tool = clampi(how / Thief.TOOL, 0, Tool.size() - 1) as Tool
 
 ## Out of the run: dead, escaped or disconnected.
 func remove_from_play() -> void:
 	busy = false
 	collision_layer = 0
-	body_mesh.visible = false
+	if not local or game.co_op():
+		_show_body()
+		body_mesh.visible = true
+		if escaped:
+			thief.out()
+		else:
+			thief.caught()
 	remove_from_group("radar_contact")
 
 func _unhandled_input(e: InputEvent) -> void:
@@ -85,7 +107,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion:
 		rotate_y(-e.relative.x * Tuning.MOUSE_SENS * Settings.mouse)
 		cam.rotation.x = clampf(cam.rotation.x - e.relative.y * Tuning.MOUSE_SENS * Settings.mouse, -1.5, 1.5)
-	elif e.is_action_pressed("tool_lidar"):
+	elif e.is_action_pressed("tool_lidar") and has_lidar():
 		select(Tool.LIDAR)
 	elif e.is_action_pressed("tool_radar"):
 		select(Tool.RADAR)
@@ -115,9 +137,15 @@ func _unhandled_input(e: InputEvent) -> void:
 func has_tracker() -> bool:
 	return game.tracker_holder == peer_id
 
+## Not while it lies in the cradle of its test room.
+func has_lidar() -> bool:
+	return game.dock_holder != peer_id
+
 ## Whether swapping tools stops at this one.
 func _in_reach(t: int) -> bool:
 	match t:
+		Tool.LIDAR:
+			return has_lidar()
 		Tool.PINGER:
 			return game.co_op()
 		Tool.TRACKER: # once its signal is gone it is dead weight
@@ -212,6 +240,7 @@ func _physics_process(dt: float) -> void:
 	if _tend_ice(dt, can_use):
 		can_use = false # both hands are on it
 	var using := can_use and Input.is_action_pressed("use_tool")
+	firing = using
 	cranking = can_use and tool == Tool.LIDAR and not using and Input.is_action_pressed("crank")
 	lidar.tick(dt, using and tool == Tool.LIDAR, cranking)
 	radar.tick(dt, using and tool == Tool.RADAR)
@@ -266,7 +295,6 @@ func _follow_network(dt: float) -> void:
 	rotation.y = lerp_angle(rotation.y, net_yaw, minf(1.0, dt * 14.0))
 	cam.rotation.x = lerpf(cam.rotation.x, net_pitch, minf(1.0, dt * 14.0))
 	cam.position.y = 0.9 if crouching else 1.6
-	body_mesh.scale.y = 0.62 if crouching else 1.0
 	step_dist += from.distance_to(global_position)
 	if step_dist > 1.6:
 		step_dist = 0.0

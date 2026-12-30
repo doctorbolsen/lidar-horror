@@ -64,5 +64,5 @@ static func run(t: Node) -> void:
 	g.facility.panels[0].destroy(true)
 	g.facility.panels[1].destroy(false)
 	await t.frames(3)
-	t.check(dials.visible and dials.strip.size.x == 24.0 + 21.0 * g.facility.panels.size(), "a lamp for every panel")
+	t.check(dials.visible and dials.strip.size.x == Gauges.strip_wide(g.facility.panels.size()), "a lamp for every panel")
 	t.check(Gauges.cap_width("Backspace") > Gauges.cap_width("E"), "a long key gets a wide cap")

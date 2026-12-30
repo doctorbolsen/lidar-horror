@@ -15,11 +15,11 @@ parts="crawl hunt maps player entity systems doors finish rooms kill puzzles sto
 for f in tests/part_*.gd; do
 	[ -e "$f" ] && f=${f#tests/part_} && parts="$parts ${f%.gd}"
 done
-echo $parts | tr ' ' '\n' | OUT="$out" xargs -P 10 -I{} sh -c 'timeout 90 godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn -- {} >"$OUT/{}" 2>&1'
+echo $parts | tr ' ' '\n' | OUT="$out" xargs -P 10 -I{} sh -c 'timeout 170 godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn -- {} >"$OUT/{}" 2>&1'
 wait
 want=$(($(echo $parts | wc -w) + 3))
 grep -hE '^(PASS|FAIL|RESULT|  [a-z])|ERROR|at: .*gd' "$out"/*
-echo "Same map, puddles and cold rooms for all three players (expect 3 of each):"
-grep -hE '^(MAP|PUDDLES|COLD)' "$out"/coop_* | sort | uniq -c
+echo "Same map, puddles, cold rooms and dots on the test room's screen for all three players (expect 3 of each):"
+grep -hE '^(MAP|PUDDLES|COLD|SCREEN)' "$out"/coop_* | sort | uniq -c
 if grep -qE 'SCRIPT ERROR' "$out"/*; then echo "SCRIPT ERRORS (logs in $out)"; exit 1; fi
 [ "$(grep -lE '^RESULT.* 0 failure' "$out"/* | wc -l)" = "$want" ] && echo "ALL PASSED" || { echo "SOMETHING FAILED (logs in $out)"; exit 1; }

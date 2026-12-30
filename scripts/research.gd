@@ -256,30 +256,44 @@ static func sweep() -> ArrayMesh:
 		k.box(Basis(Vector3.BACK, 0.09 * (i + 1)) * Vector3(0, DIAL * 0.46, 0), Vector3(0.003, DIAL * 0.92, 0.0003), Looks.glow(Color(0.34, 0.06, 0.035) * (1.0 - i * 0.18)), false, Basis(Vector3.BACK, 0.09 * (i + 1)), 0.0)
 	return k.mesh()
 
-## A work glove closed round a grip that stands at the origin, and the sleeve behind.
-static func glove() -> ArrayMesh:
+## Glove, cuff, sleeve and skin of each of the four thieves, as in make_thieves.py.
+const HANDS := [
+	[Color(0.050, 0.046, 0.046), Color(0.030, 0.030, 0.033), Color(0.040, 0.040, 0.044), Color(0.36, 0.25, 0.20)],
+	[Color(0.060, 0.050, 0.042), Color(0.085, 0.085, 0.090), Color(0.110, 0.110, 0.115), Color(0.43, 0.31, 0.24)],
+	[Color(0.044, 0.045, 0.050), Color(0.060, 0.068, 0.055), Color(0.088, 0.100, 0.080), Color(0.28, 0.18, 0.125)],
+	[Color(0.070, 0.045, 0.080), Color(0.050, 0.045, 0.060), Color(0.105, 0.062, 0.150), Color(0.47, 0.35, 0.29)]]
+
+## A fingerless glove closed round a grip that stands at the origin, and the sleeve
+## behind. `number` is the player's, from 1.
+static func glove(number := 1) -> ArrayMesh:
 	var k := Kit.new()
-	var hide := Looks.paint(Color(0.085, 0.075, 0.06), 0.9, 0.0, true)
-	var worn := Looks.paint(Color(0.15, 0.125, 0.09), 0.92, 0.0, true)
-	var cloth := Looks.paint(Color(0.10, 0.11, 0.12), 0.95, 0.0, true)
+	var look: Array = HANDS[posmod(number - 1, 4)]
+	var hide := Looks.paint(look[0], 0.9, 0.0, true)
+	var worn := Looks.paint(look[1], 0.92, 0.0, true)
+	var cloth := Looks.paint(look[2], 0.95 if number != 4 else 0.5, 0.0, true)
+	var skin := Looks.paint(look[3], 0.92, 0.0, true)
 	k.ball(Vector3(0.038, 0.0, 0.012), Vector3(0.024, 0.050, 0.044), hide)
 	k.ball(Vector3(0.036, -0.03, 0.030), Vector3(0.026, 0.036, 0.034), hide)
 	for i in 4:
 		var y := 0.036 - i * 0.024
 		var joints := [Vector3(0.046, y, -0.018), Vector3(0.028, y - 0.002, -0.046), Vector3(-0.014, y - 0.004, -0.050), Vector3(-0.035, y - 0.004, -0.024)]
 		for j in 3:
-			k.pipe(joints[j], joints[j + 1], 0.0118 - j * 0.0008, hide)
-			k.ball(joints[j], Vector3.ONE * 0.0128, worn if j < 2 else hide, 8)
-		k.ball(joints[3], Vector3.ONE * 0.0104, hide, 8)
+			k.pipe(joints[j], joints[j + 1], 0.0118 - j * 0.0012, hide if j == 0 else skin)
+			k.ball(joints[j], Vector3.ONE * (0.0128 - j * 0.0011), hide if j < 2 else skin, 8)
+		k.pipe(joints[1], joints[1].lerp(joints[2], 0.3), 0.0122, hide) # cut off here
+		k.ball(joints[3], Vector3.ONE * 0.0092, skin, 8)
 	var thumb := [Vector3(0.040, 0.012, 0.040), Vector3(0.012, 0.036, 0.048), Vector3(-0.024, 0.044, 0.030)]
 	for j in 2:
-		k.pipe(thumb[j], thumb[j + 1], 0.0135 - j * 0.001, hide)
-		k.ball(thumb[j + 1], Vector3.ONE * 0.0133, hide, 8)
+		k.pipe(thumb[j], thumb[j + 1], 0.0135 - j * 0.0018, hide if j == 0 else skin)
+		k.ball(thumb[j + 1], Vector3.ONE * (0.0130 - j * 0.0014), hide if j == 0 else skin, 8)
 	var wrist := Vector3(0.050, -0.055, 0.062)
 	var elbow := Vector3(0.150, -0.270, 0.330)
 	k.pipe(Vector3(0.040, -0.025, 0.032), wrist, 0.031, hide)
 	k.pipe(wrist, wrist.lerp(elbow, 0.16), 0.040, worn) # the cuff
-	k.pipe(wrist.lerp(elbow, 0.12), elbow, 0.045, cloth)
+	for i in 7: # a sleeve too long for them, pushed up in folds
+		var at := wrist.lerp(elbow, 0.12 + 0.145 * i)
+		k.pipe(at, wrist.lerp(elbow, 0.12 + 0.145 * (i + 1)), 0.045, cloth)
+		k.ball(at + Vector3(0.004 * (i % 2), 0, 0), Vector3(0.053, 0.053, 0.053) * (1.0 + 0.05 * (i % 3)), cloth, 12)
 	return k.mesh()
 
 # --- What locks, somewhere else, when you take it ---

@@ -12,6 +12,14 @@ const ACTIONS := [
 	["use_tool", "Use tool", "hold"], ["crank", "Crank lidar or bypass", "hold, noisy"], ["smack", "Beat ice off a tool", "hold, loud"], ["spread_up", "Wider beam"], ["spread_down", "Narrower beam"],
 ]
 
+const ROW := Vector2(560, 36) ## a line of the options
+const SET := 224.0 ## where what you set begins, along a line
+const KEY_ROW := Vector2(424, 28) ## a line of the controls
+const KEY_CAP := 23.0 ## how tall those are
+const KEYS := 296.0 ## where its keys begin
+const HEADINGS := 32.0 ## room for MOVING and TOOLS
+const FOOT := 30.0 ## room for the small print, and under the last line
+
 var game: Game
 var page := Page.NONE
 var root := Page.NONE ## the page it was opened on: Back from there closes it
@@ -110,24 +118,30 @@ func _move_to(i: int) -> void:
 	choice = posmod(i, rows())
 	MenuRows.tick(self)
 
-func _left() -> float:
-	return maxf(40.0, size.x * 0.055)
+## The sheet the page is on: as big as what is on it.
+func _sheet() -> Rect2:
+	var inner := Vector2(ROW.x, MenuRows.HEAD_TALL + 14 + rows() * (ROW.y + Style.GAP) + FOOT)
+	if page == Page.CONTROLS:
+		inner = Vector2(KEY_ROW.x * 2 + Style.PAD, MenuRows.HEAD_TALL + HEADINGS + GROUPS[1][1] * (KEY_ROW.y + 5) + FOOT + Style.LINE + 4)
+	return MenuRows.sheet(size, MenuRows.left(size), inner)
 
 func _row(i: int) -> Rect2:
+	var at := _sheet().position + Vector2.ONE * Style.PAD + Vector2(0, MenuRows.HEAD_TALL)
 	if page != Page.CONTROLS:
-		var gap := minf(56.0, (size.y * 0.88 - size.y * 0.27) / maxi(rows(), 1))
-		return Rect2(_left(), size.y * 0.27 + i * gap, 740, gap - 8.0)
-	var top := size.y * 0.25
+		return Rect2(at + Vector2(0, 14 + i * (ROW.y + Style.GAP)), ROW)
+	var pitch := KEY_ROW.y + 5
+	at.y += HEADINGS
 	var first := 0
 	for g in GROUPS.size():
 		if i < first + GROUPS[g][1]:
-			return Rect2(_left() + g * 580, top + (i - first) * 38, 540, 34)
+			return Rect2(at + Vector2(g * (KEY_ROW.x + Style.PAD), (i - first) * pitch), KEY_ROW)
 		first += GROUPS[g][1]
-	return Rect2(_left(), size.y * 0.25 + (i - first) * 42 + 296, 300, 37)
+	# The last two stand at the foot of the shorter column
+	return Rect2(at + Vector2(0, (GROUPS[1][1] - 2 + i - first) * pitch), Vector2(220, KEY_ROW.y))
 
 ## The bar of a slider on the options page.
 func _track(i: int) -> Rect2:
-	return Rect2(_row(i).position + Vector2(320, _row(i).size.y / 2 + 1), Vector2(270, 6))
+	return Rect2(_row(i).position + Vector2(SET, _row(i).size.y / 2 + 4), Vector2(236, 5))
 
 ## Before anything else sees the key: the next one pressed is the new binding.
 func _input(e: InputEvent) -> void:
@@ -248,35 +262,38 @@ func choose() -> void:
 func _draw() -> void:
 	if page == Page.NONE:
 		return
-	var x := _left()
-	MenuRows.door(self, size, x, 1120.0 if page == Page.CONTROLS else 740.0)
-	Style.stencil(self, Vector2(x, size.y * 0.15), ["", "OPTIONS", "CONTROLS", "SOUND"][page], 54, Style.BONE, Color(0.2, 0.2, 0.19))
+	var on := _sheet()
+	MenuRows.door(self, size, on, ["", "OPTIONS", "CONTROLS", "SOUND"][page])
 	if page != Page.CONTROLS:
 		for i in rows():
 			_draw_option(i)
-		MenuRows.words(self, Vector2(x, size.y - 46), "Arrows or mouse to choose and change     [Enter] select     [Esc] back", 14)
+		MenuRows.foot(self, on, ["Arrows or mouse to choose and change     [Enter] select     [Esc] back"])
 		return
 	var first := 0
 	for g: Array in GROUPS:
-		MenuRows.words(self, _row(first).position + Vector2(2, -9), g[0], 17, MenuRows.RED, Style.HEAD)
+		MenuRows.words(self, _row(first).position + Vector2(1, -9), g[0], 17, MenuRows.RED, Style.HEAD)
 		first += g[1]
 	for i in ACTIONS.size():
 		var r := _row(i)
 		var a: Array = ACTIONS[i]
 		var lit := i == choice
-		MenuRows.row(self, r, a[1], lit, "", -1.0, 18)
+		MenuRows.row(self, r, a[1], lit, "", -1.0, 17)
 		if a.size() > 2:
-			MenuRows.words(self, r.position + Vector2((38 if lit else 20) + MenuRows.width(a[1], 18, Style.HEAD) + 12, r.size.y / 2 + 5), a[2], 14, MenuRows.ink(lit))
-		var at := r.position + Vector2(350, (r.size.y - 26) / 2)
+			MenuRows.etched(self, r.position + Vector2(MenuRows.IN + (MenuRows.IN_LIT if lit else 0.0) + MenuRows.width(a[1], 17, Style.HEAD) + 10, r.size.y / 2 + 5), a[2], Style.SMALL, lit)
+		var at := r.position + Vector2(KEYS, (r.size.y - KEY_CAP) / 2 + 1)
 		if taking == a[0]:
-			Style.keycap(self, at, "press a key...", 26.0, 15, Color(0.95, 0.8, 0.7), 0.0 if Time.get_ticks_msec() % 900 < 450 else 0.3)
+			Style.keycap(self, at, "press a key...", KEY_CAP, 15, Color(0.95, 0.8, 0.7), 0.0 if Time.get_ticks_msec() % 900 < 450 else 0.3)
 		else:
-			for code: int in Settings.codes(a[0]):
-				at.x += Style.keycap(self, at, Settings.code_name(code), 26.0, 15) + 6
-	MenuRows.row(self, _row(ACTIONS.size()), "Reset to defaults", choice == ACTIONS.size(), "", -1.0, 18)
-	MenuRows.row(self, _row(ACTIONS.size() + 1), "Back", choice == ACTIONS.size() + 1, "", -1.0, 18)
-	MenuRows.words(self, Vector2(x, size.y - 70), note, 16, MenuRows.AMBER)
-	MenuRows.words(self, Vector2(x, size.y - 46), "[Esc] cancel" if taking != "" else "[Enter] or click a line to change its key     [Esc] back     Always:  [Esc] pause   [F11] fullscreen   [F1] god mode, for testing", 14)
+			var names := Settings.codes(a[0]).map(func(code: int) -> String: return Settings.code_name(code))
+			var px := 15 # long names must stay on the plate
+			while px > 10 and names.reduce(func(w: float, s: String) -> float: return w + Style.keycap_wide(s, KEY_CAP, px) + 6.0, 0.0) > r.end.x - at.x - 2.0:
+				px -= 1
+			for s: String in names:
+				at.x += Style.keycap(self, at, s, KEY_CAP, px) + 6
+	MenuRows.row(self, _row(ACTIONS.size()), "Reset to defaults", choice == ACTIONS.size(), "", -1.0, 17)
+	MenuRows.row(self, _row(ACTIONS.size() + 1), "Back", choice == ACTIONS.size() + 1, "", -1.0, 17)
+	MenuRows.words(self, Vector2(on.position.x + Style.PAD, on.end.y - Style.PAD - Style.LINE), note, 16, MenuRows.AMBER)
+	MenuRows.foot(self, on, ["[Esc] cancel" if taking != "" else "[Enter] or click a line to change its key     [Esc] back     Always:  [Esc] pause   [F11] fullscreen   [F1] god mode, for testing"])
 
 func _draw_option(i: int) -> void:
 	var r := _row(i)
@@ -284,9 +301,9 @@ func _draw_option(i: int) -> void:
 	var id: String = line[0]
 	var lit := i == choice
 	var middle := r.size.y / 2
-	MenuRows.row(self, r, line[1], lit, line[2], 430.0 if id in ["fullscreen", "tips"] else 320.0, 21)
+	MenuRows.row(self, r, line[1], lit, line[2], SET + 84 + Style.ASIDE if id in ["fullscreen", "tips"] else SET, 20)
 	if id in ["fullscreen", "tips"]:
-		Style.breaker(self, Rect2(r.position + Vector2(315, middle - 15), Vector2(96, 30)), Settings.get(id), lit)
+		Style.breaker(self, Rect2(r.position + Vector2(SET, middle - 13), Vector2(84, 26)), Settings.get(id), lit)
 	elif slides(id):
 		Style.fader(self, _track(i), level(id), lit)
-		MenuRows.words(self, r.position + Vector2(626, middle + 8), "%.2fx" % Settings.mouse if id == "mouse" else "%d%%" % roundi(level(id) * 100), 21, MenuRows.ink(lit), Style.DIAL)
+		MenuRows.etched(self, r.position + Vector2(SET + 236 + Style.PAD, middle + 7), "%.2fx" % Settings.mouse if id == "mouse" else "%d%%" % roundi(level(id) * 100), 20, lit, Style.DIAL)

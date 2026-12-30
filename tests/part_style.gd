@@ -6,7 +6,7 @@ static func run(t: Node) -> void:
 	t.add_child(g)
 	await t.frames(3)
 	var o := g.options
-	for px: Vector2 in [Vector2(1280, 720), Vector2(1920, 720), Vector2(1280, 1600)]:
+	for px: Vector2 in [Vector2(1280, 720), Vector2(1706, 720), Vector2(1280, 1600)]:
 		_fits(t, g, px)
 	# The title
 	await point(t, g.title._row(5).get_center())
@@ -92,8 +92,10 @@ static func _fits(t: Node, g: Game, px: Vector2) -> void:
 	for ui: Control in [g.title, g.pause, o]:
 		ui.size = px
 	var sets: Array = [range(Title.ITEMS.size()).map(g.title._row), range(PauseUI.ITEMS.size()).map(g.pause._row)]
+	var sheets: Array = [[g.pause._sheet(), sets[1]]]
 	for p: OptionsUI.Page in [OptionsUI.Page.OPTIONS, OptionsUI.Page.SOUND, OptionsUI.Page.CONTROLS]:
 		o.page = p
+		sheets.append([o._sheet(), range(o.rows()).map(o._row)])
 		sets.append(range(o.rows()).map(o._row))
 	for all: Array in sets:
 		for i in all.size():
@@ -104,6 +106,11 @@ static func _fits(t: Node, g: Game, px: Vector2) -> void:
 				if all[i].intersects(all[j]):
 					ok = false
 					print("  overlap: ", all[i], all[j])
+	for pair: Array in sheets: # and what is on a sheet keeps clear of its edge
+		var inside: Rect2 = pair[0].grow(-Style.PAD + 0.5)
+		if not Rect2(Vector2.ZERO, px).encloses(pair[0]) or not pair[1].all(func(r: Rect2) -> bool: return inside.encloses(r)):
+			ok = false
+			print("  off its sheet: ", pair[0], " of ", px)
 	o.page = page
 	for ui: Control in [g.title, g.pause, o]:
 		ui.size = kept

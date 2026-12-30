@@ -13,7 +13,8 @@ const CHANNEL := {
 		"splash", "splash2", "splash3", "splash4", "wade1", "wade2", "wade3", "wade4", "tracker", "tracker_button", "tracker_dead", "collar_lost",
 		"ice_crackle", "smack1", "smack2", "smack3", "smack4"],
 	"facility": ["hum", "siren", "buzzer", "power_down", "power_dip", "smash", "spray", "hiss", "radio", "airlock", "blast_door", "door_hit", "breaker", "flicker",
-		"fluoro", "hatch_groan", "hatch_slam", "klaxon", "bolt", "plate", "relay", "pipe_hammer", "vent_fail", "coolant_blast"],
+		"fluoro", "hatch_groan", "hatch_slam", "klaxon", "bolt", "plate", "relay", "pipe_hammer", "vent_fail", "coolant_blast",
+		"dock", "projector_start", "projector_fan", "lamp_strike", "projector_stop"],
 	"interface": ["key"],
 	"music": ["title"],
 }

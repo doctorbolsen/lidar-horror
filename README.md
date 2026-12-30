@@ -29,6 +29,11 @@ shares an address shown on screen; the others choose JOIN CO-OP and type it in.
 This works directly on a home network. Over the internet the host must forward
 UDP port 24565, or everyone can use a VPN such as Tailscale.
 
+You can tell each other apart: player 1 has a hood up and a skull over the mouth,
+player 2 a beanie, a respirator and a denim vest, player 3 a long coat and headphones,
+and player 4 dyed hair, a gas mask and a skateboard. The lidar draws their shapes too.
+Whoever is caught is left lying there.
+
 ## The controls
 
 These are the keys to begin with; the CONTROLS page changes them.
@@ -97,6 +102,15 @@ and is noisy. It does nothing once the exit is open.
 It lets no sound in or out. The entity cannot hear or echo-locate you there, only
 bump into you, but you cannot hear it coming either.
 
+## The lidar test room
+
+Every building has one: a black room with charts on the walls and a cradle under an
+old projector. Put the lidar in the cradle (E) and the screen comes down and shows every
+dot it still remembers: the whole plan, a closer look at what is around the room, then
+all of it at an angle, with an amber mark where you are. The lidar slowly charges and
+cools meanwhile, but you cannot use it until you take it back, and the entity can hear
+the projector from 20 m. In co-op everybody sees the screen, which holds one lidar at a time.
+
 ## Panels and offices
 
 Two security offices share the speakers and blast doors between them. Most panels
@@ -146,6 +160,9 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/sfx.gd`: playing sounds, and which volume channel each one is on
 - `scripts/cues.gd`, `scripts/lock_sign.gd`: what the building does and shows when something changes, in place of messages
 - `scripts/options_ui.gd`, `scripts/pause_ui.gd`, `scripts/tips_ui.gd`: options and controls, the pause menu, the cards about each tool
+- `scripts/style.gd`, `scripts/menu_rows.gd`: the steel, the letters, and the distances every screen keeps to
+- `scripts/gauges.gd`, `shaders/plate.gdshader`: the instruments, and the light that runs along them
+- `tools/make_plates.py`: brushes and scratches the steel in `ui/` (needs numpy and pillow)
 - `scripts/outside.gd`: the forest beyond the hatch
 - `scripts/facility.gd`: building generation, puddles, smoke, lights
 - `scripts/furniture.gd`, `scripts/kit.gd`: every object in the building, modelled in code
@@ -153,9 +170,13 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/monster.gd`: entity behaviour
 - `scripts/entity_body.gd`, `shaders/flesh.gdshader`: how the entity looks and moves (`SIZE` is how big it is)
 - `tools/make_entity.py`: sculpts the entity into `models/` (needs numpy)
+- `scripts/thief.gd`, `shaders/thief.gdshader`: what the players look like to each other, how they move, what they hold, and how they end
+- `tools/make_thieves.py`: dresses the four of them, one for each player number, into `models/` (needs numpy and scipy, takes about two minutes)
 - `scripts/tracker.gd`: the tracker to pick up; its rules are in `scripts/game.gd`
 - `scripts/security_board.gd`, `scripts/board_ui.gd`: the office desk and its screen
 - `scripts/heavy.gd`: heavy plant and raw concrete: coolant tanks, the generator, ribs, cable trays
+- `scripts/sight.gd`: leaves out lamps and parts of the building that the camera cannot see, for speed
+- `scripts/ranging.gd`, `shaders/ranging_*.gdshader`: the lidar test room, its projector and its picture; who has the cradle is up to `scripts/game.gd`
 - `scripts/frost.gd`, `shaders/frost_view.gdshader`: the burst coolant bay, its gas and its ice
 - `tools/make_frost.py`: grows the frost in `textures/` (needs numpy, scipy and pillow)
 - `scripts/ambience.gd`: background noises, only for show
@@ -173,3 +194,4 @@ stops the entity from noticing you. F1 again turns everything off.
 A finished build can be tried with `Detection.x86_64 -- --start`, which skips the menu.
 Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.
+`tests/sheet.tscn` makes contact sheets of the entity in every pose, by light and by lidar.

@@ -5,6 +5,9 @@ extends Control
 const ITEMS := ["RESUME", "OPTIONS", "CONTROLS", "LEAVE TO MENU", "QUIT GAME"]
 const NOTES := ["", "", "", "Ends the run", "Ends the run"]
 
+const ROW := Vector2(260, 36)
+const TOP := MenuRows.HEAD_TALL + 40.0 ## the heading and the line under it
+
 var game: Game
 var choice := 0
 var _mouse := Vector2.ZERO
@@ -32,7 +35,11 @@ func _process(_dt: float) -> void:
 	queue_redraw()
 
 func _row(i: int) -> Rect2:
-	return Rect2(maxf(40.0, size.x * 0.055), size.y * 0.36 + i * 52, 330, 46)
+	var on := _sheet()
+	return Rect2(on.position + Vector2(Style.PAD, Style.PAD + TOP + i * (ROW.y + Style.GAP)), ROW)
+
+func _sheet() -> Rect2:
+	return MenuRows.sheet(size, MenuRows.left(size), Vector2(ROW.x, TOP + ITEMS.size() * (ROW.y + Style.GAP) + 12 + Style.LINE * 2))
 
 func _move_to(i: int) -> void:
 	choice = posmod(i, ITEMS.size())
@@ -66,17 +73,17 @@ func choose() -> void:
 		4: get_tree().quit()
 
 func _draw() -> void:
-	var x := _row(0).position.x
-	MenuRows.door(self, size, x, 640.0, 0.5)
-	Style.stencil(self, Vector2(x, size.y * 0.2), "PAUSED" if not game.co_op() else "MENU", 58, Style.BONE, Color(0.2, 0.2, 0.19))
+	var on := _sheet()
+	MenuRows.door(self, size, on, "PAUSED" if not game.co_op() else "MENU", 0.5)
+	var under := on.position + Vector2(Style.PAD + 1, Style.PAD + MenuRows.HEAD_TALL + 14)
 	if game.co_op():
-		MenuRows.words(self, Vector2(x + 3, size.y * 0.2 + 36), "NOT PAUSED", 18, MenuRows.AMBER)
+		MenuRows.words(self, under, "NOT PAUSED", 18, MenuRows.AMBER)
 	else:
 		var left := "Main lock open" if game.escaping else "Panels  %d" % game.panels_left
-		MenuRows.words(self, Vector2(x + 3, size.y * 0.2 + 36), "%s     %d:%02d" % [left, int(game.run_time) / 60, int(game.run_time) % 60], 18, MenuRows.PALE, Style.DIAL)
+		MenuRows.words(self, under, "%s     %d:%02d" % [left, int(game.run_time) / 60, int(game.run_time) % 60], 18, MenuRows.PALE, Style.DIAL)
 	for i in ITEMS.size():
 		var note: String = NOTES[i]
 		if note != "" and game.co_op():
 			note = "Ends the run for everyone" if multiplayer.is_server() else "The others stay in"
-		MenuRows.row(self, _row(i), ITEMS[i], i == choice, note)
-	MenuRows.words(self, Vector2(x, size.y - 46), "Arrows or mouse to choose     [Enter] select     [Esc] resume", 14)
+		MenuRows.row(self, _row(i), ITEMS[i], i == choice, note, -1.0, 22, Style.PAD + Style.ASIDE) # past the edge of the sheet
+	MenuRows.foot(self, on, ["Arrows or mouse to choose", "[Enter] select     [Esc] resume"])

@@ -55,6 +55,7 @@ func _host() -> void:
 	var second: Player = g.players[ids[1]]
 	var z := second.global_position.z
 	check(await until(func() -> bool: return second.global_position.z < z - 1.5, 6.0), "sees a teammate walk")
+	check(second.thief != null and second.thief.moving > 0.2 and second.thief.number == 1, "on their own two feet")
 	check(await until(func() -> bool: return heard.count(Tuning.NOISE_PINGER) >= 3, 6.0), "pinging makes all three devices chirp")
 	check(await until(func() -> bool: return f.panels[0].cooldown > 0.0, 6.0), "guest's failed hack reaches everyone")
 	check(await until(func() -> bool: return f.batteries[0] == null, 6.0) and g.player.radar.battery < 0.7, "guest took a battery, host did not get it")
@@ -68,13 +69,23 @@ func _host() -> void:
 	print("PUDDLES ", hash(f.puddles))
 	await wait(1.0)
 	check(g.record.others.size() == 2 and g.record.others[ids[1]].size() > 100 and g.record.others[ids[2]].size() > 100, "both guests' lidar dots arrived")
+	var r := f.ranging
+	check(await until(func() -> bool: return g.dock_holder == second.peer_id and r.on, 12.0), "the guest's lidar is in the cradle")
+	await wait(0.5)
+	g.request_dock(true)
+	g.request_dock(false)
+	await wait(0.3)
+	check(g.dock_holder == second.peer_id and g.player.has_lidar() and r.cradle.prompt() == "", "and nobody else can put theirs in, or take it")
+	print("SCREEN ", r.shown)
 	g.monster.global_position = Frost.vats(f)[0].position + Vector3(1.6, 0, 0)
 	g.burst_coolant()
 	print("COLD ", hash(g.cold.zone))
 	check(g.frozen and g.monster.docile > 0.0, "a vat bursts and the entity is chilled")
 	g.catch_player(second)
 	check(g.state == Game.State.PLAY and not second.alive, "one death does not end the run")
+	check(second.body_mesh.visible and second.thief.hold != Thief.Hold.FREE, "and their body stays")
 	check(g.tracker != null and g.tracker_holder == 0, "the dead guest dropped the tracker")
+	check(g.dock_holder == 0 and not r.on, "and the cradle is free again")
 	g.entity_broke_panel(0)
 	g.report_hack(1, true)
 	g.player.lidar.spread = 0.7
@@ -134,9 +145,24 @@ func _guest() -> void:
 	print("PUDDLES ", hash(f.puddles))
 	# The failed hack may have broken the doors as well, and a faulty door moves.
 	check(f.blast_doors[1].closed or g.events.door_faults > 1, "door closed here too")
+	var r := f.ranging
+	if me == 2:
+		var l := g.player.lidar
+		g.player.global_position = r.to_global(Vector3(0, 0, 2.2)) * Vector3(1, 0, 1)
+		await wait(0.3) # the host has to see us there
+		g.request_dock(true)
+		check(await until(func() -> bool: return r.on and not g.player.has_lidar(), 3.0), "docked our lidar")
+		l.forget(AABB(l.pos[0] - Vector3.ONE * 2.0, Vector3.ONE * 4.0)) # as if something had moved there
+		await wait(0.2)
+		check(r.shown == l.kept().size() and r.shown < l.count, "without the dots that are lost (%d of %d)" % [r.shown, l.count])
+	else:
+		check(await until(func() -> bool: return r.on and r.holder != g.player.peer_id, 12.0), "a teammate's lidar is on the screen")
+		await wait(0.7)
+	print("SCREEN ", r.shown)
 	check(await until(func() -> bool: return g.frozen and g.cold.zone.size() == Frost.reach(f).size(), 6.0), "the vat burst here too")
 	print("COLD ", hash(g.cold.zone))
 	check(await until(func() -> bool: return not g.player.alive, 20.0), "caught by the host's entity")
+	check(await until(func() -> bool: return g.dock_holder == 0 and not r.on, 2.0), "the cradle is free here too")
 	if me == 2:
 		await _watch()
 	check(g.tracker_uses == 2 and g.tracker_holder == 0 and g.tracker != null, "the tracker was used once, and dropped")

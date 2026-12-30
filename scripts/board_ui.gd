@@ -14,6 +14,16 @@ var popup := "" ## an error box over the status column
 var popup_left := 0.0
 var popup_in := 2.0
 
+## How the screen is divided up.
+const FULL := Vector2(1060, 588)
+const IN := 16.0 ## from the edge of the screen
+const BETWEEN := 10.0 ## two windows
+const TOP := 46.0 ## under the title
+const TALL := 384.0 ## the three windows side by side
+const LEFT := 276.0 ## how wide they are; the plan has the rest
+const RIGHT := 206.0
+const LOG := 112.0
+
 const TEAL := Color(0.5, 0.9, 0.85)
 const RED := Color(1.0, 0.36, 0.26)
 const AMBER := Color(1.0, 0.75, 0.25)
@@ -119,8 +129,16 @@ func _unhandled_input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		toggle(e.physical_keycode - KEY_1)
 
+## How far down the middle of the log is: the tutorial lays its page over it.
+static func log_middle(screen: Vector2) -> float:
+	return floorf((screen.y - FULL.y) / 2 + TOP + TALL + BETWEEN + LOG / 2)
+
 func _write(p: Vector2, text: String, px := 14, col := TEAL) -> void:
 	draw_string(Style.DIAL, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
+
+## The same, ending at p.
+func _write_right(p: Vector2, text: String, px := 14, col := TEAL) -> void:
+	_write(p - Vector2(Style.wide_of(text, px, Style.DIAL), 0), text, px, col)
 
 func _box(r: Rect2, title: String) -> void:
 	draw_rect(r, Color(0.03, 0.06, 0.065))
@@ -133,8 +151,8 @@ func _draw() -> void:
 		return
 	var blink := Time.get_ticks_msec() % 900 < 500
 	var jump := Vector2(randf_range(-3, 3), 0) if randf() < 0.015 else Vector2.ZERO # a bad cable
-	var full := Rect2(size / 2 - Vector2(600, 335), Vector2(1200, 670))
-	Style.housing(self, full, 24.0)
+	var full := Rect2((size / 2 - FULL / 2).floor(), FULL)
+	Style.housing(self, full)
 	draw_set_transform(jump)
 	var o := full.position
 	draw_rect(full, Color(0.012, 0.028, 0.03))
@@ -143,22 +161,22 @@ func _draw() -> void:
 		draw_rect(Rect2(o.x, full.get_center().y - h / 2, full.size.x, maxf(3.0, h)), TEAL * Color(1, 1, 1, 0.25))
 		draw_set_transform(Vector2.ZERO)
 		return
-	_write(o + Vector2(20, 30), "SITE SECURITY  //  STATION %d" % (game.facility.boards.find(board) + 1), 20)
+	_write(o + Vector2(IN, 29), "SITE SECURITY  //  STATION %d" % (game.facility.boards.find(board) + 1), 20)
 	var secs := int(game.run_time)
-	_write(o + Vector2(760, 30), "EMERGENCY POWER   T+%02d:%02d   USER: --none--" % [secs / 60, secs % 60], 14, AMBER if blink else AMBER * 0.6)
-	draw_line(o + Vector2(20, 42), o + Vector2(1180, 42), TEAL * 0.4, 1.0)
-	_draw_controls(o + Vector2(20, 56))
-	_draw_map(Rect2(o + Vector2(368, 56), Vector2(560, 440)), blink)
-	_draw_status(o + Vector2(942, 56), blink)
-	var term := Rect2(o + Vector2(20, 508), Vector2(1160, 118))
+	_write_right(o + Vector2(FULL.x - IN, 29), "EMERGENCY POWER   T+%02d:%02d   USER: --none--" % [secs / 60, secs % 60], 14, AMBER if blink else AMBER * 0.6)
+	draw_line(o + Vector2(IN, 38), o + Vector2(FULL.x - IN, 38), TEAL * 0.4, 1.0)
+	_draw_controls(o + Vector2(IN, TOP))
+	_draw_map(Rect2(o + Vector2(IN + LEFT + BETWEEN, TOP), Vector2(FULL.x - IN * 2 - LEFT - RIGHT - BETWEEN * 2, TALL)), blink)
+	_draw_status(o + Vector2(FULL.x - IN - RIGHT, TOP), blink)
+	var term := Rect2(o + Vector2(IN, TOP + TALL + BETWEEN), Vector2(FULL.x - IN * 2, LOG))
 	_box(term, "SYSTEM LOG")
 	var lines := log_lines.slice(-5) + [typing.left(int(typed)) + ("_" if blink else "")]
 	for i in lines.size():
 		var line: String = lines[i]
-		_write(term.position + Vector2(10, 34 + i * 16), ("> " if not line.begins_with(" ") else "  ") + line, 13, TEAL * (0.66 + 0.06 * i))
-	_write(o + Vector2(20, 652), "[1]-[9]  SWITCH.  CAUTION: AUDIBLE SWITCHGEAR     {interact} / [Esc]  STEP AWAY".format(Settings.names()), 14, TEAL * 0.8)
+		_write(term.position + Vector2(10, 33 + i * 15), ("> " if not line.begins_with(" ") else "  ") + line, 13, TEAL * (0.66 + 0.06 * i))
+	_write(o + Vector2(IN, FULL.y - 13), "[1]-[9]  SWITCH.  CAUTION: AUDIBLE SWITCHGEAR     {interact} / [Esc]  STEP AWAY".format(Settings.names()), 14, TEAL * 0.8)
 	if note != "":
-		_write(o + Vector2(820, 652), note, 14, RED)
+		_write_right(o + Vector2(FULL.x - IN, FULL.y - 13), note, 14, RED)
 	# Scan lines, and a band rolling down the glass
 	for y in range(0, int(full.size.y), 3):
 		draw_line(o + Vector2(0, y), o + Vector2(full.size.x, y), Color(0, 0, 0, 0.22), 1.0)
@@ -168,41 +186,41 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 
 func _draw_controls(o: Vector2) -> void:
-	_box(Rect2(o, Vector2(334, 172)), "PUBLIC ADDRESS")
+	_box(Rect2(o, Vector2(LEFT, 160)), "PUBLIC ADDRESS")
 	for i in board.speakers.size():
 		var s := board.speakers[i]
 		var col := GREY if s.dead else (RED if s.on else TEAL)
-		var y := 44 + i * 44
+		var y := 42 + i * 42
 		_write(o + Vector2(12, y), "[%d]  %s" % [i + 1, s.label], 18, col)
-		_write(o + Vector2(200, y), "DESTROYED" if s.dead else ("BROADCASTING" if s.on else "STANDBY"), 15, col)
+		_write(o + Vector2(160, y), "DESTROYED" if s.dead else ("BROADCASTING" if s.on else "STANDBY"), 15, col)
 		if s.near_panel:
 			_write(o + Vector2(46, y + 17), "PANEL ADJACENT", 12, col * 0.8)
-	o.y += 184
-	_box(Rect2(o, Vector2(334, 256)), "BLAST DOORS")
+	o.y += 160 + BETWEEN
+	_box(Rect2(o, Vector2(LEFT, TALL - 160 - BETWEEN)), "BLAST DOORS")
 	if board.doors.is_empty():
-		_write(o + Vector2(12, 46), "NO CIRCUIT AT THIS STATION", 14, RED * 0.8)
-		_write(o + Vector2(12, 70), "SEE OTHER STATION", 13, TEAL * 0.6)
+		_write(o + Vector2(12, 44), "NO CIRCUIT AT THIS STATION", 14, RED * 0.8)
+		_write(o + Vector2(12, 66), "SEE OTHER STATION", 13, TEAL * 0.6)
 	for i in board.doors.size():
 		var d := board.doors[i]
 		var col := GREY if d.broken else (RED if d.closed else AMBER)
-		_write(o + Vector2(12, 46 + i * 32), "[%d]  DOOR %s" % [board.speakers.size() + i + 1, LETTERS[d.index % 10]], 18, col)
-		_write(o + Vector2(200, 46 + i * 32), "WRECKED" if d.broken else ("CLOSED" if d.closed else "OPEN"), 15, col)
+		_write(o + Vector2(12, 44 + i * 27), "[%d]  DOOR %s" % [board.speakers.size() + i + 1, LETTERS[d.index % 10]], 18, col)
+		_write(o + Vector2(160, 44 + i * 27), "WRECKED" if d.broken else ("CLOSED" if d.closed else "OPEN"), 15, col)
 
 func _draw_status(o: Vector2, blink: bool) -> void:
 	var list := systems()
-	_box(Rect2(o, Vector2(238, 440)), "SYSTEMS")
+	_box(Rect2(o, Vector2(RIGHT, TALL)), "SYSTEMS")
 	for i in list.size():
-		var r := Rect2(o + Vector2(8, 27 + i * 41), Vector2(222, 36))
+		var r := Rect2(o + Vector2(7, 26 + i * 35.6), Vector2(RIGHT - 14, 31))
 		var bad: int = list[i][2]
 		var col: Color = [TEAL * 0.8, AMBER, RED][bad]
 		# Failed systems flash, not quite in step with each other
 		var flash := bad == 2 and (Time.get_ticks_msec() + i * 170) % 1100 < 550
 		draw_rect(r, col * Color(1, 1, 1, 0.38 if flash else 0.08))
 		draw_rect(r, col * Color(1, 1, 1, 0.6), false, 1.0)
-		_write(r.position + Vector2(8, 23), list[i][0], 12, TEAL * 0.8)
-		_write(r.position + Vector2(118, 23), list[i][1], 13, Color.WHITE if flash else col)
+		_write(r.position + Vector2(8, 20), list[i][0], 12, TEAL * 0.8)
+		_write(r.position + Vector2(104, 20), list[i][1], 13, Color.WHITE if flash else col)
 	if popup_left > 0.0:
-		var r := Rect2(o + Vector2(-40, 484), Vector2(262, 66)) # over the log
+		var r := Rect2(o + Vector2(RIGHT - 262 - 12, TALL + BETWEEN + 32), Vector2(262, 66)) # over the log
 		draw_rect(r, Color(0.16, 0.02, 0.015, 0.97))
 		draw_rect(r, RED if blink else RED * 0.5, false, 2.0)
 		draw_rect(Rect2(r.position, Vector2(r.size.x, 22)), RED * Color(1, 1, 1, 0.8 if blink else 0.4))
@@ -243,7 +261,7 @@ func _draw_map(map: Rect2, blink: bool) -> void:
 	for room in fac.rooms:
 		var c := origin + (Vector2(room.rect.position) + Vector2(room.rect.size) / 2) * px
 		var label := Facility.KIND_NAMES[room.kind]
-		_write(c - Vector2(label.length() * 2.6, -3), label, 9, RED if room.kind == Facility.Kind.CONTAINMENT else TEAL * 0.5)
+		_write(c - Vector2(Style.wide_of(label, 10, Style.DIAL) / 2, -3), label, 10, RED if room.kind == Facility.Kind.CONTAINMENT else TEAL * 0.5)
 	for a in fac.airlocks:
 		var c := origin + (Vector2(a[0]) + Vector2(0.5, 0.5)) * px
 		_write(c - Vector2(7, -4), "AL", 10, AMBER * 0.8)

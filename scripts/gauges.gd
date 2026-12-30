@@ -4,14 +4,24 @@ extends Control
 ## your hands, one at the bottom right that belongs to you, and a strip of lamps
 ## for the lockdown panels.
 
-const TOOL_SIZE := Vector2(268, 132)
-const BODY_SIZE := Vector2(204, 132)
-const EDGE := 22.0
+const FULL_TOOL := Vector2(268, 132) ## what the plates are laid out as
+const FULL_BODY := Vector2(204, 132)
+const SCALE := 0.82 ## and how much smaller they are bolted up
+const TOOL_SIZE := FULL_TOOL * SCALE
+const BODY_SIZE := FULL_BODY * SCALE
+const EDGE := Style.MARGIN
+const IN := 20.0 ## from the side of a plate to what is on it
+const HEAD := 22.0 ## the line its name stands on
+const FOOT := 121.0 ## the line everything under a dial or a column stands on
+const NAME_PX := 17
+const UNDER_PX := 13
+const LAMP_GAP := 17.0 ## between two lamps of the strip
 const FROM := PI * 1.12 ## where a dial starts and ends, over the top
 const TO := PI * 1.88
 const GLASS := Color(0.018, 0.022, 0.020)
 const PAINT := Color(0.60, 0.59, 0.54)
 const FAINT := Color(0.34, 0.34, 0.31)
+const UNDER := Color(0.52, 0.52, 0.48)
 const RED := Color(0.86, 0.17, 0.10)
 const AMBER := Color(0.92, 0.55, 0.18)
 const GREEN := Color(0.36, 0.78, 0.46)
@@ -36,31 +46,41 @@ func _ready() -> void:
 	visible = false
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	tool_plate = _plate(TOOL_SIZE, 1.0, _draw_tool)
-	body_plate = _plate(BODY_SIZE, 2.0, _draw_body)
-	strip = _plate(Vector2(60, 26), 3.0, _draw_strip, false)
+	tool_plate = _plate(TOOL_SIZE, 1, _draw_tool)
+	body_plate = _plate(BODY_SIZE, 2, _draw_body)
+	strip = _plate(Vector2(60, 22), 3, _draw_strip, false)
 	rime = ColorRect.new()
 	rime.material = _shader("rime")
 	rime.size = TOOL_SIZE
 	rime.mouse_filter = MOUSE_FILTER_IGNORE
 	tool_plate.add_child(rime)
 
-## A sheet of steel with something drawn on it.
-func _plate(extent: Vector2, seed_: float, draws: Callable, bolts := true) -> Control:
+## A sheet of steel with something drawn on it. The steel is painted once and stays;
+## only the light across it moves, and that costs no painting.
+func _plate(extent: Vector2, kind: int, draws: Callable, bolts := true) -> Control:
 	var holder := Control.new()
 	holder.size = extent
 	holder.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(holder)
-	var steel := ColorRect.new()
+	var steel := Control.new()
 	steel.name = "Steel"
-	steel.material = _shader("plate")
-	steel.material.set_shader_parameter("extent", extent)
-	steel.material.set_shader_parameter("seed", seed_)
-	steel.material.set_shader_parameter("bolts", 1.0 if bolts else 0.0)
 	steel.size = extent
 	steel.show_behind_parent = true
 	steel.mouse_filter = MOUSE_FILTER_IGNORE
+	steel.draw.connect(func() -> void:
+		var r := Rect2(Vector2.ZERO, steel.size)
+		Style.plate(steel, r, 0.30, 20 + kind, false, true, false)
+		if bolts:
+			Style.bolts(steel, r, 8.0, 8.0))
 	holder.add_child(steel)
+	var light := ColorRect.new()
+	light.name = "Light"
+	light.material = _shader("plate")
+	light.material.set_shader_parameter("sheen", Style.SHEEN)
+	light.size = extent
+	light.show_behind_parent = true
+	light.mouse_filter = MOUSE_FILTER_IGNORE
+	holder.add_child(light)
 	holder.draw.connect(draws)
 	return holder
 
@@ -90,7 +110,7 @@ func smacking(p: Player) -> float:
 
 func _process(dt: float) -> void:
 	var p := game.player
-	visible = game.state == Game.State.PLAY and p != null and p.alive and not p.escaped and not game.paused and game.kill_clock < 0.0
+	visible = game.state == Game.State.PLAY and p != null and p.alive and not p.escaped and not game.paused and not game.board.visible and game.kill_clock < 0.0
 	if not visible:
 		return
 	dt = minf(dt, 0.05)
@@ -128,13 +148,18 @@ func _process(dt: float) -> void:
 		(tool_plate if _turn % 2 else body_plate).queue_redraw()
 		if _turn % 6 == 0:
 			strip.queue_redraw()
-	var wide := 24.0 + 21.0 * game.facility.panels.size()
+	var wide := strip_wide(game.facility.panels.size())
 	if strip.size.x != wide:
-		strip.size.x = wide
-		var steel: ColorRect = strip.get_node("Steel")
-		steel.size.x = wide
-		steel.material.set_shader_parameter("extent", steel.size)
+		for part: Control in [strip, strip.get_node("Steel"), strip.get_node("Light")]:
+			part.size.x = wide
 	strip.position = Vector2(EDGE, EDGE)
+	# Turn your head and the light runs along the steel
+	for part: Control in [tool_plate, body_plate, strip]:
+		var light: ColorRect = part.get_node("Light")
+		light.material.set_shader_parameter("place", Vector4(part.position.x - p.rotation.y * 160.0, part.position.y, part.size.x, part.size.y))
+
+static func strip_wide(lamps: int) -> float:
+	return LAMP_GAP * (lamps - 1) + 28.0
 
 # --- Parts that every instrument is made of ---
 
@@ -148,6 +173,10 @@ func _unsteady(which: float) -> float:
 func _label(on: Control, p: Vector2, text: String, px := 12, col := PAINT) -> void:
 	on.draw_string(Style.HEAD, p + Vector2(0, 1), text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color(0, 0, 0, 0.7))
 	on.draw_string(Style.HEAD, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, col)
+
+## The same, with its middle at x.
+func _under(on: Control, x: float, text: String) -> void:
+	_label(on, Vector2(x - Style.wide_of(text, UNDER_PX, Style.HEAD) / 2, FOOT), text, UNDER_PX, UNDER)
 
 ## A sunken window with dark glass in it.
 func _window(on: Control, r: Rect2) -> void:
@@ -225,19 +254,26 @@ static func cap(on: Control, p: Vector2, key: String, px := 13, soft := 1.0) -> 
 	on.draw_string(Style.HEAD, p + Vector2(0, px * 1.13), key, HORIZONTAL_ALIGNMENT_CENTER, wide, px, Color(Style.BONE, soft))
 	return wide
 
-## Run down: a lamp that blinks, and the crank beside it.
-func _crank(on: Control, p: Vector2, empty: bool) -> void:
-	var lit := 1.0 if empty and fmod(clock, 0.9) < 0.5 else 0.0
-	_lamp(on, p, 4.0, RED, lit)
+## Run down: a lamp that blinks at the end of the top line, and the crank beside it.
+## However long the name of the key, it stays between there and the name of the tool.
+func _crank(on: Control, empty: bool) -> void:
+	var x := FULL_TOOL.x - IN - 4.0
 	if empty:
-		cap(on, p + Vector2(11, -9), Settings.key("crank"), 11)
+		var px := 13
+		while px > 8 and cap_width(Settings.key("crank"), px) > 130.0:
+			px -= 1
+		x -= cap_width(Settings.key("crank"), px) - 4.0
+		cap(on, Vector2(x, 16.0 - px * 0.8), Settings.key("crank"), px)
+		x -= 12.0
+	_lamp(on, Vector2(x, 16), 4.0, RED, 1.0 if empty and fmod(clock, 0.9) < 0.5 else 0.0)
 
 # --- The tool in your hands ---
 
 func _draw_tool() -> void:
 	var p := game.player
 	var on := tool_plate
-	_label(on, Vector2(20, 21), NAMES[shown], 15)
+	on.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * SCALE)
+	_label(on, Vector2(IN, HEAD), NAMES[shown], NAME_PX)
 	match shown:
 		Player.Tool.LIDAR: _lidar(on, p)
 		Player.Tool.RADAR: _radar(on, p)
@@ -245,20 +281,20 @@ func _draw_tool() -> void:
 		Player.Tool.TRACKER: _tracker(on)
 		Player.Tool.PINGER: _pinger(on, p)
 	if frost(p, shown) > 0.0 and InputMap.has_action("smack"):
-		cap(on, Vector2(4, -26), Settings.key("smack"), 13)
+		cap(on, Vector2(0, -32), Settings.key("smack"), 15)
 
 func _lidar(on: Control, p: Player) -> void:
-	_column(on, Rect2(24, 34, 26, 78), reading("charge"), WHITE)
-	_label(on, Vector2(68, 111), "CHARGE", 10, FAINT)
-	_crank(on, Vector2(82, 44), p.lidar.charge <= 0.02)
-	_dial(on, Vector2(192, 92), 54.0, reading("heat"), Tuning.LIDAR_CORRUPT_HEAT)
-	_label(on, Vector2(178, 119), "TEMP", 10, FAINT)
-	_lamp(on, Vector2(247, 112), 4.0, RED, 1.0 if p.lidar.glitching and fmod(clock, 0.5) < 0.3 else 0.0)
+	_column(on, Rect2(IN + 4, 32, 26, 72), reading("charge"), WHITE)
+	_under(on, IN + 25, "CHARGE")
+	_crank(on, p.lidar.charge <= 0.02)
+	_dial(on, Vector2(178, 93), 52.0, reading("heat"), Tuning.LIDAR_CORRUPT_HEAT)
+	_under(on, 178, "TEMP")
+	_lamp(on, Vector2(222, FOOT - 4), 4.0, RED, 1.0 if p.lidar.glitching and fmod(clock, 0.5) < 0.3 else 0.0)
 
 func _radar(on: Control, p: Player) -> void:
-	_column(on, Rect2(24, 34, 30, 78), reading("cells"), GREEN, 4)
-	_label(on, Vector2(78, 111), "CELLS", 10, FAINT)
-	_lamp(on, Vector2(84, 44), 4.0, RED, 1.0 if p.radar.battery <= 0.0 and fmod(clock, 0.9) < 0.5 else 0.0)
+	_column(on, Rect2(IN + 4, 32, 30, 72), reading("cells"), GREEN, 4)
+	_under(on, IN + 27, "CELLS")
+	_lamp(on, Vector2(108, 16), 4.0, RED, 1.0 if p.radar.battery <= 0.0 and fmod(clock, 0.9) < 0.5 else 0.0)
 	var c := Vector2(194, 66)
 	var r := 49.0
 	on.draw_circle(c, r + 7, Color(0.05, 0.05, 0.048), true, -1.0, true)
@@ -289,21 +325,21 @@ func _radar(on: Control, p: Player) -> void:
 
 func _bypass(on: Control, p: Player) -> void:
 	var ready := p.flash_charge >= 1.0 and not game.escaping
-	_dial(on, Vector2(82, 92), 54.0, 0.0 if game.escaping else reading("flash"))
-	_label(on, Vector2(62, 119), "CHARGE", 10, FAINT)
+	_dial(on, Vector2(80, 93), 52.0, 0.0 if game.escaping else reading("flash"))
+	_under(on, 80, "CHARGE")
 	# Three breakers, thrown one after another as it fills
 	for i in 3:
-		var slot := Rect2(158 + i * 19, 34, 12, 44)
+		var slot := Rect2(156 + i * 19, 38, 12, 44)
 		_window(on, slot)
 		var closed := clampf(reading("flash") * 3.0 - i, 0.0, 1.0) > 0.98 and not game.escaping
 		if game.overload_left > 0.0:
 			closed = fmod(clock * 3.0 + i * 0.37, 1.0) < 0.5
 		on.draw_rect(Rect2(slot.position + Vector2(1, 3.0 if closed else 25.0), Vector2(10, 16)), Color(0.30, 0.29, 0.26))
 		on.draw_line(slot.position + Vector2(2, 11 if closed else 33), slot.position + Vector2(10, 11 if closed else 33), Color(0.06, 0.06, 0.06), 2.0)
-		_lamp(on, Vector2(slot.position.x + 6, 91), 3.0, AMBER, _unsteady(i) if closed else 0.0)
+		_lamp(on, Vector2(slot.position.x + 6, 97), 3.0, AMBER, _unsteady(i) if closed else 0.0)
 	# The big one
-	var pivot := Vector2(236, 98)
-	on.draw_rect(Rect2(229, 30, 14, 74), Color(0, 0, 0, 0.7))
+	var pivot := Vector2(234, 104)
+	on.draw_rect(Rect2(227, 36, 14, 74), Color(0, 0, 0, 0.7))
 	var tip := pivot + Vector2(0, lerpf(-8.0, -62.0, reading("lever")))
 	on.draw_line(pivot, tip, Color(0.34, 0.34, 0.32), 5.0, true)
 	on.draw_circle(pivot, 5.0, Color(0.10, 0.10, 0.10), true, -1.0, true)
@@ -311,18 +347,18 @@ func _bypass(on: Control, p: Player) -> void:
 	on.draw_rect(Rect2(tip - Vector2(11, 5), Vector2(22, 9)), Color(0.46, 0.09, 0.06) if ready else Color(0.20, 0.08, 0.06))
 	on.draw_rect(Rect2(tip - Vector2(11, 5), Vector2(22, 2)), Color(0.75, 0.25, 0.18, 0.6 if ready else 0.2))
 	if game.escaping: # the alarm has the circuit
-		_lamp(on, Vector2(168, 112), 4.0, RED, _unsteady(4.0))
+		_lamp(on, Vector2(FULL_TOOL.x - IN - 4.0, 16), 4.0, RED, _unsteady(4.0))
 	else:
-		_crank(on, Vector2(164, 112), p.flash_charge < 1.0 and game.overload_left <= 0.0)
+		_crank(on, p.flash_charge < 1.0 and game.overload_left <= 0.0)
 
 func _tracker(on: Control) -> void:
 	var left := game.tracker_uses
 	var sounding := game.tracker_left > 0.0
 	for i in Tuning.TRACKER_USES: # a fuse for every use, and a lamp over it
-		var x := 48.0 + i * 46.0
+		var x := 48.0 + i * 42.0
 		var whole := i < left
 		var now := sounding and i == left
-		_lamp(on, Vector2(x, 46), 6.5, GREEN, _unsteady(i) if whole or (now and fmod(clock, 0.36) < 0.2) else 0.0)
+		_lamp(on, Vector2(x, 44), 6.0, GREEN, _unsteady(i) if whole or (now and fmod(clock, 0.36) < 0.2) else 0.0)
 		var glass := Rect2(x - 7, 62, 14, 38)
 		_window(on, glass)
 		for y: float in [59.0, 95.0]:
@@ -334,7 +370,7 @@ func _tracker(on: Control) -> void:
 			on.draw_rect(Rect2(x - 5, 71, 10, 20), Color(0.09, 0.07, 0.05))
 			on.draw_line(Vector2(x, 67), Vector2(x - 2, 74), Color(0.5, 0.45, 0.35), 1.0)
 			on.draw_line(Vector2(x, 95), Vector2(x + 2, 89), Color(0.5, 0.45, 0.35), 1.0)
-	_label(on, Vector2(80, 119), "SIGNAL", 10, FAINT)
+	_under(on, 90, "SIGNAL")
 	# The aerial sends while the collar sounds
 	var foot := Vector2(210, 104)
 	on.draw_line(foot, foot + Vector2(0, -52), Color(0.33, 0.33, 0.31), 3.0, true)
@@ -349,11 +385,11 @@ func _tracker(on: Control) -> void:
 
 func _pinger(on: Control, p: Player) -> void:
 	var v := reading("ping")
-	_column(on, Rect2(24, 34, 26, 78), v, BLUE)
-	_label(on, Vector2(68, 111), "CHARGE", 10, FAINT)
-	_lamp(on, Vector2(82, 44), 4.0, BLUE, _unsteady(0.0) if p.ping_cool <= 0.0 else 0.0)
+	_column(on, Rect2(IN + 4, 32, 26, 72), v, BLUE)
+	_under(on, IN + 25, "CHARGE")
+	_lamp(on, Vector2(FULL_TOOL.x - IN - 4.0, 16), 4.0, BLUE, _unsteady(0.0) if p.ping_cool <= 0.0 else 0.0)
 	# A tuning fork between two coils, still ringing from the last one
-	var foot := Vector2(194, 114)
+	var foot := Vector2(178, 116)
 	var ring := smoothstep(0.75, 0.0, v) * 5.0
 	var shake := sin(clock * 95.0) * ring
 	for s: float in [-1.0, 1.0]:
@@ -372,11 +408,12 @@ func _pinger(on: Control, p: Player) -> void:
 func _draw_body() -> void:
 	var p := game.player
 	var on := body_plate
-	_label(on, Vector2(20, 21), "NOISE", 11)
+	on.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * SCALE)
+	_label(on, Vector2(IN - 4, HEAD), "NOISE", 13)
 	# The mark is where the entity hears you across a room
-	_dial(on, Vector2(BODY_SIZE.x / 2, 66), 46.0, reading("noise"), 11.0 / 25.0)
-	_lamp(on, Vector2(BODY_SIZE.x - 24, 26), 4.0, RED, clampf((p.loudness - 11.0) / 4.0, 0.0, 1.0))
-	var r := Rect2(18, 86, BODY_SIZE.x - 36, 24)
+	_dial(on, Vector2(FULL_BODY.x / 2, 67), 46.0, reading("noise"), 11.0 / 25.0)
+	_lamp(on, Vector2(FULL_BODY.x - IN - 2, 17), 4.0, RED, clampf((p.loudness - 11.0) / 4.0, 0.0, 1.0))
+	var r := Rect2(18, 85, FULL_BODY.x - 36, 23)
 	var col := RED if game.escaping else (Color(0.62, 0.22, 0.17) if p.winded else Color(0.47, 0.64, 0.66))
 	_window(on, r)
 	# A heart, tracing itself from left to right
@@ -395,7 +432,7 @@ func _draw_body() -> void:
 	if gap + 8 < n - 1:
 		on.draw_polyline(trace.slice(gap + 8), Color(col, 0.45), 1.5, true)
 	# What is left in you
-	var rail := Rect2(18, 114, r.size.x, 5)
+	var rail := Rect2(18, 113, r.size.x, 5)
 	on.draw_rect(rail.grow(1.0), Color(0, 0, 0, 0.8))
 	on.draw_rect(Rect2(rail.position, Vector2(rail.size.x * v, rail.size.y)), Color(col, 0.8 * (_unsteady(2.0) if not game.escaping else 0.8 + 0.2 * _heart(beat))))
 	for i in range(1, 16):
@@ -413,7 +450,7 @@ func _draw_strip() -> void:
 	for i in game.facility.panels.size():
 		var panel := game.facility.panels[i]
 		var lit := 0.0 if panel.smashed else (0.75 if panel.dead else 0.85 * _unsteady(i))
-		_lamp(strip, Vector2(22 + i * 21, 13), 5.0, GREEN if panel.dead and not panel.smashed else RED, lit)
+		_lamp(strip, Vector2(14 + i * LAMP_GAP, 11), 4.2, GREEN if panel.dead and not panel.smashed else RED, lit)
 		if panel.smashed: # the glass is cracked as well
-			strip.draw_line(Vector2(18 + i * 21, 10), Vector2(25 + i * 21, 16), Color(0.34, 0.34, 0.31), 1.0, true)
-			strip.draw_line(Vector2(22 + i * 21, 13), Vector2(20 + i * 21, 17), Color(0.34, 0.34, 0.31), 1.0, true)
+			strip.draw_line(Vector2(10 + i * LAMP_GAP, 8), Vector2(17 + i * LAMP_GAP, 14), Color(0.34, 0.34, 0.31), 1.0, true)
+			strip.draw_line(Vector2(14 + i * LAMP_GAP, 11), Vector2(12 + i * LAMP_GAP, 15), Color(0.34, 0.34, 0.31), 1.0, true)

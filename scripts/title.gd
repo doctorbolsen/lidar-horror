@@ -5,6 +5,7 @@ extends Control
 const TITLE_SIZE := Vector2(1000, 170)
 const ITEMS := ["PLAY", "TUTORIAL", "HOST CO-OP", "JOIN CO-OP", "OPTIONS", "CONTROLS", "QUIT"]
 const NOTES := ["One person", "Induction", "Up to four, on your network", "Enter an address", "", "", ""]
+const ROW := Vector2(236, 32)
 const CYCLE := 26.0 ## seconds between the lamp failing
 
 var game: Game
@@ -92,7 +93,7 @@ func _process(dt: float) -> void:
 	if backdrop == null:
 		return
 	age += dt
-	letters.position = Vector2(maxf(40.0, size.x * 0.055), size.y * 0.10)
+	letters.position = Vector2(MenuRows.left(size), size.y * 0.10)
 	var beat := fmod(age, CYCLE)
 	letters.material.set_shader_parameter("age", age)
 	letters.material.set_shader_parameter("glitch", 1.0 if beat > CYCLE - 1.55 and beat < CYCLE - 1.35 else 0.0)
@@ -124,7 +125,7 @@ func _process(dt: float) -> void:
 	queue_redraw()
 
 func _row(i: int) -> Rect2:
-	return Rect2(Vector2(maxf(40.0, size.x * 0.055), size.y * 0.43 + i * 44), Vector2(300, 40))
+	return Rect2(MenuRows.left(size), floorf(size.y * 0.45) + i * (ROW.y + Style.GAP), ROW.x, ROW.y)
 
 func _move_to(i: int) -> void:
 	choice = posmod(i, ITEMS.size())
@@ -177,17 +178,17 @@ func _draw() -> void:
 	var left := _row(0).position.x
 	for i in 2: # the angle iron they are bolted to
 		var last := _row(ITEMS.size() - 1).end.y
-		Style.plate(self, Rect2(left + 30 + i * 220, _row(0).position.y - 14, 20, last - _row(0).position.y + 28), 0.35, 8 + i)
+		Style.plate(self, Rect2(left + 26 + i * (ROW.x - 68), _row(0).position.y - 11, 16, last - _row(0).position.y + 22), 0.34, 8 + i)
 	for i in ITEMS.size():
 		var drop := (age - 0.9 - i * 0.06) / 0.07 # they are slammed on one after another
 		if drop > 0.0:
 			var r := _row(i)
 			r.position.y -= 10.0 * (1.0 - minf(1.0, drop))
-			MenuRows.row(self, r, ITEMS[i], i == choice, "" if game.address.visible else NOTES[i], -1.0, 24)
-	MenuRows.words(self, Vector2(left + 2, size.y - 24), "Arrows or mouse to choose     [Enter] select", 14, MenuRows.PALE)
+			MenuRows.row(self, r, ITEMS[i], i == choice, "" if game.address.visible else NOTES[i], -1.0, 21)
+	MenuRows.words(self, Vector2(left, size.y - Style.MARGIN - 4), "Arrows or mouse to choose     [Enter] select", Style.SMALL, MenuRows.PALE)
 	if game.menu_note != "":
-		Style.tape(self, Vector2(left + 340, size.y - 48), game.menu_note, 17)
+		Style.tape(self, Vector2(left + ROW.x + Style.ASIDE, _row(ITEMS.size() - 1).position.y + 3), game.menu_note, 16)
 	if game.address.visible:
 		var r := game.address.get_rect()
-		Style.panel(self, r.grow_individual(44, 74, 44, 40), 0.42)
-		Style.stencil(self, r.position + Vector2(-8, -24), ITEMS[3], 30)
+		Style.panel(self, r.grow_individual(Style.PAD, 60, Style.PAD, Style.PAD))
+		Style.stencil(self, r.position + Vector2(0, -16), ITEMS[3], 26)

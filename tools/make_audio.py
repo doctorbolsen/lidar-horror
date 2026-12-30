@@ -521,3 +521,44 @@ for d in np.concatenate([6.0 * rng.random(26) ** .55, [5.5, 5.56, 5.64, 5.7]]):
     y += g * (x >= d) * (1.6 * band(rng.normal(0, 1, len(x)), 900, 7500) * np.exp(-n * 90) + .5 * np.sin(2 * np.pi * rng.uniform(1300, 3200) * n) * np.exp(-n * 45))
 y += np.clip(x / 5.5, 0, 1) ** 2 * np.clip((6.5 - x) / .5, 0, 1) * voice(x, glide(x, (0, 38), (4, 60), (5.8, 104), (6.5, 80)), ((0, *SHUT), (4.5, *SHUT), (5.7, *ROAR), (6.5, *SHUT)), .7, 24, .65, jitter=.06, double=.5)
 save("thaw", press(hall(wet(y, 1.1), .8, .22), 11), .9)
+
+# --- Version 12: the lidar test room ---
+beam = np.random.default_rng(1212)  # a generator of its own, so that nothing above changes
+
+
+def motor(x, f, whine=.5):
+    """An old electric motor: its hum, the brushes, and the whine of the gears."""
+    turn = 2 * np.pi * np.cumsum(f * np.ones(len(x))) / SR
+    return (sum(g * np.sin(turn * n + n) for n, g in ((1, .8), (2, .5), (3, .3), (5, .16)))
+        + whine * (.5 * np.sin(turn * 11.3) + .3 * np.sin(turn * 17.1)) + .5 * band(beam.normal(0, 1, len(x)), 500, 5200) * (.6 + .4 * np.sin(turn)))
+
+
+def knock(x, at, f, decay, g=1.0):
+    """A relay or a latch: a click with some steel behind it."""
+    n = np.maximum(0, x - at)
+    return g * (x >= at) * (1.5 * band(beam.normal(0, 1, len(x)), 1200, 8000) * np.exp(-n * 230) + .9 * np.sin(2 * np.pi * f * n) * np.exp(-n * decay)
+        + .35 * np.sin(2 * np.pi * f * 6.7 * n) * np.exp(-n * decay * 2.2) + .2 * np.sin(2 * np.pi * f * 15.3 * n) * np.exp(-n * decay * 3))
+
+
+# The lidar settles into its forks and the clamps close on it
+x = t(.75); save("dock", np.tanh(1.5 * (knock(x, 0, 150, 40, .6) + knock(x, .16, 95, 26, 1.0) + knock(x, .185, 210, 45, .5) + knock(x, .34, 310, 60, .35))), .85)
+# A contactor, then the motor that lets the screen down, until it hits the stop
+x = t(2.5); run = np.clip((x - .3) / .25, 0, 1) * np.clip((2.02 - x) / .06, 0, 1)
+y = knock(x, 0, 62, 15, 1.2) + knock(x, .07, 140, 30, .6) + .30 * run * motor(x, 47 + 9 * np.clip((x - .3) / .5, 0, 1), .8)
+save("projector_start", np.tanh(1.3 * (y + knock(x, 2.02, 74, 17, 1.0) + knock(x, 2.09, 180, 30, .3))), .85)
+# The fan: whole-number cycles, so it loops cleanly
+x = t(4); air = band(beam.normal(0, 1, len(x)), 140, 3800)
+y = air * (.75 + .12 * sine(29, x)) + .5 * band(beam.normal(0, 1, len(x)), 60, 420) + .20 * sine(100, x) + .10 * sine(200, x) + .13 * sine(348, x) + .06 * sine(1044, x)
+y += .16 * band(beam.normal(0, 1, len(x)), 2000, 7000) * np.clip(sine(14.5, x), 0, 1) ** 12  # a blade that just touches
+save("projector_fan", y, .6, True)
+# An arc lamp: three sparks that do not take, one that does, and a ballast humming up
+x = t(1.6); y = np.zeros(len(x))
+for d, g in ((0, .5), (.13, .6), (.24, .45), (.41, 1.2)):
+    n = np.maximum(0, x - d); y += g * (x >= d) * (band(beam.normal(0, 1, len(x)), 2400, 9000) * np.exp(-n * 150) + .5 * band(beam.normal(0, 1, len(x)), 200, 1500) * np.exp(-n * 60))
+n = np.maximum(0, x - .41); y += (x >= .41) * (.9 * np.sin(2 * np.pi * 70 * n) * np.exp(-n * 20) + .3 * np.tanh(2 * np.sin(2 * np.pi * 100 * n)) * np.clip(n * 6, 0, 1) * np.exp(-n * 3.2))
+save("lamp_strike", y, .75)
+# The picture goes down to a dot: a falling whistle and a thump, then the motor winding back
+x = t(3.0); f = 160 + 5200 * np.exp(-x * 7)
+y = .35 * sweep(f) * np.exp(-x * 6) + knock(x, .40, 58, 14, 1.1) + knock(x, .46, 170, 34, .4)
+y += .24 * np.clip((x - .55) / .2, 0, 1) * np.clip((2.8 - x) / .05, 0, 1) * motor(x, 54 - 4 * x, .7) + knock(x, 2.8, 105, 28, .7)
+save("projector_stop", np.tanh(1.2 * y), .8)

@@ -233,6 +233,7 @@ func _clear_world() -> void:
 	tracker_uses = 0
 	tracker_left = 0.0
 	overload_left = 0.0
+	dock_holder = 0
 	frozen = false
 	cold = null
 
@@ -249,6 +250,8 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool) -> void:
 	world.add_child(facility)
 	facility.build()
 	randomize()
+	if facility.ranging:
+		facility.ranging.game = self
 	# You start at the locked exit, so you know what you have to get back to.
 	for i in ids.size():
 		var p := Player.new()
@@ -487,7 +490,7 @@ func _spectate(dt: float) -> void:
 ## Look through somebody's eyes, and at what their lidar has drawn.
 func watch(who: Player) -> void:
 	if watched:
-		watched.body_mesh.visible = watched.alive and not watched.escaped
+		watched.body_mesh.visible = true
 	watched = who
 	lost_sight = 0.0
 	who.body_mesh.visible = false
@@ -537,18 +540,18 @@ func _physics_process(_dt: float) -> void:
 	if net_tick % 3 != 0: # 20 updates a second
 		return
 	if player.alive and not player.escaped:
-		_player_moved.rpc(player.global_position, player.rotation.y, player.cam.rotation.x, player.crouching)
+		_player_moved.rpc(player.global_position, player.rotation.y, player.cam.rotation.x, player.hands())
 	if multiplayer.is_server():
 		_monster_moved.rpc(monster.global_position, monster.rotation.y, monster.state, monster.surface, monster.body.wants_up, monster.leap)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _player_moved(pos: Vector3, yaw: float, pitch: float, crouch: bool) -> void:
+func _player_moved(pos: Vector3, yaw: float, pitch: float, how: int) -> void:
 	var p: Player = players.get(multiplayer.get_remote_sender_id())
 	if p:
 		p.net_pos = pos
 		p.net_yaw = yaw
 		p.net_pitch = pitch
-		p.crouching = crouch
+		p.set_hands(how)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
 func _monster_moved(pos: Vector3, yaw: float, s: int, surface: int, rears: bool, leap: float) -> void:
@@ -940,6 +943,50 @@ func _tracker_dropped(pos: Vector3) -> void:
 	if tracker_uses > 0: # a dead one is not worth finding
 		_lay_tracker(pos)
 
+# --- The lidar test room ---
+
+var dock_holder := 0 ## peer id of whoever has their lidar in the cradle, or 0
+
+## Put the lidar in the cradle, or take it back out.
+func request_dock(on: bool) -> void:
+	while co_op() and not record._queue.is_empty(): # everyone needs all the dots by then
+		_dots_shared.rpc(record.packet())
+	_dock_wanted.rpc_id(1, on)
+
+@rpc("any_peer", "call_local", "reliable")
+func _dock_wanted(on: bool) -> void:
+	var p: Player = players.get(multiplayer.get_remote_sender_id())
+	if state != State.PLAY or facility.ranging == null or p not in living():
+		return
+	if on and dock_holder == 0 and p.global_position.distance_to(facility.ranging.cradle.global_position) < 4.0:
+		_dock_set.rpc(p.peer_id)
+	elif not on:
+		_empty_dock(p)
+
+## Host only: this player's lidar is not in the cradle any more, if it was.
+func _empty_dock(p: Player) -> void:
+	if state == State.PLAY and dock_holder == p.peer_id:
+		_dock_set.rpc(0)
+
+@rpc("authority", "call_local", "reliable")
+func _dock_set(by: int) -> void:
+	var was := dock_holder
+	dock_holder = by
+	facility.ranging.dock(by)
+	if by == player.peer_id and player.tool == Player.Tool.LIDAR:
+		player.select(Player.Tool.RADAR) # the next one in your bag
+	elif by == 0 and was == player.peer_id and player.alive and not player.escaped:
+		player.select(Player.Tool.LIDAR)
+
+## Which dots our docked lidar has lost: everyone else only knows what it scanned.
+func share_lost(of: int, bits: PackedByteArray) -> void:
+	_dock_lost.rpc(of, bits.compress(FileAccess.COMPRESSION_DEFLATE))
+
+@rpc("any_peer", "call_remote", "reliable")
+func _dock_lost(of: int, data: PackedByteArray) -> void:
+	if world and facility.ranging and of >= 0 and of <= Tuning.LIDAR_MAX_DOTS:
+		facility.ranging.told_lost(multiplayer.get_remote_sender_id(), of, data.decompress((of + 7) >> 3, FileAccess.COMPRESSION_DEFLATE))
+
 # --- Secondary systems and faults ---
 
 func _maybe_break(chance: float) -> void:
@@ -996,6 +1043,7 @@ func catch_player(p: Player) -> void:
 		_grab() # the whole scene, but you walk away from it
 		return
 	_lose_tracker(p)
+	_empty_dock(p)
 	_player_caught.rpc(p.peer_id)
 	_check_over()
 
@@ -1167,6 +1215,7 @@ func _player_out() -> void:
 	if co_op() and p != player:
 		say("PLAYER %d OUT" % p.number)
 	if multiplayer.is_server():
+		_empty_dock(p)
 		_check_over()
 
 func _on_peer_left(id: int) -> void:
@@ -1174,6 +1223,7 @@ func _on_peer_left(id: int) -> void:
 	if p == null or not multiplayer.is_server():
 		return
 	_lose_tracker(p)
+	_empty_dock(p)
 	_player_gone.rpc(id)
 	_check_over()
 

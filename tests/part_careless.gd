@@ -18,10 +18,14 @@ static func run(t: Node) -> void:
 		print("  threat %.2f: caught %s" % [v, await _tries(t, v, n, 60.0)])
 		return
 	var early: Array = await _tries(t, 0.0, 8, SECONDS)
-	var late: Array = await _tries(t, 1.0, 8, SECONDS)
-	print("  in %d s: caught %d of 8 at the start (%d chases), %d of 8 at the end (%d chases)" % [SECONDS, early[0], early[1], late[0], late[1]])
+	print("  in %d s: caught %d of 8 at the start (%d chases)" % [SECONDS, early[0], early[1]])
 	t.check(early[0] <= 5, "a careless beginner mostly survives the start")
-	t.check(late[0] >= 2, "and does not survive the end like that")
+
+## The other half, a part of its own (careless_late) so that they run side by side.
+static func late(t: Node) -> void:
+	var r: Array = await _tries(t, 1.0, 12, SECONDS)
+	print("  in %d s: caught %d of 12 at the end (%d chases)" % [SECONDS, r[0], r[1]])
+	t.check(r[0] >= 2, "a careless beginner does not survive the end")
 
 ## [times caught, chases]
 static func _tries(t: Node, threat: float, n: int, secs: float) -> Array:

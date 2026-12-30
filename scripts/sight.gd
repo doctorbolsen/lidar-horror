@@ -1,0 +1,196 @@
+class_name Sight
+extends Node
+## Leaves out what the camera cannot possibly see: lamps whose light reaches nothing in
+## view, and the building behind the walls. Without it the graphics card works through
+## all of that as well. What is on the screen does not change.
+
+const RAYS := 120
+const FAR := 30 ## cells a ray goes at most
+const MOVED := 0.4 ## metres the camera goes before it is worked out again
+
+var fac: Facility
+var seen := {} ## cells the camera might see, and those next to them
+var everything := false ## nothing is left out, as when the camera is outside
+var _things: Array[Node3D] = [] ## lamps and meshes; null once forgotten
+var _near := {} ## cell -> which of them reach into it
+var _views := PackedInt32Array() ## for each of them, how many of its cells are seen
+var _layers := PackedInt32Array() ## what a mesh without a shadow had
+var _from := Vector3.INF
+var _holes := PackedByteArray() ## for each cell, which of its four sides can be seen through
+
+func _ready() -> void:
+	process_priority = 100 # once everybody has moved
+
+## From now on this lamp is only lit where it matters. It uses the lamp's `visible`:
+## whoever wants to switch it as well has to do that on a parent.
+func watch(l: Light3D) -> void:
+	var p := fac.to_local(l.global_position)
+	var reach: float = l.get_param(Light3D.PARAM_RANGE)
+	var ids := PackedInt32Array()
+	var span := ceili(reach / Facility.CELL) + 1
+	var mid := Vector2i(floori(p.x / Facility.CELL), floori(p.z / Facility.CELL))
+	for x in range(mid.x - span, mid.x + span + 1):
+		for y in range(mid.y - span, mid.y + span + 1):
+			var corner := Vector2(x, y) * Facility.CELL
+			var close := Vector2(p.x, p.z).clamp(corner, corner + Vector2.ONE * Facility.CELL)
+			if close.distance_to(Vector2(p.x, p.z)) < reach:
+				ids.append(_id(Vector2i(x, y)))
+	_add(l, ids, 0)
+
+## The same for everything built into the building that never moves.
+func watch_meshes(leave: Array[Node]) -> void:
+	for m: GeometryInstance3D in fac.find_children("*", "GeometryInstance3D", true, false):
+		if leave.any(func(n: Node) -> bool: return n and (n == m or n.is_ancestor_of(m))) or _moves(m):
+			continue
+		if m.cast_shadow not in [GeometryInstance3D.SHADOW_CASTING_SETTING_ON, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF] or m.layers == 0:
+			continue
+		var box := (fac.global_transform.affine_inverse() * m.global_transform * m.get_aabb()).grow(0.1)
+		var ids := PackedInt32Array()
+		for x in range(floori(box.position.x / Facility.CELL), floori(box.end.x / Facility.CELL) + 1):
+			for y in range(floori(box.position.z / Facility.CELL), floori(box.end.z / Facility.CELL) + 1):
+				ids.append(_id(Vector2i(x, y)))
+		_add(m, ids, m.layers)
+
+## All of this is only there while a certain cell can be seen: the forest, by the hatch.
+func watch_beyond(place: Node3D, c: Vector2i) -> void:
+	for n: VisualInstance3D in place.find_children("*", "VisualInstance3D", true, false):
+		if n is Light3D or n is GeometryInstance3D:
+			_add(n, PackedInt32Array([_id(c)]), n.layers)
+
+func _moves(m: Node) -> bool:
+	while m != fac: # whatever does something has a script of its own
+		if m is AnimatableBody3D or m is RigidBody3D or m.get_script():
+			return true
+		m = m.get_parent()
+	return false
+
+func _add(n: Node3D, ids: PackedInt32Array, layers: int) -> void:
+	for id in ids:
+		_near.get_or_add(id, []).append(_things.size())
+	_things.append(n)
+	_layers.append(layers)
+	var views := 0
+	for id in ids:
+		views += 1 if seen.has(id) else 0
+	_views.append(views)
+	_show(_things.size() - 1, everything or views > 0)
+
+func _show(i: int, on: bool) -> void:
+	if not is_instance_valid(_things[i]): # used up, or smashed
+		return
+	var n := _things[i]
+	if n is Light3D:
+		n.visible = on
+	elif n is GeometryInstance3D:
+		if n.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			n.layers = _layers[i] if on else 0
+		else: # its shadow may still fall somewhere in view
+			n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+
+## For lamps that are about to go.
+func forget(gone: Array) -> void:
+	for i in _things.size():
+		if gone.has(_things[i]):
+			_things[i] = null
+
+static func _id(c: Vector2i) -> int:
+	return (c.y + 50) * 1000 + c.x + 50
+
+func _process(_dt: float) -> void:
+	look()
+
+func again() -> void:
+	_from = Vector3.INF
+	look()
+
+func show_everything(on: bool) -> void:
+	if on != everything:
+		everything = on
+		for i in _things.size():
+			_show(i, on or _views[i] > 0)
+
+## Work it out again if the camera has moved.
+func look() -> void:
+	if not is_inside_tree():
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or cam.global_position.distance_to(_from) < MOVED:
+		return
+	_from = cam.global_position
+	var p := fac.to_local(_from) / Facility.CELL
+	var start := Vector2i(floori(p.x), floori(p.z))
+	if _room(start) == -9: # outside, or flying about
+		show_everything(true)
+		return
+	if _holes.is_empty():
+		_find_holes()
+	var before := seen
+	_survey(Vector2(p.x, p.z), start)
+	for id: int in seen:
+		if not before.has(id):
+			_count(id, 1)
+	for id: int in before:
+		if not seen.has(id):
+			_count(id, -1)
+	show_everything(false)
+
+func _count(id: int, by: int) -> void:
+	for i: int in _near.get(id, []):
+		_views[i] += by
+		if not everything and _views[i] == maxi(by, 0): # the first, or the last
+			_show(i, by > 0)
+
+## Walk rays over the floor plan until each comes to a wall.
+func _survey(p: Vector2, start: Vector2i) -> void:
+	var hit := {start: true}
+	var wide := Facility.GW + 2
+	for i in RAYS:
+		var way := Vector2.from_angle(TAU * (i + 0.5) / RAYS)
+		var x := start.x
+		var y := start.y
+		var step := Vector2i(1 if way.x > 0.0 else -1, 1 if way.y > 0.0 else -1)
+		var each := Vector2(1.0 / maxf(absf(way.x), 1e-6), 1.0 / maxf(absf(way.y), 1e-6))
+		var next := Vector2((x + 1 - p.x if step.x > 0 else p.x - x) * each.x, (y + 1 - p.y if step.y > 0 else p.y - y) * each.y)
+		var side_x := 1 if step.x > 0 else 4 # the bits of _holes, in the order of DIRS
+		var side_y := 2 if step.y > 0 else 8
+		for n in FAR:
+			var holes := _holes[(y + 1) * wide + x + 1]
+			if next.x < next.y:
+				if not holes & side_x:
+					break
+				x += step.x
+				next.x += each.x
+			else:
+				if not holes & side_y:
+					break
+				y += step.y
+				next.y += each.y
+			hit[Vector2i(x, y)] = true
+	seen = {}
+	for c: Vector2i in hit: # a step further, for what lies between two rays
+		seen[_id(c)] = true
+		var holes := _holes[(c.y + 1) * wide + c.x + 1]
+		for i in 4:
+			if holes & (1 << i):
+				seen[_id(c + Facility.DIRS[i])] = true
+		for n: Vector2i in fac.diagonals.get(c, []):
+			seen[_id(n)] = true
+
+func _find_holes() -> void:
+	for y in range(-1, Facility.GH + 1):
+		for x in range(-1, Facility.GW + 1):
+			var bits := 0
+			for i in 4:
+				if _through(Vector2i(x, y), Vector2i(x, y) + Facility.DIRS[i]):
+					bits |= 1 << i
+			_holes.append(bits)
+
+func _room(c: Vector2i) -> int:
+	return fac.room_of.get(c, fac.voids.get(c, -9))
+
+## Doors, shut or not, and windows count as holes.
+func _through(a: Vector2i, b: Vector2i) -> bool:
+	var r := _room(a)
+	if r == -9 or _room(b) == -9:
+		return false
+	return fac.is_open(a, b) or fac.windows.has(fac._edge(a, b)) or (r >= 0 and r == _room(b) and (fac.voids.has(a) or fac.voids.has(b)))

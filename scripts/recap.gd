@@ -297,44 +297,44 @@ func _draw_over() -> void:
 		if now.x >= e.time and not e.out:
 			var p: Player = game.players.get(e.id)
 			_mark(e.pos + Vector3.UP * 0.5, RED, "LAST POSITION" if e.id == game.player.peer_id else "PLAYER %d" % (p.number if p else 0), true)
-	var at := Vector2(maxf(48.0, over.size.x * 0.045), 0)
+	var at := Vector2(Style.MARGIN + Style.PAD, 0)
 	var head := "YOU GOT OUT" if won and game.player.escaped else ("%d OUT" % game.players.values().filter(func(p: Player) -> bool: return p.escaped).size() if won else "NO PULSE" if not game.co_op() else "NO SURVIVORS")
-	var wide := maxf(330.0, Style.wide_of(head, 36, Style.HEAD)) + 56.0
-	var door := Rect2(at.x - 28, 18, wide, over.size.y - 36)
-	Style.panel(over, door, 0.36, 9)
-	at.y = door.position.y + 66
-	Style.stencil(over, at, head, 36, Style.BONE if won else Color(0.66, 0.12, 0.08), Color(0.2, 0.2, 0.19), 4)
-	MenuRows.words(over, at + Vector2(1, 26), "SCAN RECORD", 16, MenuRows.PALE)
-	at.y += 46
-	# The figures, each in its own window. They close up if there are many.
-	var bottom := door.end.y - 104 - log.tracks.size() * 22
+	var inner := maxf(258.0, Style.wide_of(head, 32, Style.HEAD))
 	var heads := stats.filter(func(s: Array) -> bool: return s[0] != "").size()
-	var gap := minf(66.0, (bottom - at.y - 22.0 * (stats.size() - heads)) / maxi(heads, 1))
+	var gap := 52.0
+	var tall := 82.0 + heads * gap + (stats.size() - heads) * Style.LINE + 24.0 + log.tracks.size() * Style.LINE + 46.0
+	var door := MenuRows.sheet(over.size, at.x, Vector2(inner, tall))
+	Style.panel(over, door, 0.42, 9)
+	at.y = door.position.y + Style.PAD + 26
+	Style.stencil(over, at, head, 32, Style.BONE if won else Color(0.66, 0.12, 0.08), Color(0.2, 0.2, 0.19), 4)
+	MenuRows.words(over, at + Vector2(1, 24), "SCAN RECORD", 16, MenuRows.PALE)
+	at.y += 40
+	# The figures, each in its own window
 	for i in stats.size():
 		var s: Array = stats[i]
 		if s[0] == "":
-			MenuRows.words(over, at + Vector2(4, 12), s[1], 15, MenuRows.PALE)
-			at.y += 22
+			MenuRows.words(over, at + Vector2(10, 11), s[1], 15, MenuRows.PALE)
+			at.y += Style.LINE
 			continue
-		var well := Rect2(at, Vector2(wide - 56, gap - 8))
+		var well := Rect2(at, Vector2(inner, gap - Style.GAP))
 		over.draw_rect(well, Color(0.025, 0.027, 0.025))
 		Style.bevel(over, well, true, 1.5)
 		MenuRows.words(over, at + Vector2(10, 16), s[0], 13, MenuRows.DIM, Style.HEAD)
-		MenuRows.words(over, Vector2(at.x + 10, well.end.y - 9), s[1], 23, Color(0.80, 0.80, 0.70), Style.DIAL)
+		MenuRows.words(over, Vector2(at.x + 10, well.end.y - 8), s[1], 22, Color(0.80, 0.80, 0.70), Style.DIAL)
 		at.y += gap
-	at.y = bottom + 16
+	at.y += 24
 	for id: int in log.tracks:
 		var p: Player = game.players.get(id)
 		over.draw_rect(Rect2(at + Vector2(0, -9), Vector2(26, 8)), Color(0.02, 0.02, 0.02))
 		over.draw_rect(Rect2(at + Vector2(2, -7), Vector2(22, 4)), colour(id))
 		MenuRows.words(over, at + Vector2(36, 0), "occupant" if id == RunLog.IT else ("you" if id == game.player.peer_id else "player %d" % (p.number if p else 0)), 16, MenuRows.NOTE)
-		at.y += 22
+		at.y += Style.LINE
 	var secs := int(now.y)
-	var bar := Rect2(Vector2(at.x, door.end.y - 70), Vector2(wide - 130, 8))
+	var bar := Rect2(Vector2(at.x, door.end.y - Style.PAD - 34), Vector2(inner - 58, 8))
 	for i in 5: # quarters of the run
 		over.draw_rect(Rect2(bar.position.x + bar.size.x * i / 4.0 - 1, bar.position.y - 7, 2, 7), MenuRows.PALE)
 	over.draw_rect(bar, Color(0.02, 0.02, 0.02))
 	over.draw_rect(Rect2(bar.position + Vector2(0, 2), Vector2(bar.size.x * minf(1.0, now.y / length), 4)), YOU * Color(0.7, 0.7, 0.7))
 	Style.bevel(over, bar, true, 1.0)
 	MenuRows.words(over, bar.position + Vector2(bar.size.x + 14, 9), "%d:%02d" % [secs / 60, secs % 60], 18, MenuRows.NOTE, Style.DIAL)
-	MenuRows.words(over, Vector2(at.x, door.end.y - 34), game.hud._again(), 15, MenuRows.PALE)
+	MenuRows.words(over, Vector2(at.x, door.end.y - Style.PAD + 4), game.hud._again(), 15, MenuRows.PALE)

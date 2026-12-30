@@ -2,6 +2,8 @@ class_name Lidar
 extends Node3D
 ## Fires single beams in a cone. Every hit leaves a white sphere behind.
 
+const GONE := -45.0 ## a lost dot is put down here, out of sight
+
 var player: Player
 var mm := MultiMesh.new()
 var beam := MeshInstance3D.new()
@@ -12,6 +14,7 @@ var charge := 1.0
 var heat := 0.0
 var spread := 0.45
 var glitching := false
+var changes := 0 ## goes up whenever dots are lost
 var _debt := 0.0
 var _on_entity := 0 ## beams that hit it and have not been reported yet
 var _crank_noise := 0.0
@@ -149,8 +152,30 @@ func load_dots(from: PackedVector3Array) -> void:
 	for p in from.slice(-Tuning.LIDAR_MAX_DOTS):
 		add_dot(p)
 
+## The dots that are still good, oldest first.
+func kept() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for i in count:
+		var p := pos[_by_age(i)]
+		if p.y > GONE:
+			out.append(p)
+	return out
+
+## Which are not: one bit for each dot, oldest first.
+func lost() -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize((count + 7) >> 3)
+	for i in count:
+		if pos[_by_age(i)].y <= GONE:
+			out[i >> 3] |= 1 << (i & 7)
+	return out
+
+func _by_age(i: int) -> int:
+	return (next - count + i + Tuning.LIDAR_MAX_DOTS) % Tuning.LIDAR_MAX_DOTS
+
 ## Forget dots on something that has moved, such as a blast door.
 func forget(box: AABB) -> void:
+	changes += 1
 	for i in count:
 		if box.has_point(pos[i]):
 			pos[i] = Vector3(0, -50, 0)
@@ -158,6 +183,7 @@ func forget(box: AABB) -> void:
 
 ## Forget dots on floor that has just flooded.
 func wash_away() -> void:
+	changes += 1
 	for i in count:
 		if pos[i].y > -1.0 and player.game.facility.swallowed(pos[i]):
 			pos[i] = Vector3(0, -50, 0)
@@ -169,11 +195,13 @@ func corrupt(amount: int) -> void:
 		return
 	var n := mini(amount, count)
 	_glitches.append({"start": randi() % (count - n + 1), "n": n, "left": 1.2})
-	Sfx.play("glitch", -12.0, randf_range(0.8, 1.2))
+	if player.has_lidar():
+		Sfx.play("glitch", -12.0, randf_range(0.8, 1.2))
 
 func _run_glitches(dt: float) -> void:
 	for g in _glitches:
 		g.left -= dt
+		changes += 1 if g.left <= 0.0 else 0
 		for i in range(g.start, g.start + g.n):
 			if g.left <= 0.0:
 				pos[i] = Vector3(0, -50, 0)

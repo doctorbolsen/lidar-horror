@@ -43,24 +43,27 @@ func _draw() -> void:
 
 ## Waiting for the others: a cabinet with the addresses in its windows.
 func _draw_lobby() -> void:
-	var r := Rect2(size / 2 - Vector2(380, 235), Vector2(760, 470))
-	Style.panel(self, r, 0.42)
-	Style.stencil(self, r.position + Vector2(48, 86), "CO-OP", 58, Style.BONE, Color(0.22, 0.22, 0.21))
-	if not game.multiplayer.is_server():
-		_centred(r, 250, game.menu_note, 21, Style.BONE)
-		_centred(r, 424, "[Esc] Leave", 18, MenuRows.PALE)
+	var host := game.multiplayer.is_server()
+	var all := _addresses().slice(0, 4) if host else PackedStringArray()
+	var foot := 218.0 + all.size() * 40.0 if host else 178.0
+	var tall := foot + Style.PAD
+	var r := Rect2(((size - Vector2(520, tall)) / 2).floor(), Vector2(520, tall))
+	Style.panel(self, r)
+	Style.stencil(self, r.position + Vector2(Style.PAD + 4, Style.PAD + 38), "CO-OP", MenuRows.HEAD_PX, Style.BONE, Color(0.22, 0.22, 0.21))
+	if not host:
+		_centred(r, 118, game.menu_note, 20, Style.BONE)
+		_centred(r, foot, "[Esc] Leave", 17, MenuRows.PALE)
 		return
 	for i in Game.MAX_PLAYERS: # a lamp for each who is here
-		Style.lamp(self, r.position + Vector2(r.size.x - 200 + i * 42, 66), 1.0 if i < game.lobby_size() else 0.0, 10.0, Color(0.25, 0.5, 0.2))
-	_centred(r, 142, "%d / %d" % [game.lobby_size(), Game.MAX_PLAYERS], 21, Style.BONE)
-	_centred(r, 186, "ADDRESS", 17, MenuRows.PALE)
-	var all := _addresses().slice(0, 4)
+		Style.lamp(self, r.position + Vector2(r.size.x - Style.PAD - 12 - (Game.MAX_PLAYERS - 1 - i) * 32, Style.PAD + 22), 1.0 if i < game.lobby_size() else 0.0, 8.0, Color(0.25, 0.5, 0.2))
+	_centred(r, 112, "%d / %d" % [game.lobby_size(), Game.MAX_PLAYERS], 20, Style.BONE)
+	_centred(r, 146, "ADDRESS", 16, MenuRows.PALE)
 	for i in all.size():
-		var well := Rect2(r.position + Vector2(200, 202 + i * 46), Vector2(360, 40))
+		var well := Rect2(r.position + Vector2((r.size.x - 290) / 2, 160 + i * 40), Vector2(290, 34))
 		draw_rect(well, Color(0.02, 0.022, 0.02))
-		Style.bevel(self, well, true, 2.0)
-		draw_string(Style.DIAL, well.position + Vector2(0, 28), all[i], HORIZONTAL_ALIGNMENT_CENTER, well.size.x, 25, Color(0.66, 0.74, 0.60))
-	_centred(r, 424, "[Enter] Start     [Esc] Cancel", 18, Color(0.80, 0.30, 0.20))
+		Style.bevel(self, well, true, 1.5)
+		draw_string(Style.DIAL, well.position + Vector2(0, 25), all[i], HORIZONTAL_ALIGNMENT_CENTER, well.size.x, 23, Color(0.66, 0.74, 0.60))
+	_centred(r, foot, "[Enter] Start     [Esc] Cancel", 17, Color(0.88, 0.36, 0.25))
 
 func _centred(r: Rect2, y: float, text: String, px: int, col: Color) -> void:
 	draw_string(Style.BODY, r.position + Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, px, col)
@@ -169,8 +172,8 @@ func _prompt(text: String, y: float) -> void:
 func _draw_god() -> void:
 	var m := game.monster
 	var yellow := Color(1, 0.9, 0.3)
-	draw_string(font, Vector2(30, 72), "GOD MODE     [F1] off     [F2] lights %s     [F3] unseen %s" % ["on" if game.bright else "off", "on" if game.unseen else "off"], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, yellow)
-	draw_string(font, Vector2(30, 94), "Entity: %s   %.0f m   aggression %.2f   next stalk %.0f s   dread %.2f   %d fps" % [Monster.S.keys()[m.state], game.player.global_position.distance_to(m.global_position), m.aggression, maxf(0.0, m.stalk_rest), game.dread, Engine.get_frames_per_second()], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, yellow)
+	draw_string(font, Vector2(Style.MARGIN, 66), "GOD MODE     [F1] off     [F2] lights %s     [F3] unseen %s" % ["on" if game.bright else "off", "on" if game.unseen else "off"], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, yellow)
+	draw_string(font, Vector2(Style.MARGIN, 88), "Entity: %s   %.0f m   aggression %.2f   next stalk %.0f s   dread %.2f   %d fps" % [Monster.S.keys()[m.state], game.player.global_position.distance_to(m.global_position), m.aggression, maxf(0.0, m.stalk_rest), game.dread, Engine.get_frames_per_second()], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, yellow)
 	_marker(m.global_position + Vector3.UP * 2.9, yellow, "entity")
 
 func _marker(world_pos: Vector3, col: Color, label: String) -> void:

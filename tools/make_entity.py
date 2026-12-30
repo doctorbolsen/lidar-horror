@@ -34,17 +34,18 @@ for s, n in ((1, "R"), (-1, "L")):
     BONES += [
         ("face" + n, "head", (s * .058, H[1] - .02, HINGE)),
         ("jaw" + n, "jaw", (s * .060, H[1] - .10, H[2] + .005)),
-        ("uparm" + n, "chest", (s * .265, 2.03, -.02)),
-        ("forearm" + n, "uparm" + n, (s * .53, 1.49, .02)),
-        ("hand" + n, "forearm" + n, (s * .755, .96, -.05)),
-        ("finger0" + n, "hand" + n, (s * .76, .855, -.115)),
-        ("finger1" + n, "hand" + n, (s * .79, .84, -.085)),
-        ("finger2" + n, "hand" + n, (s * .81, .835, -.045)),
-        ("finger3" + n, "hand" + n, (s * .81, .845, -.005)),
-        ("thumb" + n, "hand" + n, (s * .73, .92, -.09)),
-        ("thigh" + n, "hips", (s * .115, 1.21, .04)),
-        ("shin" + n, "thigh" + n, (s * .15, .66, -.02)),
-        ("foot" + n, "shin" + n, (s * .15, .09, .05)),
+        ("scap" + n, "chest", (s * .06, 1.98, .10)),  # the shoulder blade, which the arm hangs from
+        ("uparm" + n, "scap" + n, (s * .335, 2.025, -.01)),
+        ("forearm" + n, "uparm" + n, (s * .585, 1.485, .02)),
+        ("hand" + n, "forearm" + n, (s * .800, .955, -.05)),
+        ("finger0" + n, "hand" + n, (s * .810, .840, -.130)),
+        ("finger1" + n, "hand" + n, (s * .840, .820, -.086)),
+        ("finger2" + n, "hand" + n, (s * .855, .817, -.038)),
+        ("finger3" + n, "hand" + n, (s * .850, .835, .008)),
+        ("thumb" + n, "hand" + n, (s * .770, .910, -.105)),
+        ("thigh" + n, "hips", (s * .135, 1.21, .04)),
+        ("shin" + n, "thigh" + n, (s * .165, .66, -.02)),
+        ("foot" + n, "shin" + n, (s * .165, .09, .05)),
     ]
 NAMES = [b[0] for b in BONES]
 POS = {b[0]: np.array(b[2], float) for b in BONES}
@@ -78,6 +79,15 @@ def curve(bone, pts, r1, r2, k, rot=0., bare=0.):
         cone(bone, pts[i], pts[i + 1], r1 + (r2 - r1) * i / n, r1 + (r2 - r1) * (i + 1) / n, k, rot, bare)
 
 
+def muscle(bone, a, b, r, k, belly=.4, rot=0., to=None):
+    """A strap from a to b, thickest at `belly` of the way and thin where it ties on.
+    With `to`, the far end belongs to that bone, so the strap stretches between the two."""
+    a, b = np.array(a, float), np.array(b, float)
+    mid = a + (b - a) * belly
+    cone(bone, a, mid, r * .50, r, k, rot)
+    cone(to or bone, mid, b, r, r * .42, k, rot)
+
+
 def on(name):
     global layer
     layer = name
@@ -92,90 +102,127 @@ def fang(bone, root, tip, r, hook=(0, 0, 0)):
 
 
 def sculpt():
-    # Trunk: pinched waist, long narrow ribcage, hunched top
-    ball("hips", (0, 1.25, .05), (.125, .09, .08), .05)
-    ball("spine", (0, 1.47, .075), (.092, .24, .068), .06)
-    ball("chest", (0, 1.84, .055), (.148, .25, .100), .06)
-    ball("chest", (0, 1.68, .06), (.122, .13, .088), .06)
+    # Trunk: a big frame gone hungry. Deep ribcage, hollow belly, heavy hips and shoulders
+    ball("hips", (0, 1.25, .055), (.150, .10, .095), .05)
+    ball("spine", (0, 1.47, .080), (.115, .24, .078), .06)
+    ball("chest", (0, 1.85, .055), (.222, .255, .150), .06)
+    ball("chest", (0, 1.69, .055), (.200, .16, .146), .07)
+    ball("chest", (0, 2.01, .035), (.265, .100, .118), .06)
     for s in (1, -1):  # wasted belly cords
-        cone("spine", (s * .035, 1.64, -.025), (s * .045, 1.30, -.005), .014, .012, .035)
-    ball("chest", (0, 2.03, .02), (.20, .075, .085), .06)
-    cut((0, 1.50, -.115), (.13, .11, .10), .06)  # starved belly
+        for i in range(3):
+            y = 1.62 - .105 * i
+            muscle("spine", (s * .038, y, -.030 + .006 * i), (s * .042, y - .11, -.022 + .008 * i), .021, .035)
+        muscle("spine", (s * .130, 1.62, .03), (s * .125, 1.33, .02), .040, .07)  # flank
+        muscle("spine", (s * .045, 1.72, .150), (s * .048, 1.26, .120), .040, .025)  # beside the backbone
+        muscle("chest", (s * .045, 2.04, .115), (s * .045, 1.62, .155), .036, .025)
+    cut((0, 1.49, -.135), (.135, .11, .10), .06)  # starved belly
     for i in range(17):  # vertebrae
         t = i / 16
         y = 1.24 + .92 * t
-        z = .140 + .022 * np.sin(t * 2.7) - .16 * max(0, t - .62) / .38 * 1.15
-        ball("hips" if t < .15 else "spine" if t < .45 else "chest" if t < .9 else "neck", (0, y, z), (.012, .018, .024), .022)
+        z = .172 + .020 * np.sin(t * 2.7) - .185 * max(0, t - .62) / .38 * 1.10
+        ball("hips" if t < .15 else "spine" if t < .45 else "chest" if t < .9 else "neck", (0, y, z), (.016, .021, .026), .030)
     for s in (1, -1):
-        cone("hips", (s * .05, 1.27, .11), (s * .115, 1.325, .0), .02, .017, .05)  # pelvis crest
-        cone("hips", (s * .115, 1.325, .0), (s * .09, 1.24, -.035), .017, .013, .04)
+        n = "R" if s > 0 else "L"
+        u, f, h = POS["uparm" + n], POS["forearm" + n], POS["hand" + n]
+        cone("hips", (s * .05, 1.28, .135), (s * .135, 1.335, .01), .026, .020, .05)  # pelvis crest
+        cone("hips", (s * .135, 1.335, .01), (s * .10, 1.24, -.045), .020, .017, .05)
+        ball("hips", (s * .112, 1.220, .085), (.062, .115, .060), .06)  # what is left of its buttocks
         for i in range(8):  # ribs, drooping towards the front
             t = i / 7
-            y = 2.02 - .40 * t
-            w = .118 + .06 * np.sin(min(1, t * 1.25 + .25) * np.pi * .75) - .03 * t
-            d = .122 - .012 * t
+            y = 2.01 - .41 * t
+            w = .172 + .072 * np.sin(min(1, t * 1.25 + .25) * np.pi * .75) - .035 * t
+            d = .158 - .012 * t
             pts = []
             stop = 2.55 if i < 6 else 1.9 - .25 * (i - 6)
             for a in np.linspace(.12, stop, 8):
                 pts.append((s * w * np.sin(a), y - .085 * a / 2.6 * (1 + t), .055 + d * np.cos(a) * (1 if a < 1.57 else 1.03)))
-            curve("chest", pts, .0115, .0095, .022)
-        curve("chest", [(s * .02, 2.06, -.085), (s * .11, 2.085, -.075), (s * .245, 2.06, -.03)], .013, .016, .018)  # collarbone
-        ball("chest", (s * .125, 1.93, .145), (.055, .10, .018), .025, pitch=.12, roll=s * .25)  # shoulder blade
-        cone("chest", (s * .06, 1.985, .165), (s * .245, 2.06, .05), .012, .015, .025)
-        cone("chest", (s * .10, 1.93, -.02), (s * .25, 2.01, -.03), .020, .016, .04)
-        cone("chest", (s * .13, 1.80, .08), (s * .25, 2.00, .02), .016, .016, .05)
-        cone("chest", (s * .05, 2.05, .02), (s * .02, 2.2, -.12), .024, .015, .03)  # neck cords
-        # Arms
-        n = "R" if s > 0 else "L"
-        u, f, h = POS["uparm" + n], POS["forearm" + n], POS["hand" + n]
-        ball("uparm" + n, u, (.052, .055, .052), .035)
-        cone("uparm" + n, u, f, .034, .021, .03)
-        cone("uparm" + n, u + (f - u) * .12, u + (f - u) * .62 + (0, 0, -.012), .031, .020, .03)
-        cone("uparm" + n, u + (f - u) * .3 + (0, 0, .018), f + (0, 0, .015), .018, .014, .02)
-        ball("forearm" + n, f + (0, 0, .012), (.028, .034, .032), .02)
-        cone("forearm" + n, f, h, .022, .0175, .025, .25)
-        cone("forearm" + n, f + (h - f) * .06 + (s * .012, 0, -.01), f + (h - f) * .5, .024, .012, .025)
-        cone("forearm" + n, f + (h - f) * .25 + (0, 0, .016), h + (0, 0, .012), .009, .010, .012, .3)
-        ball("hand" + n, h, (.021, .021, .026), .015, .6)
+            curve("chest", pts, .0150, .0125 if i < 6 else .005, .026)
+        cone("chest", (s * .02, 2.055, -.095), (s * .14, 2.09, -.095), .017, .019, .016)  # collarbone, let into the shoulder
+        cone("scap" + n, (s * .14, 2.09, -.095), u + (s * -.012, .015, 0), .019, .021, .016)
+        curve("chest", [(s * .025, 1.76, -.100), (s * .085, 1.68, -.092), (s * .150, 1.585, -.050), (s * .185, 1.535, .01)], .013, .010, .030)  # the edge the ribs end on
+        # Chest muscle: thin straps from the breastbone and ribs out to the arm
+        for y, r in ((2.02, .038), (1.94, .038), (1.86, .032)):
+            muscle("chest", (s * .035, y, -.100), u + (s * -.020, -.050, -.025), r, .022, .5, to="uparm" + n)
+        # Shoulder blade, and the straps that work it
+        ball("scap" + n, (s * .155, 1.915, .176), (.080, .120, .030), .025, pitch=.12, roll=s * .25)
+        cone("scap" + n, (s * .06, 1.985, .204), (s * .320, 2.075, .055), .018, .024, .020)
+        muscle("scap" + n, (s * .14, 1.92, .180), u + (0, .005, .035), .046, .022)
+        muscle("chest", (s * .040, 2.115, .045), (s * .285, 2.085, .040), .056, .03, .4)  # hunched up beside its neck
+        muscle("chest", (s * .110, 1.62, .125), u + (s * -.015, -.080, .030), .050, .030, .55, to="uparm" + n)  # down the side of its back
+        cone("chest", (s * .055, 2.05, .02), (s * .028, 2.2, -.12), .031, .021, .03)  # neck cords
+        cone("neck", (s * .030, 2.06, -.085), (s * .048, 2.25, -.150), .014, .013, .014)
+        # Arms: long, roped, thick at the shoulder and again below the elbow
+        d = f - u
+        ball("uparm" + n, u + (s * .004, -.004, 0), (.074, .072, .078), .035)
+        cone("uparm" + n, u, f, .040, .034, .03)
+        for z, y in ((-.034, -.015), (0., .012), (.036, -.010)):  # three heads to the shoulder
+            muscle("uparm" + n, u + (s * .008, y, z), u + d * .52 + (s * .012, 0, z * .3), .057, .014, .32)
+        muscle("uparm" + n, u + d * .16 + (0, 0, -.022), f + (0, .01, -.022), .053, .014, .55)  # biceps
+        muscle("uparm" + n, u + d * .10 + (s * .006, 0, .026), f + (s * .006, .02, .026), .056, .014, .45)  # triceps
+        cone("uparm" + n, u + d * .30 + (0, 0, .062), u + d * .88 + (0, 0, .054), .010, .016, .035)  # slack skin
+        ball("forearm" + n, f + (0, 0, .018), (.036, .044, .042), .02)
+        d = h - f
+        cone("forearm" + n, f, h, .036, .029, .025, .15)
+        muscle("forearm" + n, f + (s * .018, .055, -.012), f + d * .66 + (s * .010, 0, -.012), .053, .014, .38)
+        muscle("forearm" + n, f + (s * -.018, .010, -.012), f + d * .72 + (s * -.008, 0, -.010), .049, .014, .34)
+        muscle("forearm" + n, f + (0, .0, .018), f + d * .85 + (0, 0, .016), .034, .012, .30, .15)
+        for x, z in ((.012, -.020), (-.014, -.016), (.0, .024)):  # tendons
+            cone("forearm" + n, f + d * .55 + (s * x, 0, z * .9), h + (s * x, 0, z), .010, .010, .010, .3)
+        # Hands: broad and heavy, with fingers a little too long
+        ball("hand" + n, h, (.032, .032, .040), .018, .6)
+        ball("hand" + n, h + (s * .026, -.072, -.012), (.026, .080, .062), .025, .7, roll=s * .30)
         for i in range(4):
             a = POS["finger%d%s" % (i, n)]
-            cone("hand" + n, h, a, .015, .0135, .014, .75)
-            length = (.27, .33, .335, .26)[i]
-            out = np.array([s * (.18 + .06 * i), -1, (-.16, -.05, .05, .17)[i]])
+            cone("hand" + n, h + (0, 0, -.018 + .012 * i), a, .0200, .0185, .014, .75)
+            length = (.235, .285, .290, .225)[i]
+            out = np.array([s * (.18 + .06 * i), -1, (-.18, -.05, .06, .20)[i]])
             out /= np.linalg.norm(out)
             bend = np.array([-s * .30, 0, -.12])
             b = a + out * length * .42
             c = b + (out + bend * .45) / np.linalg.norm(out + bend * .45) * length * .30
             e = c + (out + bend) / np.linalg.norm(out + bend) * length * .28
-            curve("finger%d%s" % (i, n), [a, b], .0105, .0085, .006, .85)
-            curve("finger%d%s" % (i, n), [b, c], .0085, .007, .005, .95)
-            curve("finger%d%s" % (i, n), [c, e], .0072, .0022, .004, 1.)
-            for joint, r in ((a, .0145), (b, .0125), (c, .0100)):
-                ball("finger%d%s" % (i, n), joint, r, .006, .9)
+            curve("finger%d%s" % (i, n), [a, b], .0175, .0140, .008, .85)
+            curve("finger%d%s" % (i, n), [b, c], .0145, .0115, .007, .95)
+            curve("finger%d%s" % (i, n), [c, e], .0118, .0028, .005, 1.)
+            for joint, r in ((a, .0225), (b, .0185), (c, .0145)):
+                ball("finger%d%s" % (i, n), joint, r, .008, .9)
         a = POS["thumb" + n]
-        cone("hand" + n, h, a, .015, .012, .012, .75)
-        b = a + (-s * .055, -.09, -.06)
-        c = b + (-s * .012, -.085, -.012)
-        cone("thumb" + n, a, b, .0115, .009, .006, .85)
-        cone("thumb" + n, b, c, .009, .0024, .005, 1.)
-        ball("thumb" + n, b, .0115, .006, .9)
-        # Legs
+        cone("hand" + n, h, a, .023, .021, .014, .75)
+        muscle("hand" + n, h + (0, -.01, -.02), a + (s * -.012, -.035, -.012), .026, .015, .6, .75)
+        b = a + (-s * .052, -.085, -.060)
+        c = b + (-s * .012, -.078, -.012)
+        cone("thumb" + n, a, b, .0195, .0150, .008, .85)
+        cone("thumb" + n, b, c, .0150, .0030, .006, 1.)
+        ball("thumb" + n, b, .0185, .008, .9)
+        # Legs: the thigh of something that jumps, wasted to straps over the bone
         t, k, f = POS["thigh" + n], POS["shin" + n], POS["foot" + n]
-        ball("thigh" + n, t + (s * .02, 0, 0), (.058, .062, .06), .04)
-        cone("thigh" + n, t, k, .052, .027, .04)
-        cone("thigh" + n, t + (k - t) * .1 + (0, 0, -.022), t + (k - t) * .7 + (0, 0, -.018), .032, .018, .03)
-        ball("shin" + n, k + (0, .0, -.014), (.034, .042, .034), .018)
-        cone("shin" + n, k, f, .025, .019, .025, .15)
-        cone("shin" + n, k + (0, -.05, .03), k + (0, -.27, .035), .024, .010, .03)
-        cone("shin" + n, k + (0, -.04, -.016), f + (0, .03, -.012), .011, .009, .012)  # shin ridge
-        ball("foot" + n, f + (0, -.045, .025), (.026, .034, .036), .02, .5)
-        cone("foot" + n, f + (0, -.01, -.005), f + (s * .008, -.062, -.13), .024, .020, .02, .6)
+        d = k - t
+        ball("thigh" + n, t + (s * .024, 0, 0), (.074, .080, .080), .04)
+        cone("thigh" + n, t, k, .054, .038, .03)
+        muscle("thigh" + n, t + (s * .038, .0, -.030), k + (s * .022, .035, -.018), .057, .013, .42)
+        muscle("thigh" + n, t + (s * -.016, -.02, -.036), k + (s * -.020, .030, -.018), .054, .013, .50)
+        muscle("thigh" + n, t + (s * .028, -.01, .050), k + (s * .020, -.02, .030), .053, .013, .40)
+        muscle("thigh" + n, t + (s * -.026, -.03, .042), k + (s * -.022, -.03, .028), .050, .013, .36)
+        ball("shin" + n, k + (0, .004, -.018), (.045, .054, .044), .020)
+        d = f - k
+        cone("shin" + n, k, f, .033, .026, .025, .1)
+        muscle("shin" + n, k + (s * .025, .030, .026), k + d * .60 + (s * .010, 0, .030), .050, .013, .42)  # calf, in two halves
+        muscle("shin" + n, k + (s * -.026, .030, .026), k + d * .68 + (s * -.008, 0, .030), .052, .013, .42)
+        muscle("shin" + n, k + (s * .020, -.02, -.006), k + d * .85 + (s * .012, 0, -.010), .031, .016, .30)
+        cone("shin" + n, k + d * .55 + (0, 0, .030), f + (0, -.025, .052), .016, .013, .016, .25)  # heel cord
+        cone("shin" + n, k + (0, -.04, -.026), f + (0, .03, -.018), .014, .012, .014)  # shin ridge
+        # Feet: long, flat and splayed
+        ball("foot" + n, f + (0, -.046, .036), (.036, .038, .048), .02, .5)
+        cone("foot" + n, f + (0, -.008, -.008), f + (s * .010, -.058, -.150), .036, .027, .025, .6)
         for i in range(4):
-            a = f + (s * (-.024 + .019 * i + .008), -.064, -.12)
-            b = a + (s * (-.010 + .009 * i), .008, -.055 + .006 * i)
-            curve("foot" + n, [a, b, b + (0, -.024, -.035)], .0125, .006, .006, .9)
+            a = f + (s * (-.036 + .028 * i + .008), -.064, -.145 + .008 * i)
+            b = a + (s * (-.014 + .012 * i), .010, -.068 + .007 * i)
+            cone("foot" + n, f + (s * (-.018 + .014 * i), -.030, -.05), a, .017, .016, .012, .7)
+            curve("foot" + n, [a, b], .0185, .0145, .007, .9)
+            curve("foot" + n, [b, b + (0, -.026, -.044)], .0135, .0030, .006, 1.)
+            ball("foot" + n, b, .0165, .008, .9)
     # Neck: too long, bent forward
-    curve("neck", [(0, 2.05, .0), (0, 2.14, -.075), (0, 2.22, -.165), (0, 2.29, -.225)], .050, .042, .03)
+    curve("neck", [(0, 2.05, .01), (0, 2.14, -.070), (0, 2.22, -.160), (0, 2.29, -.220)], .074, .054, .03)
     # Skull: low and flat, swept back over the neck. No forehead, no nose to speak of
     on("skull")
     ball("head", H + (0, -.022, .000), (.082, .074, .130), .03)
@@ -421,10 +468,10 @@ def build():
     """Every piece: (which, vertices, triangles)."""
     whole = lambda p: np.ones(len(p), bool)
     parts = [("core", *surface(*box)) for box in (
-        ((-.90, -.02, -.34), (.90, 2.32, .30), .0120, lambda p: ~past_neck(p, .0) & ~past_wrist(p, .0)),
+        ((-.98, -.02, -.38), (.98, 2.32, .36), .0130, lambda p: ~past_neck(p, .0) & ~past_wrist(p, .0)),
         ((-.13, 2.04, -.50), (.13, 2.56, .06), .0042, lambda p: past_neck(p, .012)),
-        ((.56, .44, -.26), (1.02, 1.12, .13), .0052, lambda p: past_wrist(p, .012)),
-        ((-1.02, .44, -.26), (-.56, 1.12, .13), .0052, lambda p: past_wrist(p, .012)),
+        ((.56, .44, -.30), (1.09, 1.12, .17), .0066, lambda p: past_wrist(p, .012)),
+        ((-1.09, .44, -.30), (-.56, 1.12, .17), .0066, lambda p: past_wrist(p, .012)),
     )]
     for name in PIECES:
         if name not in ("core", "whole"):
@@ -474,7 +521,7 @@ def finish(piece, v):
     if piece == "core":  # the nearest bones win, blended over a few centimetres
         order = np.argsort(bones, 1)[:, :4]
         d = np.take_along_axis(bones, order, 1)
-        soft = np.where(np.linalg.norm(v - (0, 1.8, 0), axis=1) < .75, .02, .009)[:, None]
+        soft = np.where(past_wrist(v), .009, np.where(np.linalg.norm(v - (0, 1.8, 0), axis=1) < .50, .026, .018))[:, None]
         w = np.exp(-(d - d[:, :1]) / soft)
         w[w < .02] = 0
         w /= w.sum(1, keepdims=True)

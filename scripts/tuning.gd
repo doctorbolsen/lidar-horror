@@ -28,6 +28,9 @@ const NOISE_RADIO := 45.0
 const NOISE_HACK_FAIL := 60.0
 ## Every switch thrown on a security board clunks.
 const NOISE_BOARD := 15.0
+## The projector in the lidar test room, over and over while it runs.
+const NOISE_PROJECTOR := 20.0
+const PROJECTOR_NOISE_EVERY := 3.5
 
 # --- Lidar ---
 const LIDAR_BEAMS_PER_SEC := 110.0
@@ -40,6 +43,9 @@ const LIDAR_COOL_TIME := 18.0
 ## Above this heat, dots start to corrupt and vanish.
 const LIDAR_CORRUPT_HEAT := 0.75
 const LIDAR_CORRUPT_DOTS := 350
+## Docked in its test room it charges and cools by itself: seconds from empty to full.
+const DOCK_CHARGE_TIME := 30.0
+const DOCK_COOL_TIME := 9.0
 
 # --- Radar ---
 const RADAR_SWEEP_TIME := 5.0
@@ -166,9 +172,9 @@ const DRAG_SPEED := 1.1
 const HANG_REST := Vector2(70.0, 160.0)
 const HANG_TIME := Vector2(6.0, 13.0)
 ## The coolant bay bursts once it has had this many seconds of chewing in all: about
-## ten minutes into a run if nobody ever disturbs it.
-const CHEW_LIMIT := 75.0
-const CHEW_REST := Vector2(80.0, 170.0)
+## three to five minutes into a run if nobody ever disturbs it.
+const CHEW_LIMIT := 34.0
+const CHEW_REST := Vector2(45.0, 95.0)
 const CHEW_TIME := Vector2(16.0, 28.0)
 const CHEW_WALK := 0.9
 const CHEW_REACH := 1.05 ## metres from the middle of it to what it bites

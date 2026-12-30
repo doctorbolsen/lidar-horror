@@ -359,26 +359,33 @@ func _fail() -> void:
 
 # --- Looks ---
 
+const SMALLER := 0.84 ## what follows is laid out on a screen of 600 by 340
+
 func _draw() -> void:
 	var c := size / 2
+	Style.housing(self, Rect2(c - Vector2(300, 170) * SMALLER, Vector2(600, 340) * SMALLER))
+	draw_set_transform(c * (1.0 - SMALLER), 0.0, Vector2.ONE * SMALLER)
 	var font := Style.DIAL
 	var box := Rect2(c - Vector2(300, 170), Vector2(600, 340))
 	var ink := GREEN.lerp(RED, slip / 0.4)
-	Style.housing(self, box)
 	draw_rect(box, Color(0.012, 0.035, 0.028))
 	for y in range(0, int(box.size.y), 4): # scan lines
 		draw_rect(Rect2(box.position + Vector2(0, y), Vector2(box.size.x, 1)), Color(0, 0, 0, 0.35))
 	draw_rect(box, ink * Color(0.5, 0.5, 0.5), false, 2.0)
-	draw_string(font, c + Vector2(-275, -132), TITLES[kind], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, ink)
+	draw_string(font, c + Vector2(-275, -132), TITLES[kind], HORIZONTAL_ALIGNMENT_LEFT, -1, 24, ink)
 	for i in locks():
 		draw_rect(Rect2(c + Vector2(-20 + i * 24, -147), Vector2(16, 16)), ink, i < lock, -1.0 if i < lock else 1.5)
 	var hurry := left < 4.0
-	draw_string(font, c + Vector2(175, -132), "%.1f s" % maxf(0.0, left), HORIZONTAL_ALIGNMENT_RIGHT, 100, 22, RED if hurry else ink)
+	draw_string(font, c + Vector2(175, -132), "%.1f s" % maxf(0.0, left), HORIZONTAL_ALIGNMENT_RIGHT, 100, 24, RED if hurry else ink)
 	draw_rect(Rect2(c + Vector2(-275, -118), Vector2(550 * clampf(left / Tuning.HACK_TIMES[kind], 0.0, 1.0), 3)), RED if hurry else ink * Color(0.6, 0.6, 0.6))
 	var help: String = HELP[kind].format(Settings.names())
-	var px := mini(14, int(14 * 550.0 / Style.wide_of(help, 14, font))) # long key names must fit too
-	draw_string(font, c + Vector2(-275, 142), help, HORIZONTAL_ALIGNMENT_LEFT, -1, px, GREEN * Color(0.75, 0.75, 0.75))
-	draw_string(font, c + Vector2(-275, 160), "[Esc] STEP AWAY", HORIZONTAL_ALIGNMENT_LEFT, 550, 12, GREEN * Color(0.5, 0.5, 0.5))
+	if Style.wide_of(help, 14, font) > 550.0: # the last of it goes under the rest, opposite the way out
+		var cut := help.rfind("     ") if help.contains("     ") else help.rfind("   ")
+		draw_string(font, c + Vector2(-275, 158), help.substr(cut).strip_edges(), HORIZONTAL_ALIGNMENT_RIGHT, 550, 15, GREEN * Color(0.75, 0.75, 0.75))
+		help = help.left(cut)
+	var px := mini(16, int(16 * 550.0 / Style.wide_of(help, 16, font))) # long key names must fit too
+	draw_string(font, c + Vector2(-275, 138), help, HORIZONTAL_ALIGNMENT_LEFT, -1, px, GREEN * Color(0.75, 0.75, 0.75))
+	draw_string(font, c + Vector2(-275, 158), "[Esc] STEP AWAY", HORIZONTAL_ALIGNMENT_LEFT, 550, 15, GREEN * Color(0.6, 0.6, 0.6))
 	match kind:
 		Kind.NEEDLE: _draw_needle(c)
 		Kind.MEMORY: _draw_memory(c)
@@ -407,12 +414,12 @@ func _draw_memory(c: Vector2) -> void:
 	if showing >= 0.5 and fmod(showing, 0.5) < 0.36:
 		lit = sequence[mini(int(showing / 0.5) - 1, sequence.size() - 1)]
 	for i in 4:
-		var p := c + Vector2(0, 5) + Vector2(STEPS[i]) * Vector2(82, 62)
+		var p := c + Vector2(0, -6) + Vector2(STEPS[i]) * Vector2(82, 62)
 		var on := lit == i
 		draw_colored_polygon(_arrow(p, i, 34), GREEN if on else DIM)
 		draw_polyline(_arrow(p, i, 34), GREEN * Color(0.6, 0.6, 0.6), 1.5)
 	for i in sequence.size():
-		draw_circle(c + Vector2((i - (sequence.size() - 1) / 2.0) * 22, 118), 6, GREEN if i < entered else DIM)
+		draw_circle(c + Vector2((i - (sequence.size() - 1) / 2.0) * 22, 109), 6, GREEN if i < entered else DIM)
 	draw_string(Style.DIAL, c + Vector2(130, -70), "OBSERVE" if showing >= 0.0 else "REPEAT", HORIZONTAL_ALIGNMENT_RIGHT, 145, 16, GREEN if showing < 0.0 else Color(1, 0.7, 0.3))
 
 func _arrow(p: Vector2, way: int, r: float) -> PackedVector2Array:
