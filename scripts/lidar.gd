@@ -13,6 +13,7 @@ var heat := 0.0
 var spread := 0.45
 var glitching := false
 var _debt := 0.0
+var _on_entity := 0 ## beams that hit it and have not been reported yet
 var _crank_noise := 0.0
 var _corrupt_in := 0.0
 var _glitches: Array[Dictionary] = []
@@ -61,6 +62,9 @@ func tick(dt: float, firing: bool, cranking: bool) -> void:
 		while _debt >= 1.0:
 			_debt -= 1.0
 			_fire()
+		if _on_entity > 0 and Engine.get_physics_frames() % 6 == 0:
+			player.game.report_scan(player.global_position, _on_entity)
+			_on_entity = 0
 		if Engine.get_physics_frames() % 5 == 0:
 			Sfx.play("tick", -26.0, randf_range(0.9, 1.2))
 	else:
@@ -101,6 +105,8 @@ func _fire() -> void:
 		if depth < from.distance_to(end):
 			end = from + dir * depth
 			hit = smoke
+	if hit and hit.collider is Monster:
+		_on_entity += 1
 	# Water swallows the beam: a puddle shows up as a hole in the scanned floor.
 	if hit and not (end.y < 0.05 and player.game.facility.in_puddle(end)):
 		add_dot(end)

@@ -44,6 +44,20 @@ func _ready() -> void:
 	var r := f.rooms[0].rect
 	await stand(f.cell_pos(r.position), f.cell_pos(r.end - Vector2i.ONE))
 	await snap("office")
+	await stand(f.cell_pos(r.position + Vector2i.ONE), f.cell_pos(r.position))
+	await snap("office2")
+	# The entity as the lidar sees it
+	var hall := f.cell_pos(f.exit_cell)
+	g.monster.global_position = hall + Vector3(0.3, 0, -5)
+	g.monster.look_at(hall)
+	g.monster.body.walk(0.4, 0.3, false, false)
+	g.monster.body.fit_hulls()
+	await stand(hall, g.monster.global_position)
+	g.player.lidar.spread = 0.4
+	scan(9000)
+	await snap("entity_scan")
+	g.player.lidar.spread = 0.75
+	g.player.lidar.mm.visible_instance_count = 0
 	# A hallway blast door, scanned while closed and then lit
 	var d: BlastDoor = f.blast_doors[0]
 	for o in f.blast_doors:
@@ -101,4 +115,13 @@ func _ready() -> void:
 	g.player.cam.rotation.x = -0.2
 	await wait(3.0)
 	print("fps alarm ", Engine.get_frames_per_second())
+	# Being caught
+	f.set_red_lights(false)
+	g.player.lidar.mm.visible_instance_count = 0
+	await wait(2.5)
+	g.monster.global_position = g.player.global_position + Vector3(0.2, 0, -1.2)
+	g.monster.set_physics_process(true)
+	g.catch_player(g.player)
+	await wait(0.4)
+	await snap("caught")
 	get_tree().quit()

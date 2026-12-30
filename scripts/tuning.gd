@@ -24,6 +24,8 @@ const NOISE_BUMP := 18.0
 const NOISE_CRANK := 12.0
 const NOISE_RADIO := 45.0
 const NOISE_HACK_FAIL := 60.0
+## Every switch thrown on a security board clunks.
+const NOISE_BOARD := 15.0
 
 # --- Lidar ---
 const LIDAR_BEAMS_PER_SEC := 110.0
@@ -58,18 +60,43 @@ const TOOL_SWAP_TIME := 0.8
 const ENTITY_WANDER_SPEED := 1.3
 const ENTITY_SLOW := 1.4
 const ENTITY_FAST := 4.4
-const ENTITY_CHASE_SPEED := 4.5
+## A chase starts slower than your sprint and ends faster: break away early.
+const ENTITY_CHASE_SPEED := 3.8
+const ENTITY_CHASE_GAIN := 0.2 ## metres per second, every second
+const ENTITY_CHASE_TOP := 5.6
+## Once the exit is open it holds one speed instead.
+const ENTITY_ESCAPE_CHASE := 4.5
 const ENTITY_RAMPAGE_SPEED := 5.2
 ## Seconds for a full aggression bar to calm down to nothing.
 const ENTITY_CALM_TIME := 100.0
 const SIGHT_DARK := 4.5
 const SIGHT_DARK_CROUCHED := 2.6
+## Once it is chasing you it is harder to shake off.
+const SIGHT_CHASE := 6.0
+const SIGHT_CHASE_CROUCHED := 3.2
 const SIGHT_OFFICE := 9.0
 const SIGHT_RED_LIGHT := 18.0
 const LOSE_SIGHT_TIME := 3.0
 const KILL_RANGE := 1.3
 ## Chance that an idle wander drifts towards the player's part of the map.
 const WANDER_BIAS := 0.45
+## Chance that it wanders to a security office instead.
+const WANDER_OFFICE := 0.25
+## Every panel lost makes it worse. With all but the last gone it never calms
+## below this much aggression.
+const MENACE_AGGRESSION := 0.45
+
+# --- Stalking: it goes silent, its heart stops, and it comes to wait near you ---
+const STALK_RANGE := 40.0
+const STALK_SPEED := 2.0
+const STALK_TIME := 32.0
+## Seconds between stalks: with every panel up, and with only one left.
+const STALK_REST := 60.0
+const STALK_REST_LATE := 28.0
+
+# --- It feels the lidar: beams on its body add up, and fade at this rate ---
+const SCAN_LIMIT := 24.0
+const SCAN_FADE := 3.0
 
 # --- Speakers (measured along the corridors, not through walls) ---
 const LURE_PATH := 44.0
@@ -111,6 +138,8 @@ const FLICKER_MAX := 90.0
 # --- World ---
 const EVENT_MIN := 35.0
 const EVENT_MAX := 80.0
+## Share of the blue floor strips in an office that still work.
+const OFFICE_LIT := 0.3
 const BATTERIES := 9
 const MACHINES := 4
 const ESCAPE_HEAD_START := 6.0

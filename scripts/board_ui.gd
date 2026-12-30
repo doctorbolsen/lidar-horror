@@ -34,6 +34,7 @@ func toggle(i: int) -> void:
 	else:
 		return
 	Sfx.play("swap", -8.0)
+	game.player.make_noise(Tuning.NOISE_BOARD)
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not visible or (game.state != Game.State.PLAY or game.paused):

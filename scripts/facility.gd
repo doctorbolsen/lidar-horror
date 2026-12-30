@@ -491,12 +491,15 @@ func _security_office(room: Room, index: int) -> void:
 	_desk(_corner_pos(room.rect.position + Vector2i.ONE))
 	_floor_strips(room)
 
-## The only light in an office: dim blue strips along the foot of every wall.
+## The only light in an office: a few dim blue strips along the foot of the walls.
 func _floor_strips(room: Room) -> void:
 	var blue := Color(0.12, 0.35, 1.0)
+	var dead := StandardMaterial3D.new()
+	dead.albedo_color = Color(0.05, 0.06, 0.07)
+	var working := 0
 	var glow := StandardMaterial3D.new()
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow.albedo_color = Color(0.1, 0.3, 0.85)
+	glow.albedo_color = Color(0.05, 0.16, 0.5)
 	for x in room.rect.size.x:
 		for y in room.rect.size.y:
 			var c := room.rect.position + Vector2i(x, y)
@@ -511,15 +514,18 @@ func _floor_strips(room: Room) -> void:
 				if room_of.has(n) and is_open(c, n):
 					var jamb := (CELL - DOOR_W - WALL_T) / 2
 					bits = [[-(DOOR_W + jamb) / 2, jamb], [(DOOR_W + jamb) / 2, jamb]]
+				# Most strips burnt out long ago; at least one still works.
+				var works := bits.size() == 1 and (working == 0 or randf() < Tuning.OFFICE_LIT)
 				for bit: Array in bits:
-					Props.mesh(self, foot + line * bit[0], line * bit[1] + out.abs() * 0.03 + Vector3.UP * 0.04, glow)
-				if bits.size() > 1:
+					Props.mesh(self, foot + line * bit[0], line * bit[1] + out.abs() * 0.03 + Vector3.UP * 0.04, glow if works else dead)
+				if not works:
 					continue
+				working += 1
 				var l := OmniLight3D.new()
 				l.light_color = blue
-				l.light_energy = 1.8
+				l.light_energy = 0.9
 				l.light_size = 0.4
-				l.omni_range = 4.5
+				l.omni_range = 3.4
 				l.omni_attenuation = 1.4
 				l.shadow_enabled = true
 				l.distance_fade_enabled = true

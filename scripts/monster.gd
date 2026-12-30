@@ -1,9 +1,10 @@
 class_name Monster
 extends AnimatableBody3D
 ## The entity. Reactive rather than clever: it follows sounds, chases what it
-## sees, and goes berserk when a speaker is blaring.
+## sees, and goes berserk when a speaker is blaring. Now and then it falls silent
+## and stalks, and it feels the lidar on its skin.
 
-enum S { WANDER, INVESTIGATE, SEARCH, CHASE, LURED, RAMPAGE, SMASH, TO_EXIT, CAMP }
+enum S { WANDER, INVESTIGATE, SEARCH, CHASE, LURED, RAMPAGE, SMASH, TO_EXIT, CAMP, STALK }
 
 var game: Game
 var fac: Facility
@@ -15,9 +16,11 @@ var unseen := 0.0
 var timer := 0.0
 var speaker: Speaker = null
 var lost_speakers := {} ## speakers it can hear but not pin down (echoes)
-var stride := 0.0
-var limbs: Array[Node3D] = []
-var eyes := StandardMaterial3D.new()
+var _was := Vector3.ZERO ## position last frame
+var body := EntityBody.new()
+var chasing := 0.0 ## seconds into the current chase
+var stalk_rest := Tuning.STALK_REST
+var scanned := 0.0 ## how much lidar it has felt lately
 var growl: AudioStreamPlayer3D
 var bash_wait := 0.0
 var prey: Player = null ## who it is chasing
@@ -30,7 +33,8 @@ func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 0
 	add_to_group("radar_contact")
-	_build_body()
+	add_child(body)
+	body.setup(self)
 	growl = Sfx.loop_at("growl", self, -4.0, 22.0)
 	growl.position.y = 2.0
 	growl.play()
@@ -42,30 +46,6 @@ func _ready() -> void:
 	for s in fac.speakers:
 		s.turned_on.connect(_on_speaker)
 
-func _build_body() -> void:
-	var skin := StandardMaterial3D.new()
-	skin.albedo_color = Color(0.16, 0.13, 0.13)
-	Props.box(self, Vector3(0, 1.55, 0), Vector3(0.45, 0.9, 0.28), skin)
-	Props.box(self, Vector3(0, 2.3, -0.08), Vector3(0.26, 0.42, 0.3), skin)
-	eyes.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	eyes.albedo_color = Color.BLACK
-	for x: float in [-0.07, 0.07]:
-		Props.mesh(self, Vector3(x, 2.36, -0.24), Vector3(0.035, 0.02, 0.02), eyes)
-	for x: float in [-0.32, 0.32, -0.13, 0.13]:
-		var arm := absf(x) > 0.2
-		var pivot := Node3D.new()
-		pivot.position = Vector3(x, 1.95 if arm else 1.1, 0)
-		add_child(pivot)
-		var length := 1.35 if arm else 1.1
-		Props.mesh(pivot, Vector3(0, -length / 2, 0), Vector3(0.1, length, 0.12), skin)
-		limbs.append(pivot)
-		var c := CollisionShape3D.new()
-		var b := BoxShape3D.new()
-		b.size = Vector3(0.1, length, 0.12)
-		c.shape = b
-		c.position = pivot.position + Vector3(0, -length / 2, 0)
-		add_child(c)
-
 # --- Senses ---
 
 func hear(pos: Vector3, radius: float, _by_player: bool) -> void:
@@ -74,7 +54,9 @@ func hear(pos: Vector3, radius: float, _by_player: bool) -> void:
 	if global_position.distance_to(pos) > radius:
 		return # too far away for a noise this quiet
 	aggression = minf(1.0, aggression + 0.02 + radius / 150.0)
-	if state in [S.WANDER, S.INVESTIGATE, S.SEARCH]:
+	if state == S.STALK:
+		target = pos # it knows where you are now, and stays quiet
+	elif state in [S.WANDER, S.INVESTIGATE, S.SEARCH]:
 		target = pos
 		state = S.INVESTIGATE
 
@@ -99,10 +81,12 @@ func can_see(p: Player) -> bool:
 	var eye := global_position + Vector3.UP * 2.2
 	var d := global_position.distance_to(p.global_position)
 	var reach := Tuning.SIGHT_DARK_CROUCHED if p.crouching else Tuning.SIGHT_DARK
+	if state == S.CHASE:
+		reach = Tuning.SIGHT_CHASE_CROUCHED if p.crouching else Tuning.SIGHT_CHASE
 	if fac.lights_on: # alarm, or an emergency light flicker
 		reach = Tuning.SIGHT_RED_LIGHT
 	elif fac.in_office(p.global_position):
-		reach = Tuning.SIGHT_OFFICE
+		reach = maxf(reach, Tuning.SIGHT_OFFICE)
 	if d > reach:
 		return false
 	var q := PhysicsRayQueryParameters3D.create(eye, p.cam.global_position, 1)
@@ -111,12 +95,17 @@ func can_see(p: Player) -> bool:
 # --- Brain ---
 
 func _physics_process(dt: float) -> void:
+	body.bow = 1.0 if game.state == Game.State.DEAD else 0.0
+	if game.state == Game.State.DEAD:
+		body.walk(0.0, dt, true, false) # still moving as the picture fades
 	if game.state != Game.State.PLAY:
 		return
 	if not multiplayer.is_server():
 		_follow_network(dt)
 		return
-	aggression = maxf(0.0, aggression - dt / Tuning.ENTITY_CALM_TIME)
+	aggression = maxf(menace() * Tuning.MENACE_AGGRESSION, aggression - dt / Tuning.ENTITY_CALM_TIME)
+	scanned = maxf(0.0, scanned - dt * Tuning.SCAN_FADE)
+	stalk_rest -= dt
 	timer -= dt
 	var seen := look()
 	if seen:
@@ -125,6 +114,7 @@ func _physics_process(dt: float) -> void:
 		unseen = 0.0
 		if state != S.CHASE:
 			state = S.CHASE
+			chasing = 0.0
 			speaker = null
 			aggression = 1.0
 			game.world_sound("screech", global_position, 6.0, 50.0)
@@ -140,11 +130,12 @@ func _physics_process(dt: float) -> void:
 				state = S.TO_EXIT
 		else:
 			_check_speakers()
-	eyes.albedo_color = Color(0.8, 0.05, 0.02) if state == S.CHASE else Color.BLACK
 
 	match state:
 		S.WANDER:
-			if move_to(target, Tuning.ENTITY_WANDER_SPEED, dt):
+			if stalk_rest <= 0.0 and _start_stalk():
+				pass
+			elif move_to(target, Tuning.ENTITY_WANDER_SPEED, dt):
 				_new_wander()
 		S.INVESTIGATE:
 			if move_to(target, lerpf(Tuning.ENTITY_SLOW, Tuning.ENTITY_FAST, aggression), dt):
@@ -155,12 +146,18 @@ func _physics_process(dt: float) -> void:
 				_new_wander()
 			elif move_to(target, lerpf(Tuning.ENTITY_SLOW, 3.0, aggression), dt):
 				target = fac.cell_pos(fac.random_cell_near(fac.cell_of(global_position), 1))
+		S.STALK:
+			# Creep close, then stand in the dark and wait.
+			move_to(target, Tuning.STALK_SPEED, dt)
+			if timer <= 0.0:
+				_end_stalk()
 		S.CHASE:
 			unseen += dt
+			chasing += dt
 			# For a moment after losing sight it still knows which way you went.
 			if unseen < 0.8 and prey in game.living():
 				last_seen = prey.global_position
-			var there := move_to(last_seen, Tuning.ENTITY_CHASE_SPEED, dt)
+			var there := move_to(last_seen, chase_speed(), dt)
 			if unseen > Tuning.LOSE_SIGHT_TIME or (there and unseen > 1.0):
 				if game.escaping:
 					state = S.TO_EXIT
@@ -187,7 +184,7 @@ func _physics_process(dt: float) -> void:
 				state = S.CAMP
 		S.CAMP:
 			rotation.y += dt * 0.8
-	_animate()
+	_animate(dt)
 
 ## A blaring speaker overrides everything except a player in plain sight.
 func _check_speakers() -> void:
@@ -224,13 +221,56 @@ func _smash_nearby_panels() -> void:
 			game.world_sound("smash", p.global_position, 6.0, 60.0)
 			game.entity_broke_panel(p.index)
 
+## 0 with every panel up, 1 once they are all down.
+func menace() -> float:
+	return 1.0 - float(game.panels_left) / maxi(1, fac.panels.size())
+
+func chase_speed() -> float:
+	if game.escaping:
+		return Tuning.ENTITY_ESCAPE_CHASE
+	return minf(Tuning.ENTITY_CHASE_TOP, Tuning.ENTITY_CHASE_SPEED + chasing * Tuning.ENTITY_CHASE_GAIN)
+
+## Go quiet and head for somewhere right beside a survivor.
+func _start_stalk() -> bool:
+	stalk_rest = 5.0 # nobody in range: try again soon
+	var near := game.living().filter(func(p: Player) -> bool: return fac.path_distance(global_position, p.global_position) < Tuning.STALK_RANGE)
+	if near.is_empty():
+		return false
+	var p: Player = near.pick_random()
+	target = fac.cell_pos(fac.random_cell_near(fac.cell_of(p.global_position), 1))
+	state = S.STALK
+	timer = Tuning.STALK_TIME
+	stalk_rest = timer + lerpf(Tuning.STALK_REST, Tuning.STALK_REST_LATE, menace()) * randf_range(0.7, 1.3)
+	return true
+
+func _end_stalk() -> void:
+	state = S.WANDER
+	_new_wander()
+
+## Beams on its skin. Glimpse it and it only stirs; keep it lit and it comes.
+func feel_scan(from: Vector3, beams: int) -> void:
+	if state not in [S.WANDER, S.INVESTIGATE, S.SEARCH, S.STALK]:
+		return
+	var before := scanned
+	scanned += beams
+	if scanned >= Tuning.SCAN_LIMIT:
+		scanned = 0.0
+		aggression = 1.0
+		state = S.INVESTIGATE
+		target = from
+		game.world_sound("screech", global_position, 4.0, 55.0, 0.85)
+	elif before < Tuning.SCAN_LIMIT / 2 and scanned >= Tuning.SCAN_LIMIT / 2:
+		game.world_sound("screech", global_position, -10.0, 30.0, 0.45)
+
 func _start_search() -> void:
 	state = S.SEARCH
 	timer = 5.0 + 7.0 * aggression
 	target = global_position
 
 func _new_wander() -> void:
-	if randf() < Tuning.WANDER_BIAS and not game.living().is_empty():
+	if randf() < Tuning.WANDER_OFFICE:
+		target = fac.cell_pos(fac.cell_of(fac.boards.pick_random().global_position))
+	elif randf() < Tuning.WANDER_BIAS and not game.living().is_empty():
 		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(game.living().pick_random().global_position), 4))
 	else:
 		target = fac.cell_pos(fac.random_cell())
@@ -264,7 +304,7 @@ func move_to(p: Vector3, speed: float, dt: float) -> bool:
 		var barrier := fac.blast_door_at(a, next)
 		if barrier:
 			# Idle or searching, it turns back. With a purpose, it breaks through.
-			if state == S.WANDER or state == S.SEARCH:
+			if state in [S.WANDER, S.SEARCH, S.STALK]:
 				return true
 			goal = fac.cell_pos(a).lerp(fac.cell_pos(next), 0.3)
 			if global_position.distance_to(goal) < 0.2:
@@ -283,13 +323,10 @@ func move_to(p: Vector3, speed: float, dt: float) -> bool:
 	global_position += step
 	if to.length() > 0.05:
 		rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), minf(1.0, dt * 8.0))
-	_stomp(step.length())
 	return false
 
-func _stomp(moved: float) -> void:
-	stride += moved
-	if stride > 1.3:
-		stride = 0.0
+func _stomp() -> void:
+	if state != S.STALK:
 		Sfx.play_at("stomp", self, global_position, 0.0, 26.0, randf_range(0.85, 1.05))
 		if fac.in_puddle(global_position): # water gives it away too
 			Sfx.play_at("splash", self, global_position, 0.0, 26.0, 0.7)
@@ -298,11 +335,18 @@ func _follow_network(dt: float) -> void:
 	var from := global_position
 	global_position = net_pos if from.distance_to(net_pos) > 5.0 else from.lerp(net_pos, minf(1.0, dt * 12.0))
 	rotation.y = lerp_angle(rotation.y, net_yaw, minf(1.0, dt * 12.0))
-	eyes.albedo_color = Color(0.8, 0.05, 0.02) if state == S.CHASE else Color.BLACK
-	_stomp(from.distance_to(global_position))
-	_animate()
+	_animate(dt)
 
-func _animate() -> void:
-	var swing := sin(stride / 1.3 * TAU) * 0.5
-	for i in limbs.size():
-		limbs[i].rotation.x = swing * (1.0 if i % 3 == 0 else -1.0)
+func _animate(dt: float) -> void:
+	# While stalking it has no footsteps, no breath and no heartbeat.
+	var silent := state == S.STALK
+	if silent == is_in_group("radar_contact"):
+		if silent:
+			remove_from_group("radar_contact")
+		else:
+			add_to_group("radar_contact")
+		growl.stream_paused = silent
+	var moved := _was.distance_to(global_position)
+	_was = global_position
+	if body.walk(minf(moved, 0.5), dt, state in [S.CHASE, S.RAMPAGE, S.SMASH], silent):
+		_stomp()

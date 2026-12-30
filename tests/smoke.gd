@@ -1,7 +1,7 @@
 extends Node
 ## Rules check. Run everything:
 ##   godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn
-## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, systems, doors, finish)
+## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, hunt, systems, doors, finish)
 var g: Game
 var failures := 0
 
@@ -33,7 +33,7 @@ func until(cond: Callable, secs: float) -> bool:
 func _ready() -> void:
 	var parts := OS.get_cmdline_user_args()
 	if parts.is_empty():
-		parts = PackedStringArray(["maps", "player", "entity", "systems", "doors", "finish"])
+		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish"])
 	for part in parts:
 		await call("_" + part)
 	print("RESULT %s: %d failure(s)" % [" ".join(parts), failures])
@@ -321,6 +321,101 @@ func _entity() -> void:
 	g.request_speaker(far.index, false)
 	await frames(2)
 	check(g.monster.state == Monster.S.SEARCH, "switching it off calms it")
+
+## Its advantages: stalking, feeling the lidar, longer chases, growing menace.
+func _hunt() -> void:
+	await fresh()
+	var f := g.facility
+	var m := g.monster
+	g.player.set_physics_process(false)
+	# Out of sight round a corner, but within stalking range
+	var start := f.cell_pos(f.exit_cell)
+	g.player.global_position = start
+	m.global_position = _cell_at(start, 28.0)
+	m.state = Monster.S.WANDER
+	m.stalk_rest = 0.0
+	await frames(3)
+	check(m.state == Monster.S.STALK and not m.is_in_group("radar_contact") and m.growl.stream_paused, "stalking: silent and off the radar")
+	g.player.alive = false # let it settle without noticing anybody
+	var goal := m.target
+	check(await until(func() -> bool: return m.global_position.distance_to(goal) < 0.5, 28.0), "it comes to wait beside you")
+	NoiseBus.emit_noise(m.global_position + Vector3(4, 0, 0), 15.0)
+	check(m.state == Monster.S.STALK, "a noise does not make it give itself away")
+	m.timer = 0.0
+	await frames(3)
+	check(m.state == Monster.S.WANDER and m.is_in_group("radar_contact") and m.stalk_rest > 40.0, "then it gives up and can be heard again")
+	# Lidar on its body
+	m.set_physics_process(false)
+	m.global_position = start + Vector3(0, 0, -5)
+	m.body.fit_hulls()
+	await frames(2)
+	g.player.lidar.spread = 0.1
+	for i in 200:
+		g.player.lidar._fire()
+	var on := g.player.lidar._on_entity
+	var tall := Array(g.player.lidar.pos.slice(0, 200)).filter(func(p: Vector3) -> bool: return absf(p.z - m.global_position.z) < 1.0)
+	check(on > 20 and on < 190 and not tall.is_empty(), "lidar traces its body (%d of 200 beams hit)" % on)
+	m.state = Monster.S.WANDER
+	m.feel_scan(start, 8)
+	check(m.state == Monster.S.WANDER, "a glimpse is safe")
+	m.feel_scan(start, 20)
+	check(m.state == Monster.S.INVESTIGATE and m.target == start and m.aggression == 1.0, "holding the lidar on it brings it to you")
+	# Menace
+	g.player.alive = true
+	m.state = Monster.S.INVESTIGATE
+	for p in f.panels.slice(1):
+		g.report_hack(p.index, true)
+	m.aggression = 0.0
+	m.target = m.global_position + Vector3(0, 0, -30)
+	g.player.alive = false
+	m.set_physics_process(true)
+	await frames(2)
+	check(m.aggression > 0.25, "fewer panels: it never fully calms (%.2f)" % m.aggression)
+	# Offices are on its rounds
+	var visits := 0
+	for i in 200:
+		m._new_wander()
+		if f.in_office(m.target):
+			visits += 1
+	check(visits > 40, "it checks the offices (%d of 200 trips)" % visits)
+	g.player.alive = true
+	# Sprinting away down a straight hall
+	for delay: float in [0.3, 1.6]:
+		var caught := 0
+		for go in 4:
+			if await _sprint_away(delay):
+				caught += 1
+		check(caught <= 1 if delay < 1.0 else caught >= 3, "sprint after %.1f s: caught %d of 4 times" % [delay, caught])
+
+## A dead straight sprint from 4.4 m away. True if it catches the player.
+func _sprint_away(delay: float) -> bool:
+	var f: Facility
+	var from := Vector2i.ZERO
+	var dir := Vector2i.ZERO
+	while dir == Vector2i.ZERO:
+		await fresh()
+		f = g.facility
+		for c in f.cells:
+			for d: Vector2i in Facility.DIRS:
+				var free := true
+				for i in 10:
+					if not f.room_of.has(c + d * (i + 1)) or not f.is_open(c + d * i, c + d * (i + 1)):
+						free = false
+						break
+				if free:
+					from = c
+					dir = d
+	var way := Vector3(dir.x, 0, dir.y)
+	g.monster.global_position = f.cell_pos(from)
+	g.player.global_position = f.cell_pos(from) + way * 4.4
+	g.player.look_at(g.player.global_position + way)
+	await get_tree().create_timer(delay).timeout
+	Input.action_press("sprint")
+	Input.action_press("forward")
+	await until(func() -> bool: return g.state == Game.State.DEAD or g.monster.state != Monster.S.CHASE, 6.5)
+	Input.action_release("sprint")
+	Input.action_release("forward")
+	return g.state == Game.State.DEAD
 
 func _systems() -> void:
 	await fresh()

@@ -315,6 +315,15 @@ func _noise(pos: Vector3, radius: float) -> void:
 	if state == State.PLAY:
 		NoiseBus.emit_noise(pos, radius, true)
 
+## Tell the host's entity that this player's lidar is touching it.
+func report_scan(pos: Vector3, beams: int) -> void:
+	_scanned.rpc_id(1, pos, beams)
+
+@rpc("any_peer", "call_local", "reliable")
+func _scanned(pos: Vector3, beams: int) -> void:
+	if state == State.PLAY and not escaping:
+		monster.feel_scan(pos, beams)
+
 ## A sound made by this player that teammates can hear too.
 func shared_sound(id: String, pos: Vector3, db: float, here := true) -> void:
 	if here:
@@ -559,6 +568,11 @@ func _player_caught(id: int) -> void:
 	hack.close()
 	board.close()
 	dead_for = 0.0
+	# It turns to you, and you to it.
+	var to := player.global_position - monster.global_position
+	monster.rotation.y = atan2(-to.x, -to.z)
+	monster.net_yaw = monster.rotation.y
+	monster.body.fury = 1.0
 	player.cam.look_at(monster.global_position + Vector3.UP * 2.2)
 	var lamp := OmniLight3D.new()
 	lamp.light_color = Color(1, 0.2, 0.15)

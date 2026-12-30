@@ -17,6 +17,8 @@ UDP port 24565, or everyone can use a VPN such as Tailscale.
 - `scripts/game.gd`: menus, networking, winning and losing
 - `scripts/facility.gd`: building generation, puddles, smoke, lights
 - `scripts/monster.gd`: entity behaviour
+- `scripts/entity_body.gd`, `shaders/flesh.gdshader`: how the entity looks and moves
+- `tools/make_entity.py`: sculpts the entity into `models/` (needs numpy)
 - `scripts/random_events.gd`: radio bursts, ghost echoes, light flickers, door faults
 - `scripts/blast_door.gd`: blast doors
 - `scripts/looks.gd`, `shaders/`: materials, fog and ambient occlusion
@@ -26,3 +28,4 @@ UDP port 24565, or everyone can use a VPN such as Tailscale.
 ## Checks
 
 `tests/run.sh` runs everything, including a three-player co-op session.
+`tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.
