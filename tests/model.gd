@@ -39,4 +39,14 @@ func _ready() -> void:
 		await get_tree().create_timer(0.15).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(out.path_join("model_%s.png" % v[0]))
+	for t: float in [0.4, 1.2, 1.5, 1.66]:
+		body.fury = 1.0
+		body.kill = t
+		body.walk(0.0, 0.016, true, false)
+		cam.look_at_from_position(Vector3(2.0, 2.0, -1.0), Vector3(0, 2.0, -0.35))
+		await get_tree().create_timer(0.1).timeout
+		body.kill = t
+		body.walk(0.0, 0.016, true, false)
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(out.path_join("model_kill%d.png" % int(t * 100)))
 	get_tree().quit()

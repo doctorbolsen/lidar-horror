@@ -6,9 +6,9 @@ var font: Font
 
 const CONTROLS := [
 	"WASD  move          Shift  sprint (loud)          Ctrl / C  crouch (silent)",
-	"1  lidar     2  radar     3  pinger (co-op)     Q  swap          Hold left mouse  use tool",
-	"Hold R  crank the lidar (noisy)          Mouse wheel  beam spread",
-	"E  interact (hold to crank blast doors)          Esc  pause",
+	"1  lidar     2  radar     3  pinger (co-op)     4  emergency flash     Q  swap          Hold left mouse  use tool",
+	"Hold R  crank the lidar or the flash (noisy)          Mouse wheel  beam spread",
+	"E  interact (hold to crank blast doors)          Esc  pause          F1  god mode (testing)",
 ]
 
 func _ready() -> void:
@@ -58,14 +58,22 @@ func _draw() -> void:
 				_controls(size.y * 0.42)
 				_text("Esc to resume     X to leave", size.y * 0.8, 18, Color(0.7, 0.7, 0.7))
 		Game.State.DEAD:
-			draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, clampf(end_time - 0.9, 0, 1)))
-			if end_time > 1.6:
+			draw_rect(Rect2(Vector2.ZERO, size), _death_black())
+			if end_time > (Tuning.KILL_TIME if _dying() else 1.6):
 				_text("IT FOUND YOU" if not game.co_op() else "IT FOUND ALL OF YOU", size.y * 0.42, 48, Color(0.8, 0.1, 0.08))
 				_text(_again(), size.y * 0.58, 18, Color(0.7, 0.7, 0.7))
 		Game.State.WON:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, clampf(end_time, 0, 1)))
 			_text("YOU GOT OUT", size.y * 0.42, 48, Color.BLACK)
 			_text("%d:%02d     %s" % [int(game.run_time) / 60, int(game.run_time) % 60, _again()], size.y * 0.58, 18, Color(0.2, 0.2, 0.2))
+
+## True while the kill scene on this screen is what ended the run.
+func _dying() -> bool:
+	return game.kill_clock >= 0.0 and game.kill_clock - end_time < 0.5
+
+func _death_black() -> Color:
+	var cut := 1.0 if game.kill_clock > Tuning.KILL_BITE + 0.14 else 0.0
+	return Color(0, 0, 0, cut if _dying() else clampf(end_time - 0.3, 0, 1))
 
 func _again() -> String:
 	return "Enter for a new facility     Esc for menu" if game.multiplayer.is_server() else "Waiting for the host     Esc for menu"
@@ -80,8 +88,8 @@ func _addresses() -> PackedStringArray:
 
 func _draw_spectator() -> void:
 	var who := game.watching()
-	if game.dead_for < 2.0 and not game.player.escaped:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, clampf(game.dead_for - 0.9, 0, 1)))
+	if game.dead_for < Tuning.KILL_TIME + 0.6 and not game.player.escaped:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 1.0 if game.dead_for > Tuning.KILL_BITE + 0.14 else 0.0))
 		return
 	_text("YOU ESCAPED" if game.player.escaped else "YOU ARE DEAD", size.y * 0.1, 26, Color(0.8, 0.8, 0.8))
 	if who:
@@ -95,6 +103,12 @@ func _controls(y: float) -> void:
 
 func _draw_play() -> void:
 	var p := game.player
+	if game.kill_clock >= 0.0: # god mode: the scene plays, then lets you go
+		if game.kill_clock > Tuning.KILL_BITE + 0.14:
+			draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK)
+		return
+	if game.god:
+		_draw_god()
 	var c := size / 2
 	for contact in p.radar.contacts:
 		var fade: float = 1.0 - contact.age / contact.life
@@ -111,6 +125,10 @@ func _draw_play() -> void:
 		_bar(base, "charge" if p.lidar.charge > 0.0 else "charge: hold R to crank", p.lidar.charge, Color.WHITE)
 		var hot := p.lidar.heat > Tuning.LIDAR_CORRUPT_HEAT
 		_bar(base + Vector2(0, 32), "OVERHEATING: SCAN DATA CORRUPTING" if p.lidar.glitching else "heat", p.lidar.heat, Color(1, 0.35, 0.2) if hot else Color(0.7, 0.55, 0.3))
+	elif p.tool == Player.Tool.FLASH:
+		var amber := Color(1.0, 0.65, 0.25)
+		draw_string(font, base + Vector2(0, -30), "EMERGENCY FLASH", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, amber)
+		_bar(base, "ready: one shot" if p.flash_charge >= 1.0 else "spent: hold R to crank", p.flash_charge, amber)
 	elif p.tool == Player.Tool.PINGER:
 		draw_string(font, base + Vector2(0, -30), "PINGER", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.45, 0.7, 1.0))
 		_bar(base, "ready: everyone's device will chirp" if p.ping_cool <= 0.0 else "recharging", 1.0 - p.ping_cool / Tuning.PINGER_COOLDOWN, Color(0.45, 0.7, 1.0))
@@ -132,6 +150,13 @@ func _draw_play() -> void:
 		var target := p.find_interactable()
 		if target:
 			_text(target.call("prompt"), size.y * 0.62, 20, Color.WHITE)
+
+func _draw_god() -> void:
+	var m := game.monster
+	var yellow := Color(1, 0.9, 0.3)
+	draw_string(font, Vector2(30, 70), "GOD MODE     [F1] off     [F2] lights %s     [F3] unseen %s" % ["on" if game.bright else "off", "on" if game.unseen else "off"], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, yellow)
+	draw_string(font, Vector2(30, 92), "Entity: %s   %.0f m   aggression %.2f   next stalk %.0f s   dread %.2f   %d fps" % [Monster.S.keys()[m.state], game.player.global_position.distance_to(m.global_position), m.aggression, maxf(0.0, m.stalk_rest), game.dread, Engine.get_frames_per_second()], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, yellow)
+	_marker(m.global_position + Vector3.UP * 2.9, yellow, "entity")
 
 func _marker(world_pos: Vector3, col: Color, label: String) -> void:
 	var cam := game.player.cam

@@ -41,7 +41,7 @@ func _ready() -> void:
 func _host() -> void:
 	g.events.timer = 1e9
 	var f := g.facility
-	print("MAP ", hash([f.cells, f.edges, f.panels.map(func(p: Panel3D) -> Vector3: return p.position), f.blast_doors.map(func(d: BlastDoor) -> Vector3: return d.position)]))
+	print("MAP ", hash([f.cells, f.edges, f.panels.map(func(p: Panel3D) -> Vector3: return p.position), f.blast_doors.map(func(d: BlastDoor) -> Array: return d.cells), f.plates.map(func(p: PressurePlate) -> Vector3: return p.position), f.lair, f.get_child_count()]))
 	g.monster.set_physics_process(false)
 	g.monster.global_position = f.cell_pos(f.cells[-1])
 	var heard := []
@@ -54,6 +54,9 @@ func _host() -> void:
 	check(await until(func() -> bool: return f.panels[0].cooldown > 0.0, 6.0), "guest's failed hack reaches everyone")
 	check(await until(func() -> bool: return f.batteries[0] == null, 6.0) and g.player.radar.battery < 0.7, "guest took a battery, host did not get it")
 	check(await until(func() -> bool: return f.blast_doors[1].closed, 6.0), "guest closed a blast door")
+	check(await until(func() -> bool: return not f.lit_zones.is_empty(), 6.0), "guest's emergency flash lights a room here")
+	if not f.airlocks.is_empty():
+		check(await until(func() -> bool: return f.blast_doors[f.airlocks[0][1].index].closed, 6.0) and await until(func() -> bool: return not f.airlocks[0][2].closed, 6.0), "guest cycled an airlock")
 	g.break_system("doors")
 	g.break_system("sprinklers")
 	print("PUDDLES ", hash(f.puddles))
@@ -76,7 +79,7 @@ func _host() -> void:
 
 func _guest() -> void:
 	var f := g.facility
-	print("MAP ", hash([f.cells, f.edges, f.panels.map(func(p: Panel3D) -> Vector3: return p.position), f.blast_doors.map(func(d: BlastDoor) -> Vector3: return d.position)]))
+	print("MAP ", hash([f.cells, f.edges, f.panels.map(func(p: Panel3D) -> Vector3: return p.position), f.blast_doors.map(func(d: BlastDoor) -> Array: return d.cells), f.plates.map(func(p: PressurePlate) -> Vector3: return p.position), f.lair, f.get_child_count()]))
 	var me := g.player.number
 	check(g.players.size() == 3 and g.living().size() == 3, "three players in the run")
 	if me == 2:
@@ -92,6 +95,11 @@ func _guest() -> void:
 		g.request_door(1, true)
 		await wait(0.5)
 		check(g.player.radar.battery > 0.9, "picked up a battery")
+		await wait(0.6)
+		g._flashed.rpc([f.zone_of(f.exit_cell)], g.player.global_position)
+		await wait(1.0)
+		if not f.airlocks.is_empty():
+			g.request_airlock(0, f.airlocks[0][2].index)
 	check(await until(func() -> bool: return not f.puddles.is_empty() and g.events.door_faults > 0, 12.0), "sprinkler and door failures reached guest")
 	await wait(0.4)
 	print("PUDDLES ", hash(f.puddles))

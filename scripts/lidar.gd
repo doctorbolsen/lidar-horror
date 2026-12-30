@@ -38,7 +38,7 @@ func _ready() -> void:
 	dots.multimesh = mm
 	dots.top_level = true
 	dots.layers = Looks.DATA_LAYER
-	dots.custom_aabb = AABB(Vector3(-10, -5, -10), Vector3(130, 15, 130))
+	dots.custom_aabb = AABB(Vector3(-10, -10, -10), Vector3(170, 20, 170))
 	dots.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(dots)
 	var bm := BoxMesh.new()
@@ -93,7 +93,7 @@ func _fire() -> void:
 	var from := cam.global_position
 	var space := get_world_3d().direct_space_state
 	# Walls, other survivors, and the entity.
-	var q := PhysicsRayQueryParameters3D.create(from, from + dir * Tuning.LIDAR_RANGE, 1 | 2 | 4, [player.get_rid()])
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * Tuning.LIDAR_RANGE, 1 | 2 | 4 | 16, [player.get_rid()])
 	var hit := space.intersect_ray(q)
 	var end: Vector3 = hit.position if hit else from + dir * Tuning.LIDAR_RANGE
 	# Smoke stops the beam somewhere inside the cloud, hiding what is behind it.

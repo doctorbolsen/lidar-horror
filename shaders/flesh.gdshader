@@ -1,6 +1,6 @@
 shader_type spatial;
 // The entity: thin, bloodless skin with veins, rotting to wet black at the hands,
-// feet, mouth and eye sockets. The mesh carries its rest position in the UVs, so
+// feet and mouth. The mesh carries its rest position in the UVs, so
 // the pattern stays put while it moves. See tools/make_entity.py.
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform float fury = 0.0;
@@ -26,10 +26,10 @@ void fragment() {
 	float open = COLOR.r;
 	float big = grain(rest * 0.9);
 	float fine = grain(rest * vec3(5.0, 3.0, 5.0) + 0.3);
-	// Black fluid has run from the eyes and mouth, down the chest
+	// Black fluid has run from the mouth, down the chest
 	float run = texture(noise_tex, vec2(rest.x * 3.1 + 0.2, rest.y * 0.16)).r;
 	float front = smoothstep(0.03, -0.03, rest.z + 0.02);
-	float drip = front * smoothstep(1.25, 1.95, rest.y) * smoothstep(0.13, 0.03, abs(rest.x)) * smoothstep(2.41, 2.36, rest.y);
+	float drip = front * smoothstep(1.25, 1.95, rest.y) * smoothstep(0.13, 0.03, abs(rest.x)) * smoothstep(2.325, 2.29, rest.y);
 	float rot = smoothstep(0.38, 0.72, COLOR.g + (big - 0.5) * 0.9);
 	rot = max(rot, smoothstep(0.50, 0.60, run + drip * 0.30 - 0.18) * smoothstep(0.0, 0.3, drip));
 	float vein = 1.0 - smoothstep(0.004, 0.022, abs(smooth_grain(rest * vec3(2.6, 1.5, 2.6) + 0.71) - 0.5));

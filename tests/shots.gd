@@ -1,5 +1,6 @@
 extends Node
-## Takes screenshots. Run: godot --path . res://tests/shots.tscn -- /output/folder
+## Takes screenshots. Run: godot --path . res://tests/shots.tscn -- /output/folder part
+## Parts: looks, kill, new, fps
 var g := Game.new()
 var out := OS.get_cmdline_user_args()[0]
 
@@ -32,6 +33,10 @@ func stand(from: Vector3, at: Vector3) -> void:
 func _ready() -> void:
 	AudioServer.set_bus_mute(0, true)
 	add_child(g)
+	await call("_" + OS.get_cmdline_user_args()[1])
+	get_tree().quit()
+
+func _looks() -> void:
 	await snap("menu")
 	await begin()
 	var f := g.facility
@@ -115,13 +120,90 @@ func _ready() -> void:
 	g.player.cam.rotation.x = -0.2
 	await wait(3.0)
 	print("fps alarm ", Engine.get_frames_per_second())
-	# Being caught
-	f.set_red_lights(false)
-	g.player.lidar.mm.visible_instance_count = 0
-	await wait(2.5)
-	g.monster.global_position = g.player.global_position + Vector3(0.2, 0, -1.2)
+
+func _kill() -> void:
+	await begin()
+	var start := g.facility.cell_pos(g.facility.exit_cell)
+	await stand(start, start + Vector3(0, 0, -8))
+	g.monster.global_position = start + Vector3(0.6, 0, -4.5)
+	g.monster.look_at(start)
+	g.monster.state = Monster.S.CHASE
+	g.facility.set_red_lights(true)
+	for i in 80:
+		g.monster.body.walk(0.07, 0.016, true, false)
+		await get_tree().process_frame
+	await snap("dread")
+	g.facility.set_red_lights(false)
+	g.monster.global_position = start + Vector3(0.2, 0, -1.2)
 	g.monster.set_physics_process(true)
 	g.catch_player(g.player)
-	await wait(0.4)
-	await snap("caught")
-	get_tree().quit()
+	for t: float in [0.12, 0.5, 0.95, 1.38, 1.5, 1.62, 1.7, 1.76]:
+		while g.kill_clock < t:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(out.path_join("kill_%03d.png" % int(t * 100)))
+
+func _new() -> void:
+	await begin()
+	while g.facility.airlocks.is_empty():
+		await begin()
+	var f := g.facility
+	var third := f.boards[2]
+	f.plates[0].quiet_for = 5.0
+	g.break_system("ventilation")
+	g.message_left = 0
+	g.open_board(third)
+	await wait(5.5)
+	await snap("board_sensors")
+	g.board.close()
+	var room := f.cell_pos(f.cell_of(third.global_position))
+	g.player.global_position = room
+	g.player.look_at(Vector3(third.global_position.x, 0, third.global_position.z))
+	await wait(0.2)
+	await snap("desk")
+	g.god = true
+	g._cheat_key(KEY_F2)
+	await snap("desk_lit")
+	var shaft: Rect2i = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT)[0].rect
+	await stand(f.cell_pos(shaft.position), f.cell_pos(shaft.end - Vector2i.ONE))
+	g.player.cam.rotation.x = -0.3
+	await snap("shaft_lit")
+	g.player.cam.rotation.x = 0
+	await stand(f.cell_pos(f.lair + Vector2i.ONE), f.cell_pos(f.lair))
+	await snap("lair_lit")
+	var hall := Vector2i.ZERO
+	for c in f.cells:
+		if f.room_of[c] < 0 and range(4).all(func(i: int) -> bool: return f.room_of.get(c + Vector2i.UP * i, 0) < 0 and (i == 0 or f.is_open(c + Vector2i.UP * i, c + Vector2i.UP * (i - 1)))) and c.y < Facility.GH - 9:
+			hall = c
+	await stand(f.cell_pos(hall), f.cell_pos(hall + Vector2i.UP))
+	await snap("hall_lit")
+	var lock: Array = f.airlocks[0]
+	await stand(f.cell_pos(lock[0]), lock[2].global_position)
+	await snap("airlock_lit")
+	g._cheat_key(KEY_F2)
+	g.god = false
+	await stand(f.cell_pos(shaft.position), f.cell_pos(shaft.end - Vector2i.ONE))
+	g.player.cam.rotation.x = -0.3
+	scan(12000)
+	await snap("shaft_scan")
+	g.player.lidar.mm.visible_instance_count = 0
+	f.flash([f.zone_of(shaft.position)])
+	await wait(0.25)
+	await snap("shaft_flash")
+
+## Frame rates, on their own: run nothing else at the same time.
+func _fps() -> void:
+	await begin()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var f := g.facility
+	var shaft: Rect2i = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT)[0].rect
+	var start := f.cell_pos(f.exit_cell)
+	for where: Array in [["hall", start, start + Vector3(0, 0, -8)], ["shaft", f.cell_pos(shaft.position), f.cell_pos(shaft.end - Vector2i.ONE)], ["office", f.cell_pos(f.rooms[0].rect.position), f.cell_pos(f.rooms[0].rect.end)]]:
+		await stand(where[1], where[2])
+		for mode: String in ["dark", "alarm", "god"]:
+			f.set_red_lights(mode == "alarm")
+			g.god = true
+			if g.bright != (mode == "god"):
+				g._cheat_key(KEY_F2)
+			await wait(1.6)
+			print("fps %s %s %d   draws %d" % [where[0], mode, Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])

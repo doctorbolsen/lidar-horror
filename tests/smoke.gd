@@ -1,7 +1,7 @@
 extends Node
 ## Rules check. Run everything:
 ##   godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn
-## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, hunt, systems, doors, finish)
+## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, hunt, systems, doors, finish, rooms, kill)
 var g: Game
 var failures := 0
 
@@ -17,6 +17,8 @@ func fresh() -> void:
 	g.start()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	g.events.timer = 1e9
+	for a in g.facility.airlocks: # out of the way unless a test wants them
+		g.facility.set_blast_door(a[2].index, false)
 	await frames(2)
 
 func frames(n: int) -> void:
@@ -33,7 +35,7 @@ func until(cond: Callable, secs: float) -> bool:
 func _ready() -> void:
 	var parts := OS.get_cmdline_user_args()
 	if parts.is_empty():
-		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish"])
+		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish", "rooms", "kill"])
 	for part in parts:
 		await call("_" + part)
 	print("RESULT %s: %d failure(s)" % [" ".join(parts), failures])
@@ -78,7 +80,7 @@ func _doors() -> void:
 	check(g.hack.visible, "E starts a panel hack")
 	press(KEY_ESCAPE)
 	check(not g.hack.visible and not g.paused, "Esc backs away without pausing")
-	check(f.boards.filter(func(b: SecurityBoard) -> bool: return not b.doors.is_empty()).size() == 2 and f.blast_doors.size() == 8, "8 blast doors, on 2 of the 3 boards")
+	check(f.boards.filter(func(b: SecurityBoard) -> bool: return not b.doors.is_empty()).size() == 2 and f.blast_doors.size() == 10 + f.airlocks.size() * 2, "10 blast doors, on 2 of the 3 boards")
 	# Close a door from a board
 	var board: SecurityBoard = f.boards[0]
 	var d := board.doors[0]
@@ -155,9 +157,172 @@ func _doors() -> void:
 		moves.append(count)
 	check(moves[0] >= 2 and moves[2] > moves[0] and g.events.door_faults == 3, "each fault makes doors less stable (moves per 90 s: %s)" % [moves])
 
+## Airlocks, catwalks, pressure plates and the emergency flash.
+func _rooms() -> void:
+	await fresh()
+	while g.facility.airlocks.is_empty():
+		await fresh()
+	var f := g.facility
+	var m := g.monster
+	m.set_physics_process(false)
+	var heard := []
+	NoiseBus.noise_made.connect(func(_p: Vector3, r: float, _b: bool) -> void: heard.append(r))
+	# Through an airlock, by keyboard
+	var a: Array = f.airlocks[0]
+	var near: BlastDoor = a[1]
+	var far: BlastDoor = a[2]
+	f.set_blast_door(far.index, true)
+	await frames(100)
+	var both_open := [false]
+	var chamber := f.cell_pos(a[0])
+	await face(far, chamber)
+	press(KEY_E)
+	await frames(30)
+	check(near.closed and far.closed, "airlock: the door behind you shuts first")
+	var opened := await until(func() -> bool:
+		both_open[0] = both_open[0] or (not near.closed and not far.closed)
+		return not far.closed, 6.0)
+	check(opened and near.closed and not both_open[0] and heard.has(Tuning.NOISE_DOOR), "then the one ahead opens")
+	await frames(100)
+	await face(near, chamber)
+	Input.action_press("interact")
+	await frames(60)
+	check(near.lift == 0.0, "airlock doors are not cranked")
+	Input.action_release("interact")
+	# Catwalks: nobody falls off, and they ring underfoot
+	var shaft: Rect2i = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT)[0].rect
+	heard.clear()
+	var worst := 0.0
+	for x in shaft.size.x:
+		for y in shaft.size.y:
+			var c := shaft.position + Vector2i(x, y)
+			for turn in 4:
+				g.player.global_position = f.cell_pos(c)
+				g.player.velocity = Vector3.ZERO
+				g.player.rotation.y = turn * TAU / 4 + 0.35
+				Input.action_press("forward")
+				for i in 40:
+					await get_tree().physics_frame
+					var p := g.player.global_position
+					if f.on_catwalk(p):
+						var d := p - f.cell_pos(f.cell_of(p))
+						worst = maxf(worst, minf(absf(d.x), absf(d.z)))
+				Input.action_release("forward")
+	check(worst < 0.8, "railings hold on every catwalk (%.2f m from the middle at most)" % worst)
+	check(heard.has(Tuning.NOISE_GRATE), "catwalks ring when you walk")
+	g.player.lidar.spread = 0.6
+	g.player.global_position = f.cell_pos(shaft.position)
+	g.player.look_at(f.cell_pos(shaft.position + Vector2i.ONE))
+	g.player.cam.rotation.x = -0.7
+	await frames(2)
+	for i in 600:
+		g.player.lidar._fire()
+	check(Array(g.player.lidar.pos.slice(0, g.player.lidar.count)).any(func(p: Vector3) -> bool: return p.y < -5.0 and p.y > -7.0), "the lidar reaches the bottom of the pit")
+	g.player.cam.rotation.x = 0.0
+	# Pressure plates
+	var plate := f.plates[0]
+	check(f.boards.filter(func(b: SecurityBoard) -> bool: return b.has_sensors).size() == 1, "one office watches the sensors")
+	m.global_position = plate.global_position
+	m.state = Monster.S.STALK
+	await frames(3)
+	check(plate.pressed, "a stalking entity still sets off a plate")
+	m.global_position = f.cell_pos(f.lair)
+	await frames(60)
+	check(not plate.pressed and plate.quiet_for > 0.5, "and the board remembers when")
+	# Emergency flash
+	var start := f.cell_pos(f.cell_of(f.panels[0].global_position))
+	g.player.global_position = start
+	g.player.select(Player.Tool.FLASH)
+	await frames(60)
+	var here := f.zone_of(f.cell_of(start))
+	var beside := f.zones_beside(here)
+	heard.clear()
+	Input.action_press("use_tool")
+	await frames(2)
+	Input.action_release("use_tool")
+	check(g.player.flash_charge == 0.0 and heard.has(Tuning.NOISE_FLASH), "the flash is spent in one go, and heard")
+	await frames(60)
+	check(f.lit_zones.is_empty() and not f.beacons.visible, "it lasts a split second")
+	var lit_here := 0
+	var lit_beside := 0
+	var stray := false
+	for i in 25:
+		g.use_flash()
+		await frames(3)
+		if f.lit_zones.has(here):
+			lit_here += 1
+		for z: int in f.lit_zones:
+			if z in beside:
+				lit_beside += 1
+			elif z != here:
+				stray = true
+		if f.is_lit(start) != f.lit_zones.has(here) or f.lights_on:
+			stray = true
+		await frames(45)
+	var share := float(lit_beside) / (25 * beside.size())
+	check(lit_here > 15 and share > 0.25 and share < 0.75 and not stray, "each area rolls for itself (here %d of 25, next door %d%%)" % [lit_here, int(share * 100)])
+	Input.action_press("crank")
+	await frames(60 * 5)
+	check(g.player.flash_charge > 0.2 and g.player.flash_charge < 0.5, "cranking it back up is slow")
+	Input.action_release("crank")
+
+## Fear, being killed, the background noises, and the cheats.
+func _kill() -> void:
+	await fresh()
+	var f := g.facility
+	var m := g.monster
+	m.set_physics_process(false)
+	g.player.set_physics_process(false)
+	m.global_position = f.cell_pos(f.lair)
+	await frames(30)
+	check(g.dread == 0.0 and not g.fear.visible, "calm when it is far away")
+	m.global_position = g.player.global_position + Vector3(0, 0, -3)
+	m.state = Monster.S.CHASE
+	await get_tree().create_timer(1.6).timeout
+	check(g.dread > 0.8 and g.fear.visible and g.player.cam.fov < 66.0 and g.breathing.playing, "tunnel vision, shaking and breathing when it closes in")
+	m.state = Monster.S.WANDER
+	m.global_position = f.cell_pos(f.lair)
+	await get_tree().create_timer(3.4).timeout
+	check(g.dread == 0.0 and g.player.cam.fov == 75.0, "and it passes")
+	var amb: Ambience = g.world.get_children().filter(func(n: Node) -> bool: return n is Ambience)[0]
+	var before := g.world.get_child_count()
+	var heard := []
+	NoiseBus.noise_made.connect(func(_p: Vector3, r: float, _b: bool) -> void: heard.append(r))
+	for s: Array in Ambience.SOUNDS:
+		amb.sound(s)
+	check(g.world.get_child_count() == before + Ambience.SOUNDS.size() and heard.is_empty(), "background noises play, and the entity ignores them")
+	# God mode
+	m.set_physics_process(true)
+	press(KEY_F2)
+	check(not g.bright, "F2 does nothing without god mode")
+	press(KEY_F1)
+	press(KEY_F2)
+	check(g.god and g.bright and g.sun.visible and not f.lights_on, "F1 god mode, F2 lights")
+	m.global_position = g.player.global_position + Vector3(0, 0, -2.0)
+	check(await until(func() -> bool: return g.kill_clock >= 0.0, 3.0), "it still catches you in god mode")
+	check(await until(func() -> bool: return g.kill_clock < 0.0 and not g.player.busy, 5.0) and g.state == Game.State.PLAY and g.player.alive and m.global_position.distance_to(g.player.global_position) > 20.0, "but you walk away")
+	press(KEY_F3)
+	m.global_position = g.player.global_position + Vector3(0, 0, -2.0)
+	m.state = Monster.S.WANDER
+	m.target = m.global_position
+	await frames(30)
+	check(g.unseen and m.state != Monster.S.CHASE and g.kill_clock < 0.0, "F3 unseen")
+	press(KEY_F1)
+	check(not g.god and not g.bright and not g.unseen and not g.sun.visible, "F1 again turns it all off")
+	# For real
+	check(await until(func() -> bool: return g.state == Game.State.DEAD, 5.0), "then it is real")
+	check(g.kill_clock < 0.5 and m.state == Monster.S.KILL, "the kill plays out after the run ends")
+	check(await until(func() -> bool: return g.kill_clock > Tuning.KILL_TIME, 4.0), "to the end")
+	g.start()
+	await frames(5)
+	check(g.kill_clock < 0.0 and g.state == Game.State.PLAY and g.dread < 0.1, "and a new run starts clean")
+
 func _maps() -> void:
 	var ok := true
 	var sizes := {}
+	var shafts := 0
+	var locks := 0
+	var cell_count := 0
 	for i in 40:
 		await fresh()
 		var f := g.facility
@@ -166,6 +331,12 @@ func _maps() -> void:
 		var connected := f.cells.all(func(c: Vector2i) -> bool: return not f.path_cells(start, f.cell_pos(c)).is_empty())
 		var offices := f.boards.size() == 3 and f.boards.all(func(b: SecurityBoard) -> bool: return f.in_office(b.global_position))
 		var wired := f.boards.reduce(func(n: int, b: SecurityBoard) -> int: return n + b.speakers.size(), 0) as int
+		shafts += f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT).size()
+		locks += f.airlocks.size()
+		cell_count += f.cells.size()
+		if f.path_distance(start, f.cell_pos(f.lair)) < 60.0 or f.plates.is_empty():
+			ok = false
+			print("  lair too close, or no sensors")
 		if not connected or not offices or f.panels.size() < 3 or f.panels.size() > 5 or wired != f.speakers.size():
 			ok = false
 			print("  bad map: connected %s, offices %s" % [connected, offices])
@@ -180,7 +351,8 @@ func _maps() -> void:
 					ok = false
 					print("  cannot reach ", n)
 	check(ok, "40 maps: connected, 3 office rooms, 3-5 panels, everything reachable")
-	check(sizes.size() > 10, "outlines vary (%d different sizes)" % sizes.size())
+	check(shafts >= 40 and locks >= 40, "every map has a shaft; %d airlocks in 40 maps" % locks)
+	check(sizes.size() > 10, "outlines vary (%d different sizes, %d cells on average)" % [sizes.size(), cell_count / 40])
 
 func _player() -> void:
 	await fresh()
@@ -272,11 +444,13 @@ func _entity() -> void:
 		f = g.facility
 		g.player.set_physics_process(false)
 		g.player.alive = false
+		for a in f.airlocks:
+			f.set_blast_door(a[2].index, true)
 		for trip in 6:
 			g.monster.state = Monster.S.INVESTIGATE
 			g.monster.aggression = 1.0
 			g.monster.target = f.cell_pos(f.random_cell())
-			var secs := f.path_distance(g.monster.global_position, g.monster.target) / 3.0 + 5.0
+			var secs := f.path_distance(g.monster.global_position, g.monster.target) / 3.0 + 20.0
 			var last := g.monster.global_position
 			var arrived := false
 			for i in int(secs * 60):
@@ -286,7 +460,8 @@ func _entity() -> void:
 					var q := PhysicsRayQueryParameters3D.create(last + Vector3.UP * 2.55, now + Vector3.UP * 2.55, 1)
 					if not f.room_of.has(f.cell_of(now)) or g.get_world_3d().direct_space_state.intersect_ray(q):
 						clean = false
-						print("  through a wall at ", now)
+						var what := g.get_world_3d().direct_space_state.intersect_ray(q)
+						print("  through a wall at ", now, " hit ", what.get("collider"), " at ", what.get("position"), " part ", what.collider.shape_owner_get_owner(what.collider.shape_find_owner(what.shape)).position if what else "", " closed ", what.collider.get("closed") if what else "")
 				last = now
 				if g.monster.state != Monster.S.INVESTIGATE:
 					arrived = true
@@ -399,7 +574,7 @@ func _sprint_away(delay: float) -> bool:
 			for d: Vector2i in Facility.DIRS:
 				var free := true
 				for i in 10:
-					if not f.room_of.has(c + d * (i + 1)) or not f.is_open(c + d * i, c + d * (i + 1)):
+					if f.kind_at(c + d * (i + 1)) == Facility.Kind.SHAFT or not f.room_of.has(c + d * (i + 1)) or not f.is_open(c + d * i, c + d * (i + 1)):
 						free = false
 						break
 				if free:

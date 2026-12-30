@@ -19,6 +19,8 @@ const BUMP_SPEED := 0.5
 const NOISE_SCRAPE := 6.0
 const NOISE_PUDDLE := 12.0
 const NOISE_PINGER := 10.0
+## Steel catwalks, unless you crouch.
+const NOISE_GRATE := 8.0
 const NOISE_SPRINT := 14.0
 const NOISE_BUMP := 18.0
 const NOISE_CRANK := 12.0
@@ -111,7 +113,7 @@ const HACK_TIME := 12.0
 const HACK_LOCKS := 3
 
 # --- Blast doors ---
-const BLAST_DOORS := 8
+const BLAST_DOORS := 10
 ## How many of the three security boards control doors.
 const DOOR_BOARDS := 2
 ## Heard whenever a door moves, whoever or whatever moved it.
@@ -128,6 +130,17 @@ const DOOR_FAULT_MIN := 18.0
 const DOOR_FAULT_MAX := 40.0
 const DOOR_FAULT_FASTEST := 3.0
 
+# --- Airlocks: two doors, never both open ---
+const AIRLOCKS := 2
+const AIRLOCK_CYCLE := 3.2
+
+# --- Emergency flash tool ---
+const FLASH_CRANK_TIME := 14.0
+## Chance that the lights catch in the room you are in, and in each one beside it.
+const FLASH_HERE := 0.85
+const FLASH_BESIDE := 0.5
+const NOISE_FLASH := 14.0
+
 # --- Secondary systems ---
 const BREAK_CHANCE_ENTITY := 0.65
 const BREAK_CHANCE_HACK_FAIL := 0.35
@@ -140,6 +153,20 @@ const EVENT_MIN := 35.0
 const EVENT_MAX := 80.0
 ## Share of the blue floor strips in an office that still work.
 const OFFICE_LIT := 0.3
-const BATTERIES := 9
-const MACHINES := 4
+const BATTERIES := 12
+const MACHINES := 5
+## Share of free hallway cells with something standing in them.
+const CLUTTER := 0.4
+## Rooms with pressure plates, reported on one office's board.
+const SENSOR_ROOMS := 5
+## Seconds between background noises. They are only for show.
+const AMBIENT_MIN := 5.0
+const AMBIENT_MAX := 16.0
+
+# --- Fear ---
+## The entity closer than this starts to get to you, sooner if it is after you.
+const DREAD_RANGE := 13.0
+## Being caught: seconds from the grab to the bite, and until it is over.
+const KILL_BITE := 1.75
+const KILL_TIME := 3.0
 const ESCAPE_HEAD_START := 6.0

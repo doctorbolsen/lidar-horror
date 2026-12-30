@@ -4,7 +4,7 @@ extends AnimatableBody3D
 ## sees, and goes berserk when a speaker is blaring. Now and then it falls silent
 ## and stalks, and it feels the lidar on its skin.
 
-enum S { WANDER, INVESTIGATE, SEARCH, CHASE, LURED, RAMPAGE, SMASH, TO_EXIT, CAMP, STALK }
+enum S { WANDER, INVESTIGATE, SEARCH, CHASE, LURED, RAMPAGE, SMASH, TO_EXIT, CAMP, STALK, KILL }
 
 var game: Game
 var fac: Facility
@@ -33,6 +33,7 @@ func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 0
 	add_to_group("radar_contact")
+	add_to_group("walker")
 	add_child(body)
 	body.setup(self)
 	growl = Sfx.loop_at("growl", self, -4.0, 22.0)
@@ -73,6 +74,8 @@ func _on_speaker(s: Speaker) -> void:
 func look() -> Player:
 	var best: Player = null
 	for p in game.living():
+		if p == game.player and (game.unseen or game.kill_clock >= 0.0):
+			continue
 		if can_see(p) and (best == null or global_position.distance_to(p.global_position) < global_position.distance_to(best.global_position)):
 			best = p
 	return best
@@ -83,7 +86,7 @@ func can_see(p: Player) -> bool:
 	var reach := Tuning.SIGHT_DARK_CROUCHED if p.crouching else Tuning.SIGHT_DARK
 	if state == S.CHASE:
 		reach = Tuning.SIGHT_CHASE_CROUCHED if p.crouching else Tuning.SIGHT_CHASE
-	if fac.lights_on: # alarm, or an emergency light flicker
+	if fac.is_lit(p.global_position): # alarm, or emergency lights
 		reach = Tuning.SIGHT_RED_LIGHT
 	elif fac.in_office(p.global_position):
 		reach = maxf(reach, Tuning.SIGHT_OFFICE)
@@ -95,13 +98,20 @@ func can_see(p: Player) -> bool:
 # --- Brain ---
 
 func _physics_process(dt: float) -> void:
-	body.bow = 1.0 if game.state == Game.State.DEAD else 0.0
 	if game.state == Game.State.DEAD:
-		body.walk(0.0, dt, true, false) # still moving as the picture fades
+		_animate(dt) # it finishes what it started
 	if game.state != Game.State.PLAY:
 		return
 	if not multiplayer.is_server():
 		_follow_network(dt)
+		return
+	if state == S.KILL:
+		timer -= dt
+		_animate(dt)
+		if timer <= 0.0:
+			state = S.SEARCH
+			target = global_position
+			timer = 6.0
 		return
 	aggression = maxf(menace() * Tuning.MENACE_AGGRESSION, aggression - dt / Tuning.ENTITY_CALM_TIME)
 	scanned = maxf(0.0, scanned - dt * Tuning.SCAN_FADE)
@@ -119,9 +129,9 @@ func _physics_process(dt: float) -> void:
 			aggression = 1.0
 			game.world_sound("screech", global_position, 6.0, 50.0)
 		if global_position.distance_to(last_seen) < Tuning.KILL_RANGE:
-			state = S.SEARCH
-			target = global_position
-			timer = 6.0
+			state = S.KILL
+			timer = Tuning.KILL_TIME
+			body.kill = 0.0
 			game.catch_player(seen)
 			return
 	elif state != S.CHASE:
@@ -234,7 +244,7 @@ func chase_speed() -> float:
 func _start_stalk() -> bool:
 	stalk_rest = 5.0 # nobody in range: try again soon
 	var near := game.living().filter(func(p: Player) -> bool: return fac.path_distance(global_position, p.global_position) < Tuning.STALK_RANGE)
-	if near.is_empty():
+	if near.is_empty() or game.unseen:
 		return false
 	var p: Player = near.pick_random()
 	target = fac.cell_pos(fac.random_cell_near(fac.cell_of(p.global_position), 1))
@@ -268,10 +278,11 @@ func _start_search() -> void:
 	target = global_position
 
 func _new_wander() -> void:
+	var choices := game.living().filter(func(p: Player) -> bool: return p != game.player or not game.unseen)
 	if randf() < Tuning.WANDER_OFFICE:
 		target = fac.cell_pos(fac.cell_of(fac.boards.pick_random().global_position))
-	elif randf() < Tuning.WANDER_BIAS and not game.living().is_empty():
-		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(game.living().pick_random().global_position), 4))
+	elif randf() < Tuning.WANDER_BIAS and not choices.is_empty():
+		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(choices.pick_random().global_position), 4))
 	else:
 		target = fac.cell_pos(fac.random_cell())
 
@@ -279,7 +290,7 @@ func start_escape() -> void:
 	speaker = null
 	timer = Tuning.ESCAPE_HEAD_START
 	aggression = 1.0
-	if state != S.CHASE:
+	if state not in [S.CHASE, S.KILL]:
 		state = S.SEARCH
 	game.world_sound("screech", global_position, 8.0, 90.0, 0.7)
 
@@ -313,8 +324,16 @@ func move_to(p: Vector3, speed: float, dt: float) -> bool:
 					bash_wait = Tuning.DOOR_HIT_TIME
 					game.entity_hit_door(barrier.index)
 				return false
+		elif fac.door_rising(a, next):
+			return false # wait for it to clear
 		elif fac.is_door(a, next):
 			goal = fac.cell_pos(a).lerp(fac.cell_pos(next), 0.6)
+		# Take turns through the middle of the cell: the corners are cluttered.
+		var way := (fac.cell_pos(next) - fac.cell_pos(a)).normalized()
+		var off := global_position - fac.cell_pos(a)
+		var along := off.dot(way)
+		if (off - way * along).slide(Vector3.UP).length() > 0.5:
+			goal = fac.cell_pos(a) + way * (maxf(along, 0.0) + 0.3)
 	var to := goal - global_position
 	to.y = 0.0
 	if goal == p and to.length() < 0.25:
@@ -327,6 +346,8 @@ func move_to(p: Vector3, speed: float, dt: float) -> bool:
 
 func _stomp() -> void:
 	if state != S.STALK:
+		if fac.on_catwalk(global_position):
+			Sfx.play_at("grate", self, global_position, 2.0, 34.0, 0.6)
 		Sfx.play_at("stomp", self, global_position, 0.0, 26.0, randf_range(0.85, 1.05))
 		if fac.in_puddle(global_position): # water gives it away too
 			Sfx.play_at("splash", self, global_position, 0.0, 26.0, 0.7)
@@ -348,5 +369,8 @@ func _animate(dt: float) -> void:
 		growl.stream_paused = silent
 	var moved := _was.distance_to(global_position)
 	_was = global_position
+	body.kill = maxf(0.0, body.kill) + dt if state == S.KILL else -1.0
 	if body.walk(minf(moved, 0.5), dt, state in [S.CHASE, S.RAMPAGE, S.SMASH], silent):
 		_stomp()
+	if body.snapped and state == S.CHASE:
+		Sfx.play_at("snap", self, global_position + Vector3.UP * 2.2, 2.0, 18.0, randf_range(0.8, 1.1))

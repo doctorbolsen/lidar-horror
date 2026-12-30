@@ -160,20 +160,28 @@ def sculpt():
     for s in (1, -1):
         cone("head", H + (s * .070, -.045, -.045), H + (s * .036, -.062, -.118), .012, .010, .028)  # cheekbone
         cone("head", H + (s * .072, .015, -.07), H + (s * .022, .022, -.128), .010, .009, .026)  # brow
-        cut(H + (s * .036, -.012, -.128), (.017, .024, .036), .022, roll=s * .35)  # sockets
+        cut(H + (s * .034, -.010, -.150), (.022, .026, .020), .035)  # skin sunk where eyes should be
         cut(H + (s * .088, -.05, .0), (.016, .05, .05), .03)  # sunken temples
         # Cheek sinew, stretched between the skull and the hanging jaw
         for i, (z, r) in enumerate(((-.035, .0062), (-.055, .0045), (-.072, .0036), (-.088, .0028))):
             cone("head" if i % 2 else "jaw", H + (s * (.056 - i * .003), -.075, z), H + (s * (.050 - i * .004), -.205 - .012 * i, z + .012), r, r * .8, .007, .55)
-        # Teeth, long and uneven
-        for i in range(7):
-            a = .16 + i * .21
-            x, z = s * .041 * np.sin(a), -.075 - .058 * np.cos(a)
-            l = (.030, .026, .040, .024, .028, .020, .016)[i] * (1.12 if s > 0 else .92)
-            cone("head", H + (x, -.088, z), H + (x * .93, -.092 - l, z * .985), .0056, .0014, .002, 0, 1.)
-            x, z = s * .037 * np.sin(a), -.060 - .056 * np.cos(a)
-            l = (.022, .034, .024, .030, .020, .018, .014)[i] * (.9 if s > 0 else 1.1)
-            cone("jaw", H + (x, -.232 + .035 * i / 7, z), H + (x * .95, -.225 + .035 * i / 7 + l, z), .0052, .0014, .002, 0, 1.)
+        # Teeth: long, uneven, hooked inwards, with a second row behind the first
+        for row, (count, size, back) in enumerate(((6, 1., 0.), (4, .55, .020))):
+            for i in range(count):
+                a = .13 + i * 1.66 / count + row * .13
+                wide, deep = .047 - back * .9, .064 - back
+                x, z = s * wide * np.sin(a), -.075 - deep * np.cos(a)
+                l = (.060, .088, .056, .070, .046, .034)[i] * size * (1.08 if s > 0 else .94)
+                mid = H + (x * 1.02, -.088 - l * .55, z * 1.01)
+                cone("head", H + (x, -.080, z), mid, .0082 * size ** .5, .0046 * size ** .5, .002, 0, 1.)
+                cone("head", mid, H + (x * .86, -.088 - l, z * .93), .0046 * size ** .5, .0010, .002, 0, 1.)
+                a += .83 / count  # the lower ones sit in the gaps
+                x, z = s * (wide - .003) * np.sin(a), -.060 - (deep - .002) * np.cos(a)
+                l = (.074, .050, .078, .052, .040, .028)[i] * size * (.92 if s > 0 else 1.1)
+                foot = -.238 + .035 * i / 7
+                mid = H + (x * 1.02, foot + l * .55, z * 1.01)
+                cone("jaw", H + (x, foot - .006, z), mid, .0080 * size ** .5, .0044 * size ** .5, .002, 0, 1.)
+                cone("jaw", mid, H + (x * .86, foot + l, z * .94), .0044 * size ** .5, .0010, .002, 0, 1.)
     cut(H + (0, -.150, -.085), (.044, .070, .075), .014)  # throat
     # Jaw, hanging far too low
     J = H + (0, -.248, -.062)
@@ -334,7 +342,7 @@ def past_wrist(p, slack=0.):
 def build():
     parts = [
         surface((-.90, -.02, -.34), (.90, 2.32, .30), .0120, lambda p: ~past_neck(p, .0) & ~past_wrist(p, .0)),
-        surface((-.13, 2.04, -.50), (.13, 2.56, .0), .0048, lambda p: past_neck(p, .012)),
+        surface((-.13, 2.04, -.50), (.13, 2.56, .0), .0042, lambda p: past_neck(p, .012)),
         surface((.56, .44, -.26), (1.02, 1.12, .13), .0052, lambda p: past_wrist(p, .012)),
         surface((-1.02, .44, -.26), (-.56, 1.12, .13), .0052, lambda p: past_wrist(p, .012)),
     ]
@@ -358,9 +366,8 @@ def main():
     for step in (.012, .03, .07):
         openness *= .45 + .55 * np.clip(sample(v + normal * step) / step, 0, 1)
     H = np.array([0, 2.385, -.285])
-    for c, r in ((H + (0, -.15, -.07), .078), (H + (.036, -.012, -.125), .036), (H + (-.036, -.012, -.125), .036)):
-        near = np.clip(1.5 - np.linalg.norm(v - c, axis=1) / r, 0, 1) * np.clip(1.4 - openness * 1.4, 0, 1)
-        rot = np.maximum(rot, near * 1.5)
+    near = np.clip(1.5 - np.linalg.norm(v - (H + (0, -.15, -.07)), axis=1) / .078, 0, 1) * np.clip(1.4 - openness * 1.4, 0, 1)
+    rot = np.maximum(rot, near * 1.5)
     throat = np.linalg.norm((v - (H + (0, -.150, -.080))) / (.050, .085, .080), axis=1)
     rot = np.maximum(rot, np.clip((1.25 - throat) * 6, 0, 1) * (v[:, 2] < 1))
     colour = np.stack([openness, np.clip(rot, 0, 1), bare, np.ones(len(v))], 1)

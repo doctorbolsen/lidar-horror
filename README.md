@@ -11,6 +11,12 @@ and shares an address shown on screen; the others press J and type it in.
 This works directly on a home network. Over the internet the host must forward
 UDP port 24565, or everyone can use a VPN such as Tailscale.
 
+## Testing cheats (solo, or as the host)
+
+F1 turns god mode on: gear never runs out, and being caught plays the whole
+scene but lets you go. With it on, F2 lights the building (for you only) and F3
+stops the entity from noticing you. F1 again turns everything off.
+
 ## Where things are
 
 - `scripts/tuning.gd`: every balance number (speeds, noise radii, chances, timers)
@@ -19,6 +25,10 @@ UDP port 24565, or everyone can use a VPN such as Tailscale.
 - `scripts/monster.gd`: entity behaviour
 - `scripts/entity_body.gd`, `shaders/flesh.gdshader`: how the entity looks and moves
 - `tools/make_entity.py`: sculpts the entity into `models/` (needs numpy)
+- `scripts/security_board.gd`, `scripts/board_ui.gd`: the office desk and its screen
+- `scripts/pressure_plate.gd`: floor sensors
+- `scripts/ambience.gd`: background noises, only for show
+- `shaders/dread.gdshader`: tunnel vision
 - `scripts/random_events.gd`: radio bursts, ghost echoes, light flickers, door faults
 - `scripts/blast_door.gd`: blast doors
 - `scripts/looks.gd`, `shaders/`: materials, fog and ambient occlusion
@@ -28,4 +38,5 @@ UDP port 24565, or everyone can use a VPN such as Tailscale.
 ## Checks
 
 `tests/run.sh` runs everything, including a three-player co-op session.
+Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.

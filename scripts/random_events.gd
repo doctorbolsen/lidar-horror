@@ -40,7 +40,7 @@ func fault_interval() -> float:
 
 func _door_malfunction() -> void:
 	door_timer = fault_interval()
-	var working := game.facility.blast_doors.filter(func(d: BlastDoor) -> bool: return not d.broken)
+	var working := game.facility.blast_doors.filter(func(d: BlastDoor) -> bool: return not d.broken and d.airlock < 0)
 	if working.is_empty():
 		return
 	var d: BlastDoor = working.pick_random()

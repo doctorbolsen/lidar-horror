@@ -32,15 +32,46 @@ var run_time := 0.0
 var heartbeat := 0.0
 var dead_for := 0.0
 var net_tick := 0
+var broken := {} ## secondary system -> how often it has failed
+var cycling := {} ## airlocks part-way through a cycle (host only)
+var fear := ColorRect.new() ## full-screen tunnel vision
+var dread := 0.0 ## 0 calm, 1 about to die
+var jolt := 0.0 ## a short camera shake, fading
+var breathing: AudioStreamPlayer
+var kill_clock := -1.0 ## seconds since the entity grabbed you; below 0 if it has not
+var kill_from := Transform3D()
+var kill_lamp: OmniLight3D
+# Cheats, for testing. Solo or host only.
+var god := false
+var unseen := false
+var bright := false
+var look_env: Environment
+var sun := DirectionalLight3D.new()
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_bind_keys()
 	var env := WorldEnvironment.new()
-	env.environment = Looks.environment()
+	look_env = Looks.environment()
+	env.environment = look_env
 	add_child(env)
+	sun.rotation = Vector3(-0.9, 0.6, 0)
+	sun.light_energy = 0.7
+	sun.visible = false
+	add_child(sun)
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://shaders/dread.gdshader")
+	fear.material = mat
+	fear.visible = false
+	layer.add_child(fear)
+	fear.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fear.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	breathing = Sfx.loop("breath", self, -60.0)
+	# The scare is meant to be loud, not to hurt or crackle.
+	if AudioServer.get_bus_effect_count(0) == 0:
+		AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
 	for ui: Control in [hud, hack, board]:
 		ui.set("game", self)
 		layer.add_child(ui)
@@ -70,7 +101,7 @@ func _bind_keys() -> void:
 	var keys := {
 		"forward": [KEY_W, KEY_UP], "back": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
 		"sprint": [KEY_SHIFT], "crouch": [KEY_CTRL, KEY_C], "crank": [KEY_R], "interact": [KEY_E],
-		"tool_lidar": [KEY_1], "tool_radar": [KEY_2], "tool_pinger": [KEY_3], "tool_swap": [KEY_Q], "pause": [KEY_ESCAPE],
+		"tool_lidar": [KEY_1], "tool_radar": [KEY_2], "tool_pinger": [KEY_3], "tool_flash": [KEY_4], "tool_swap": [KEY_Q], "pause": [KEY_ESCAPE],
 	}
 	for action: String in keys:
 		if InputMap.has_action(action):
@@ -151,6 +182,11 @@ func _clear_world() -> void:
 	world = null
 	players = {}
 	player = null
+	kill_clock = -1.0
+	dread = 0.0
+	jolt = 0.0
+	broken = {}
+	cycling = {}
 
 @rpc("authority", "call_local", "reliable")
 func _begin(map_seed: int, ids: PackedInt32Array) -> void:
@@ -181,11 +217,14 @@ func _begin(map_seed: int, ids: PackedInt32Array) -> void:
 	monster = Monster.new()
 	monster.game = self
 	monster.fac = facility
-	monster.position = facility.cell_pos(_farthest_cell())
+	monster.position = facility.cell_pos(facility.lair)
 	world.add_child(monster)
 	events = RandomEvents.new()
 	events.game = self
 	world.add_child(events)
+	var ambience := Ambience.new()
+	ambience.game = self
+	world.add_child(ambience)
 	panels_left = facility.panels.size()
 	escaping = false
 	paused = false
@@ -195,23 +234,14 @@ func _begin(map_seed: int, ids: PackedInt32Array) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	say("The exit is sealed. Destroy %d lockdown panels." % panels_left, 6.0)
 
-func _farthest_cell() -> Vector2i:
-	var from := facility.cell_pos(facility.exit_cell)
-	var best := facility.exit_cell
-	var best_d := -1.0
-	for c in facility.cells:
-		var d := facility.path_distance(from, facility.cell_pos(c))
-		if d > best_d:
-			best_d = d
-			best = c
-	return best
-
 func say(text: String, time := 4.0) -> void:
 	message = text
 	message_left = time
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not (e is InputEventKey and e.pressed and not e.echo):
+		return
+	if _cheat_key(e.keycode):
 		return
 	var enter: bool = e.keycode in [KEY_ENTER, KEY_KP_ENTER]
 	var back: bool = e.is_action_pressed("pause")
@@ -251,6 +281,9 @@ func set_paused(on: bool) -> void:
 # --- Every frame ---
 
 func _process(dt: float) -> void:
+	_feel_fear(dt)
+	if kill_clock >= 0.0:
+		_play_kill(dt)
 	if state != State.PLAY or (paused and not co_op()):
 		return
 	run_time += dt
@@ -261,7 +294,7 @@ func _process(dt: float) -> void:
 	# Your own heartbeat quickens as the entity closes in.
 	var d := player.global_position.distance_to(monster.global_position)
 	heartbeat -= dt
-	if d < 16.0 and heartbeat <= 0.0:
+	if d < 16.0 and heartbeat <= 0.0 and kill_clock < 0.0:
 		heartbeat = lerpf(0.45, 1.2, d / 16.0)
 		Sfx.play("heart", lerpf(-4.0, -22.0, d / 16.0))
 	if escaping and player.global_position.z > Facility.GH * Facility.CELL + 1.5:
@@ -274,7 +307,7 @@ func watching() -> Player:
 func _spectate(dt: float) -> void:
 	dead_for += dt
 	var who := watching()
-	if who and (dead_for > 2.0 or player.escaped):
+	if who and (dead_for > Tuning.KILL_TIME + 0.6 or player.escaped):
 		player.cam.global_transform = who.cam.global_transform
 
 func _physics_process(_dt: float) -> void:
@@ -308,6 +341,8 @@ func _monster_moved(pos: Vector3, yaw: float, s: int) -> void:
 
 ## Tell the host's entity that this player made a noise.
 func report_noise(pos: Vector3, radius: float) -> void:
+	if unseen:
+		return
 	_noise.rpc_id(1, pos, radius)
 
 @rpc("any_peer", "call_local", "reliable")
@@ -341,6 +376,73 @@ func world_sound(id: String, pos: Vector3, db: float, dist: float, pitch := 1.0)
 	_sound(id, pos, db, dist, pitch)
 	if co_op():
 		_sound.rpc(id, pos, db, dist, pitch)
+
+# --- Emergency flash ---
+
+## Try to kick the emergency lights on: here, and in each area next door.
+func use_flash() -> void:
+	var here := facility.zone_of(facility.cell_of(player.global_position))
+	var zones: Array[int] = []
+	if randf() < Tuning.FLASH_HERE:
+		zones.append(here)
+	for z in facility.zones_beside(here):
+		if randf() < Tuning.FLASH_BESIDE:
+			zones.append(z)
+	if zones.is_empty():
+		say("Nothing. The emergency circuit did not catch.", 2.0)
+	_flashed.rpc(zones, player.global_position)
+
+@rpc("any_peer", "call_local", "reliable")
+func _flashed(zones: Array, pos: Vector3) -> void:
+	if world:
+		Sfx.play_at("flash", world, pos + Vector3.UP * 2.0, 0.0, 40.0)
+		facility.flash(zones)
+
+# --- Airlocks ---
+
+func request_airlock(which: int, index: int) -> void:
+	_airlock_wanted.rpc_id(1, which, index)
+
+## Shut the other door, wait for the air to cycle, then open this one.
+@rpc("any_peer", "call_local", "reliable")
+func _airlock_wanted(which: int, index: int) -> void:
+	if state != State.PLAY or cycling.has(which):
+		return
+	var pair: Array = facility.airlocks[which]
+	var other: BlastDoor = pair[2] if pair[1].index == index else pair[1]
+	if not other.broken and not other.closed and not move_door(other.index, true):
+		_tell.rpc_id(multiplayer.get_remote_sender_id(), "AIRLOCK: far door obstructed.")
+		return
+	cycling[which] = true
+	_airlock_hiss.rpc(which)
+	var here := facility
+	await get_tree().create_timer(Tuning.AIRLOCK_CYCLE, false).timeout
+	if here != facility or not is_instance_valid(here):
+		return
+	cycling.erase(which)
+	if state == State.PLAY:
+		move_door(index, false)
+
+@rpc("authority", "call_local", "reliable")
+func _tell(text: String) -> void:
+	say(text, 2.5)
+
+@rpc("authority", "call_local", "reliable")
+func _airlock_hiss(which: int) -> void:
+	var p := facility.cell_pos(facility.airlocks[which][0])
+	Sfx.play_at("airlock", world, p + Vector3.UP * 2.0, 2.0, 35.0)
+	var steam := FogVolume.new()
+	var mat := FogMaterial.new()
+	mat.albedo = Color(0.8, 0.8, 0.8)
+	mat.edge_fade = 0.6
+	mat.density = 1.2
+	steam.material = mat
+	steam.size = Vector3(3.8, 3.0, 3.8)
+	world.add_child(steam)
+	steam.position = p + Vector3.UP * 1.5
+	var t := steam.create_tween()
+	t.tween_property(mat, "density", 0.0, Tuning.AIRLOCK_CYCLE + 1.5)
+	t.tween_callback(steam.queue_free)
 
 # --- Pinger ---
 
@@ -512,6 +614,7 @@ func break_system(kind: String) -> void:
 @rpc("authority", "call_local", "reliable")
 func _system_broke(kind: String, layout_seed: int) -> void:
 	var text := ""
+	broken[kind] = broken.get(kind, 0) + 1
 	seed(layout_seed)
 	match kind:
 		"sprinklers":
@@ -552,6 +655,9 @@ func _gear_fault(kind: String) -> void:
 # --- Dying, escaping, leaving ---
 
 func catch_player(p: Player) -> void:
+	if god and p == player:
+		_grab() # the whole scene, but you walk away from it
+		return
 	_player_caught.rpc(p.peer_id)
 	_check_over()
 
@@ -565,23 +671,139 @@ func _player_caught(id: int) -> void:
 	if p != player:
 		say("Player %d is dead." % p.number)
 		return
+	dead_for = 0.0
+	_grab()
+
+## The kill scene starts. EntityBody poses the same moments from Monster.S.KILL.
+func _grab() -> void:
 	hack.close()
 	board.close()
-	dead_for = 0.0
+	player.busy = true
+	kill_clock = 0.0
+	kill_from = player.cam.global_transform
 	# It turns to you, and you to it.
 	var to := player.global_position - monster.global_position
 	monster.rotation.y = atan2(-to.x, -to.z)
 	monster.net_yaw = monster.rotation.y
-	monster.body.fury = 1.0
-	player.cam.look_at(monster.global_position + Vector3.UP * 2.2)
-	var lamp := OmniLight3D.new()
-	lamp.light_color = Color(1, 0.2, 0.15)
-	lamp.light_energy = 2.0
-	lamp.omni_range = 5.0
-	world.add_child(lamp)
-	lamp.global_position = player.cam.global_position
-	get_tree().create_timer(2.0).timeout.connect(lamp.queue_free)
-	Sfx.play("caught", -10.0)
+	monster.net_pos = monster.global_position
+	monster.body.kill = 0.0
+	monster.state = Monster.S.KILL
+	monster.timer = Tuning.KILL_TIME
+	kill_lamp = OmniLight3D.new()
+	kill_lamp.light_color = Color(1.0, 0.42, 0.34)
+	kill_lamp.light_energy = 0.0
+	kill_lamp.omni_range = 4.5
+	kill_lamp.shadow_enabled = true
+	world.add_child(kill_lamp)
+	Sfx.play("grab", 1.0)
+
+## Dragged in, held there, then bitten.
+func _play_kill(dt: float) -> void:
+	var before := kill_clock
+	kill_clock += dt
+	var k := kill_clock
+	if k > Tuning.KILL_TIME:
+		if god and player.alive and player.busy and before <= Tuning.KILL_TIME:
+			_let_go()
+		elif is_instance_valid(kill_lamp):
+			kill_lamp.queue_free()
+		return
+	var scream := Tuning.KILL_BITE - 0.32
+	if before < scream and k >= scream:
+		Sfx.play("jumpscare", 5.0)
+	if before < Tuning.KILL_BITE and k >= Tuning.KILL_BITE:
+		Sfx.play("bite", 4.0)
+	var m := monster.global_transform
+	var ahead := -m.basis.z
+	var grabbed := smoothstep(0.0, 0.22, k)
+	var drawn := smoothstep(0.3, scream, k)
+	var strike := smoothstep(Tuning.KILL_BITE - 0.12, Tuning.KILL_BITE, k)
+	var mouth := monster.body.mouth()
+	var held := m.origin + ahead * lerpf(1.25, 1.02, drawn) + Vector3.UP * lerpf(1.62, 2.04, drawn)
+	held = held.lerp(mouth + ahead * 0.13, strike)
+	var rough := lerpf(0.004, 0.014, drawn) + 0.05 * smoothstep(scream, scream + 0.05, k) + 0.10 * (1.0 - smoothstep(0.0, 0.3, k))
+	held += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * rough
+	var at := monster.body.face().lerp(mouth, smoothstep(scream - 0.2, scream + 0.1, k))
+	var want := Transform3D(Basis(), held).looking_at(at + Vector3(0.0001, 0, 0))
+	want.basis = want.basis * Basis(Vector3.BACK, sin(k * 5.0) * 0.07 * drawn + randf_range(-1, 1) * rough)
+	player.cam.global_transform = kill_from.interpolate_with(want, grabbed)
+	# A failing lamp somewhere: you only see it in pieces, until you see all of it.
+	var steady := smoothstep(scream - 0.05, scream, k)
+	var flutter := 1.0 if fmod(k * 11.0 + sin(k * 23.0), 1.0) > 0.35 else 0.3
+	kill_lamp.light_energy = grabbed * lerpf(1.7 * flutter, 3.6, steady)
+	kill_lamp.global_position = held + Vector3(0.25, -0.45, 0.0) - ahead * 0.05
+
+func _let_go() -> void:
+	kill_clock = -1.0
+	kill_lamp.queue_free()
+	player.busy = false
+	player.cam.transform = Transform3D(Basis(), Vector3(0, 1.6, 0))
+	monster.global_position = facility.cell_pos(facility.lair)
+	monster.state = Monster.S.WANDER
+	monster.target = monster.global_position
+	say("God mode: you would have died there.", 3.0)
+
+## Tunnel vision, shaking hands and hard breathing as the entity gets close.
+func _feel_fear(dt: float) -> void:
+	var want := 0.0
+	if state == State.PLAY and player and player.alive and not player.escaped and not paused:
+		var d := player.global_position.distance_to(monster.global_position)
+		var near := clampf(1.0 - (d - 1.3) / Tuning.DREAD_RANGE, 0.0, 1.0)
+		if monster.state == Monster.S.CHASE:
+			want = lerpf(0.35, 1.0, near) if d < Tuning.DREAD_RANGE * 1.5 else 0.2
+		else:
+			want = maxf(0.0, near - 0.35) * 0.75
+	if kill_clock >= 0.0:
+		dread = lerpf(1.0, 0.30, smoothstep(0.2, Tuning.KILL_BITE - 0.3, kill_clock))
+	else:
+		dread = move_toward(dread, want, dt * (0.9 if want > dread else 0.35))
+	jolt = move_toward(jolt, 0.0, dt * 0.9)
+	fear.visible = dread > 0.01 and state in [State.PLAY, State.DEAD]
+	var mat: ShaderMaterial = fear.material
+	mat.set_shader_parameter("dread", dread)
+	mat.set_shader_parameter("blood", smoothstep(Tuning.KILL_BITE - 0.04, Tuning.KILL_BITE + 0.05, kill_clock))
+	var loud := dread > 0.08 and state == State.PLAY and kill_clock < 0.0
+	if loud != breathing.playing:
+		breathing.playing = loud
+	breathing.volume_db = lerpf(-34.0, -8.0, dread)
+	breathing.pitch_scale = lerpf(0.9, 1.5, dread)
+	if player and kill_clock < 0.0 and player.alive:
+		var shake := dread * dread * 0.022 + jolt * 0.05
+		player.cam.h_offset = randf_range(-1, 1) * shake
+		player.cam.v_offset = randf_range(-1, 1) * shake
+		player.cam.rotation.z = sin(Time.get_ticks_msec() * 0.0031) * 0.035 * dread + randf_range(-1, 1) * shake * 0.35
+		player.cam.fov = lerpf(75.0, 61.0, dread)
+	elif player:
+		player.cam.h_offset = 0.0
+		player.cam.v_offset = 0.0
+		# Nothing left in the world but its face
+		var stare := smoothstep(0.2, Tuning.KILL_BITE - 0.35, kill_clock)
+		player.cam.fov = lerpf(lerpf(68.0, 46.0, stare), 80.0, smoothstep(Tuning.KILL_BITE - 0.15, Tuning.KILL_BITE, kill_clock)) if kill_clock >= 0.0 else 75.0
+
+# --- Cheats ---
+
+## F1 god mode; with it on, F2 lights and F3 unseen. True if the key was used.
+func _cheat_key(k: Key) -> bool:
+	if state != State.PLAY or not multiplayer.is_server() or k not in [KEY_F1, KEY_F2, KEY_F3]:
+		return false
+	if k == KEY_F1:
+		god = not god
+	elif not god:
+		return false
+	elif k == KEY_F2:
+		bright = not bright
+	else:
+		unseen = not unseen
+	if not god:
+		bright = false
+		unseen = false
+	# Plain white light for you alone. The entity's eyesight does not change.
+	sun.visible = bright
+	look_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if bright else Environment.AMBIENT_SOURCE_DISABLED
+	look_env.ambient_light_color = Color.WHITE
+	look_env.ambient_light_energy = 0.55
+	look_env.volumetric_fog_enabled = not bright
+	return true
 
 @rpc("any_peer", "call_local", "reliable")
 func _player_out() -> void:

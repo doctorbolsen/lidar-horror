@@ -66,3 +66,51 @@ x = t(2.2); save("caught", sine(46, x) * np.exp(-x * 1.8) + 0.35 * band(noise(x)
 x = t(0.4); save("flicker", band(noise(x), 90, 2500) * ((x * 25) % 1 < 0.4) * np.exp(-x * 5), 0.6)
 x = t(1.5); save("blast_door", (0.7 * band(noise(x), 40, 400) + 0.4 * saw(33, x) + 0.25 * band(noise(x), 1200, 2600) * (0.5 + 0.5 * sine(9, x))) * (x < 0.9) + 1.6 * (x >= 0.9) * (sine(52, x) + 0.6 * band(noise(x), 80, 2500)) * np.exp(-np.maximum(0, x - 0.9) * 9), 0.9)
 x = t(1.0); save("door_hit", sine(61, x) * np.exp(-x * 7) + 0.5 * sine(187, x) * np.exp(-x * 5) + 0.35 * sine(293, x) * np.exp(-x * 6) + band(noise(x), 60, 1500) * np.exp(-x * 22), 0.95)
+
+
+# --- Version 5: jumpscare, dread, and the building talking to itself ---
+def ring(x, seconds=1.6, dark=1800):
+    """Put a sound in a big concrete space."""
+    n = np.arange(int(SR * seconds)) / SR
+    tail = band(rng.uniform(-1, 1, len(n)), 40, dark) * np.exp(-n * 4.5 / seconds)
+    size = len(x) + len(n)
+    wet = np.fft.irfft(np.fft.rfft(x, size) * np.fft.rfft(tail, size), size)
+    dry = np.concatenate([x, np.zeros(len(n))])
+    return 0.5 * dry / (np.abs(dry).max() + 1e-9) + 0.7 * wet / (np.abs(wet).max() + 1e-9)
+
+
+def throat(x, f, grit=70):
+    """A torn, rattling voice: detuned pitches chopped up by a rough flutter."""
+    flutter = 0.55 + 0.45 * np.sign(sine(grit + 25 * sine(3.1, x), x))
+    voice = sweep(f) + 0.8 * sweep(f * 1.06) + 0.7 * sweep(f * 1.49) + 0.6 * sweep(f * 0.5)
+    return voice * flutter + 0.9 * band(noise(x), 700, 6500) * flutter
+
+
+x = t(1.5); f = 620 + 560 * np.exp(-x * 2.5) + 90 * sine(37, x) + 50 * noise(x)
+scare = np.tanh(6 * throat(x, f) * np.minimum(1, x * 400)) * (0.75 + 0.25 * np.exp(-x * 3))
+scare += 0.9 * np.tanh(4 * sine(44, x) * np.exp(-x * 2)) + 0.5 * np.tanh(5 * band(noise(x), 60, 900))
+save("jumpscare", np.tanh(1.6 * scare) * np.exp(-np.maximum(0, x - 0.9) * 6), 0.98)
+x = t(1.5); rise = (x / 1.5) ** 2
+save("grab", np.tanh(3 * band(noise(x), 60, 700) * np.exp(-x * 16) * 3 + rise * (0.7 * sweep(70 + 150 * rise) + 0.6 * throat(x, 120 + 90 * rise, 24))
+     + 0.6 * band(noise(x), 300, 2400) * (0.25 + rise) * (0.5 + 0.5 * np.sign(sine(17, x)))), 0.9)
+x = t(1.3); cracks = sum(np.exp(-np.abs(x - d) * 130) * (x >= d) * g for d, g in ((0, 1), (.07, .7), (.12, .9), (.31, .6), (.36, .8), (.62, .5)))
+save("bite", np.tanh(3 * (band(noise(x), 300, 5000) * cracks + 0.8 * sine(58, x) * np.exp(-x * 9) + 0.35 * band(noise(x), 150, 900) * np.exp(-x * 2.6) * (0.6 + 0.4 * sine(11, x)))), 0.95)
+x = t(0.22); save("snap", band(noise(x), 900, 5500) * (np.exp(-x * 90) + 0.6 * np.exp(-np.abs(x - .045) * 200) * (x > .045)) + 0.5 * sine(130, x) * np.exp(-x * 40), 0.9)
+x = t(1.6); save("breath", band(noise(x), 350, 2600) * (np.clip(np.sin(np.pi * x / 0.7), 0, 1) ** 2 * (x < 0.7) + 0.7 * np.clip(np.sin(np.pi * (x - 0.8) / 0.75), 0, 1) ** 2 * (x > 0.8)), 0.6, True)
+for i, (base, lean, long) in enumerate(((900, -500, .45), (520, 600, .6), (1300, -900, .3)), 1):
+    x = t(long); save(f"far_screech{i}", ring(np.tanh(3 * throat(x, base + lean * x / long + 60 * sine(29, x), 45)) * np.sin(np.pi * x / long) ** .5, 2.2, 2200), 0.85)
+for i, hits in enumerate(((0,), (0, .34, .62), (0, .22, .41, .58, 1.1)), 1):
+    x = t(1.5); b = sum((sine(64, x - d) + .5 * sine(143, x - d) + .8 * band(noise(x), 50, 1100) * np.exp(-np.abs(x - d) * 30)) * np.exp(-np.abs(x - d) * 13) * (x >= d) * (1 - .1 * k) for k, d in enumerate(hits))
+    save(f"wall_bang{i}", ring(np.tanh(2 * b), 1.8, 900), 0.95)
+for i, (lo, hi, long) in enumerate(((90, 150, 2.6), (210, 120, 1.8)), 1):
+    x = t(long); f = lo + (hi - lo) * x / long + 14 * sine(2.3, x) + 6 * noise(x)
+    stick = np.clip(sine(9 + 5 * sine(.7, x), x), 0, 1) ** 2  # slips, catches, slips again
+    save(f"creak{i}", ring((sweep(f) + .6 * sweep(f * 2.76) + .4 * sweep(f * 5.4)) * stick * np.sin(np.pi * x / long), 2.0, 2600), 0.7)
+x = t(3); motor = np.minimum(1, x * 1.5) * np.minimum(1, (3 - x) * 1.5)
+save("machinery", ring((.6 * saw(47 + 9 * motor, x) + .5 * band(noise(x), 200, 1500) * ((x * 7) % 1 < .35) + .3 * sweep(260 + 240 * motor)) * motor, 1.4, 1500), 0.7)
+x = t(1.2); save("pipe_knock", ring(sum(sine(f, x) * np.exp(-x * d) for f, d in ((340, 14), (811, 18), (1290, 26))), 1.6, 2400), 0.7)
+x = t(0.35); save("grate", (sine(420, x) * .5 + sine(1130, x) * .3 + band(noise(x), 700, 4500)) * np.exp(-x * 26) + .5 * sine(90, x) * np.exp(-x * 20), 0.8)
+x = t(0.16); save("plate", band(noise(x), 500, 3000) * (np.exp(-x * 120) + .8 * np.exp(-np.abs(x - .06) * 150) * (x > .06)), 0.7)
+x = t(3.2); save("airlock", band(noise(x), 1200, 9000) * np.exp(-np.abs(x - .35) * 1.5) + .5 * band(noise(x), 60, 300) * np.exp(-x) + .25 * sine(75, x) * np.sin(np.pi * x / 3.2), 0.75)
+x = t(0.9); save("flash", sweep(300 + 2600 * np.minimum(1, x * 7)) * (x < .15) * .4 + (x >= .15) * (1.5 * band(noise(x), 80, 5000) * np.exp(-np.maximum(0, x - .15) * 26) + .5 * np.sign(sine(100, x)) * np.exp(-np.maximum(0, x - .15) * 5)), 0.85)
+x = t(0.09); save("key", band(noise(x), 1500, 6000) * np.exp(-x * 110) + .3 * sine(1900, x) * np.exp(-x * 60), 0.6)

@@ -16,12 +16,12 @@ void fragment() {
 	vec2 p = n.y > 0.5 ? lpos.xz : (n.x > n.z ? lpos.zy : lpos.xy);
 	float big = texture(noise_tex, p * 0.35 + 0.17).r;
 	float scratch = texture(noise_tex, p * vec2(0.5, 4.0)).r;
-	float worn = smoothstep(0.6, 0.75, big * 0.6 + scratch * 0.45);
+	float worn = smoothstep(0.58, 0.86, big * 0.6 + scratch * 0.45);
 	vec3 col = paint;
 	if (lpos.y < stripes_below) {
 		col = fract((p.x + p.y) * 2.5) < 0.5 ? vec3(0.55, 0.38, 0.03) : vec3(0.03);
 	}
-	ALBEDO = mix(col * mix(0.7, 1.15, big), vec3(0.22, 0.13, 0.08), worn);
+	ALBEDO = mix(col * mix(0.7, 1.15, big), mix(paint, vec3(0.17, 0.10, 0.065), 0.75), worn);
 	METALLIC = mix(0.45, 0.1, worn);
 	ROUGHNESS = mix(0.4 + scratch * 0.3, 0.95, worn);
 }

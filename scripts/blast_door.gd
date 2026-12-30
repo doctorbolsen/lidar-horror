@@ -4,11 +4,13 @@ extends AnimatableBody3D
 ## cranked open by hand, battered down by the entity, or moved by a fault.
 
 var index := 0
+var airlock := -1 ## which airlock this belongs to, if any
 var cells: Array[Vector2i] = []
 var closed := false
 var broken := false
 var hits := 0
 var lift := 0.0 ## progress of someone cranking it open by hand
+var _slide: Tween
 var settle := 0.0 ## time left before it can move again
 
 func _ready() -> void:
@@ -30,9 +32,12 @@ func _process(dt: float) -> void:
 func set_closed(v: bool) -> void:
 	closed = v
 	lift = 0.0
-	settle = 1.5
-	var t := create_tween()
-	t.tween_property(self, "position:y", _height(), 0.8 if v else 1.3).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	if _slide:
+		_slide.kill()
+	_slide = create_tween()
+	var time := 0.8 if v else (0.35 if broken else 1.3) # a wrecked door is thrown up
+	settle = 1.5 if v else time + 0.2
+	_slide.tween_property(self, "position:y", _height(), time).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 
 ## Space the slab fills when shut.
 func opening() -> AABB:
@@ -42,7 +47,11 @@ func opening() -> AABB:
 func prompt() -> String:
 	if not closed or broken:
 		return ""
+	if airlock >= 0:
+		return "[E] Cycle airlock  (loud)" if settle <= 0.0 else "Airlock cycling..."
 	return "[Hold E] Crank blast door open" + ("  %d%%" % int(lift * 100) if lift > 0.0 else "  (noisy)")
 
-func interact(_game: Game) -> void:
-	pass # held, not pressed: see Player
+func interact(game: Game) -> void:
+	if airlock >= 0 and settle <= 0.0:
+		game.request_airlock(airlock, index)
+	# Other doors are cranked by holding the key: see Player

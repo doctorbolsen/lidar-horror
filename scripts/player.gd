@@ -2,7 +2,7 @@ class_name Player
 extends CharacterBody3D
 ## A survivor. The local one reads input; teammates are moved by network updates.
 
-enum Tool { LIDAR, RADAR, PINGER }
+enum Tool { LIDAR, RADAR, PINGER, FLASH }
 
 var game: Game
 var peer_id := 1
@@ -17,6 +17,7 @@ var radar: Radar
 var tool := Tool.LIDAR
 var swap_left := 0.0
 var ping_cool := 0.0
+var flash_charge := 1.0 ## the emergency flash fires once, only when full
 var stamina := 1.0
 var winded := false
 var crouching := false
@@ -35,6 +36,7 @@ var net_pitch := 0.0
 
 func _ready() -> void:
 	collision_layer = 2
+	add_to_group("walker") # sets off pressure plates
 	collision_mask = 1
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.35
@@ -70,6 +72,7 @@ func remove_from_play() -> void:
 	collision_layer = 0
 	body_mesh.visible = false
 	remove_from_group("radar_contact")
+	remove_from_group("walker")
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not local or not alive or escaped or busy or game.state != Game.State.PLAY or game.paused:
@@ -84,7 +87,12 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e.is_action_pressed("tool_pinger") and game.co_op():
 		select(Tool.PINGER)
 	elif e.is_action_pressed("tool_swap"):
-		select(((tool + 1) % (3 if game.co_op() else 2)) as Tool)
+		var next := (tool + 1) % 4
+		if next == Tool.PINGER and not game.co_op():
+			next += 1
+		select(next as Tool)
+	elif e.is_action_pressed("tool_flash"):
+		select(Tool.FLASH)
 	elif e.is_action_pressed("spread_up"):
 		lidar.spread = minf(0.75, lidar.spread + 0.08)
 	elif e.is_action_pressed("spread_down"):
@@ -114,6 +122,15 @@ func _physics_process(dt: float) -> void:
 	if not local:
 		_follow_network(dt)
 		return
+	if game.kill_clock >= 0.0:
+		return # in its hands
+	if game.god:
+		lidar.charge = 1.0
+		lidar.heat = 0.0
+		radar.battery = 1.0
+		flash_charge = 1.0
+		stamina = 1.0
+		winded = false
 	swap_left = maxf(0.0, swap_left - dt)
 	bump_cool = maxf(0.0, bump_cool - dt)
 	ping_cool = maxf(0.0, ping_cool - dt)
@@ -124,16 +141,34 @@ func _physics_process(dt: float) -> void:
 	cranking = can_use and tool == Tool.LIDAR and not using and Input.is_action_pressed("crank")
 	lidar.tick(dt, using and tool == Tool.LIDAR, cranking)
 	radar.tick(dt, using and tool == Tool.RADAR)
+	if can_use and tool == Tool.FLASH:
+		_flash_tool(dt, using)
 	if not busy and not game.paused and Input.is_action_pressed("interact"):
 		_crank_door(dt)
 	if using and tool == Tool.PINGER and ping_cool <= 0.0:
 		ping_cool = Tuning.PINGER_COOLDOWN
 		game.ping_team()
 
+## One shot at the emergency lights, then a long and noisy crank.
+func _flash_tool(dt: float, using: bool) -> void:
+	if using:
+		if flash_charge >= 1.0 and not game.facility.lights_on:
+			flash_charge = 0.0
+			make_noise(Tuning.NOISE_FLASH)
+			game.use_flash()
+	elif Input.is_action_pressed("crank") and flash_charge < 1.0:
+		cranking = true
+		flash_charge = minf(1.0, flash_charge + dt / Tuning.FLASH_CRANK_TIME)
+		crank_noise -= dt
+		if crank_noise <= 0.0:
+			crank_noise = 0.4
+			game.shared_sound("crank", global_position, -8.0)
+			make_noise(Tuning.NOISE_CRANK)
+
 ## Lift a closed blast door by hand: slow and noisy, but always possible.
 func _crank_door(dt: float) -> void:
 	var door := find_interactable() as BlastDoor
-	if door == null:
+	if door == null or door.airlock >= 0:
 		return
 	door.lift += dt * (1.0 / Tuning.DOOR_LIFT_TIME + 0.1) # it slips back at 0.1
 	crank_noise -= dt
@@ -156,7 +191,7 @@ func _follow_network(dt: float) -> void:
 	if step_dist > 1.6:
 		step_dist = 0.0
 		var splash := game.facility.in_puddle(global_position)
-		Sfx.play_at("splash" if splash else "step", self, global_position, -4.0 if splash else (-24.0 if crouching else -12.0), 18.0)
+		Sfx.play_at("splash" if splash else ("grate" if game.facility.on_catwalk(global_position) else "step"), self, global_position, -4.0 if splash else (-24.0 if crouching else -12.0), 18.0)
 
 func _move(dt: float) -> void:
 	var input := Vector2.ZERO
@@ -205,6 +240,10 @@ func _footsteps(moved: float, sprinting: bool) -> void:
 		Sfx.play("step", -32.0 if crouching else (-10.0 if sprinting else -24.0), randf_range(0.9, 1.1))
 		if sprinting:
 			make_noise(Tuning.NOISE_SPRINT)
+		if game.facility.on_catwalk(global_position) and not crouching:
+			Sfx.play("grate", -8.0 if sprinting else -16.0, randf_range(0.85, 1.15))
+			if not sprinting:
+				make_noise(Tuning.NOISE_GRATE)
 
 ## Nearest usable thing roughly in front of the player, not through a wall.
 func find_interactable() -> Node3D:
