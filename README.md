@@ -2,7 +2,20 @@
 
 First-person horror stealth in total darkness. Made with Godot 4.8.
 
-Play: `godot --path .`   Edit: `godot -e --path .`
+## Playing
+
+Download the version for your computer from the Releases page, unzip it and run it.
+You do not need Godot. Windows may warn that the publisher is unknown, because the
+game is not signed: choose More info, then Run anyway. On Linux, if it does not
+start, make it executable first: `chmod +x LidarHorror.x86_64`.
+
+Warning: the emergency lighting makes red lights flash for several seconds.
+
+## Working on it
+
+This needs Godot 4.8 (Godot 3 cannot open it). After downloading the source, run
+`godot --path . --import` once. Then play with `godot --path .`, or edit with
+`godot -e --path .`. `tools/export.sh` builds the Windows and Linux versions.
 
 ## Co-op (up to 4 players)
 
@@ -26,6 +39,20 @@ it is faster than you.
 A speaker lures it if it is close enough to place the sound; further off it
 rampages instead. Leave one on for two minutes and it goes straight there from
 anywhere and destroys it.
+
+## The emergency lighting
+
+Press 4 to hold the tool and click to overload the circuit. Every light in the
+building stutters and every speaker blares for five seconds. That stuns the entity
+wherever it is, and then it is enraged. Cranking the tool up again takes 25 seconds
+and is noisy. It does nothing once the exit is open.
+
+## Two odd rooms
+
+- The flooded room is down a flight of steps. Every step in the water is loud, even
+  crouched, and the lidar sees nothing under it. There are batteries on the walls.
+- The echo test chamber lets no sound in or out. The entity cannot hear or echo-locate
+  you there, only bump into you, but you cannot hear it coming either.
 
 ## The tracker
 
@@ -66,5 +93,6 @@ stops the entity from noticing you. F1 again turns everything off.
 ## Checks
 
 `tests/run.sh` runs everything, including a three-player co-op session.
+A finished build can be tried with `LidarHorror.x86_64 -- --start`, which skips the menu.
 Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.

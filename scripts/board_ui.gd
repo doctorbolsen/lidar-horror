@@ -250,6 +250,7 @@ func _draw_map(map: Rect2, blink: bool) -> void:
 				Facility.Kind.SECURITY: fill = Color(0.08, 0.3, 0.29)
 				Facility.Kind.SHAFT, Facility.Kind.GENERATOR: fill = Color(0.02, 0.035, 0.04)
 				Facility.Kind.COOLANT: fill = Color(0.03, 0.20, 0.24)
+				Facility.Kind.FLOODED: fill = Color(0.03, 0.09, 0.22)
 				Facility.Kind.CONTAINMENT: fill = Color(0.30, 0.05, 0.04) if blink else Color(0.15, 0.03, 0.03)
 			if sensors.has(room):
 				var quiet: float = sensors[room]

@@ -188,12 +188,16 @@ const DOOR_FAULT_FASTEST := 3.0
 const AIRLOCKS := 2
 const AIRLOCK_CYCLE := 3.2
 
-# --- Emergency flash tool ---
-const FLASH_CRANK_TIME := 14.0
-## Chance that the lights catch in the room you are in, and in each one beside it.
-const FLASH_HERE := 0.85
-const FLASH_BESIDE := 0.5
-const NOISE_FLASH := 14.0
+# --- Emergency lighting tool: overloads every lamp and speaker in the building ---
+## The entity is stunned for this long, and then enraged (see RAGE_TIME).
+const OVERLOAD_TIME := 5.0
+const FLASH_CRANK_TIME := 25.0
+
+# --- The flooded room, and the echo test chamber ---
+## Wading there is heard this far off, crouched or not, and slows you down.
+const NOISE_WADE := 22.0
+const WADE_SPEED := 0.75
+const FLOOD_BATTERIES := 2
 
 # --- Secondary systems ---
 const BREAK_CHANCE_ENTITY := 0.65

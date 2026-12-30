@@ -2,6 +2,11 @@ extends Node
 ## Small helpers for playing the generated sounds in res://audio.
 var cache := {}
 
+## Everything with a place in the world has its own bus, so it can be shut out.
+func _ready() -> void:
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(AudioServer.bus_count - 1, "World")
+
 func stream(id: String, loop := false) -> AudioStreamWAV:
 	var key := id + str(loop)
 	if not cache.has(key):
@@ -46,6 +51,7 @@ func _make(parent: Node, db: float, max_dist: float) -> AudioStreamPlayer3D:
 	var p := AudioStreamPlayer3D.new()
 	p.volume_db = db
 	p.unit_size = 5.0
+	p.bus = "World"
 	p.max_distance = max_dist
 	parent.add_child(p)
 	return p

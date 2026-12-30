@@ -1,7 +1,7 @@
 extends Node
 ## Rules check. Run everything:
 ##   godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn
-## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, hunt, systems, doors, finish, rooms, kill, crawl, puzzles, story, tracker, building)
+## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, hunt, systems, doors, finish, rooms, kill, crawl, puzzles, story, tracker, building, depths)
 var g: Game
 var failures := 0
 
@@ -36,7 +36,7 @@ func until(cond: Callable, secs: float) -> bool:
 func _ready() -> void:
 	var parts := OS.get_cmdline_user_args()
 	if parts.is_empty():
-		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish", "rooms", "kill", "crawl", "puzzles", "story", "tracker", "building"])
+		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish", "rooms", "kill", "crawl", "puzzles", "story", "tracker", "building", "depths"])
 	for part in parts:
 		await call("_" + part)
 	print("RESULT %s: %d failure(s)" % [" ".join(parts), failures])
@@ -227,42 +227,61 @@ func _rooms() -> void:
 	m.global_position = f.cell_pos(f.lair)
 	await frames(60)
 	check(not plate.pressed and plate.quiet_for > 0.5, "and the board remembers when")
-	# Emergency flash
-	var start := f.cell_pos(f.cell_of(f.panels[0].global_position))
-	g.player.global_position = start
+	# Emergency lighting
 	g.player.select(Player.Tool.FLASH)
 	await frames(60)
-	var here := f.zone_of(f.cell_of(start))
-	var beside := f.zones_beside(here)
-	heard.clear()
+	g.player.global_position = f.cell_pos(f.exit_cell)
+	m.set_physics_process(true)
+	m.global_position = f.cell_pos(f.lair)
+	m.state = Monster.S.CHASE
+	m.prey = g.player
+	m.rage = 0.0
+	f.speakers[0].destroy()
 	Input.action_press("use_tool")
 	await frames(2)
 	Input.action_release("use_tool")
-	check(g.player.flash_charge == 0.0 and heard.has(Tuning.NOISE_FLASH), "the flash is spent in one go, and heard")
-	await frames(60)
-	check(f.lit_zones.is_empty() and not f.beacons.visible, "it lasts a split second")
-	var lit_here := 0
-	var lit_beside := 0
-	var stray := false
-	for i in 25:
-		g.use_flash()
-		await frames(3)
-		if f.lit_zones.has(here):
-			lit_here += 1
-		for z: int in f.lit_zones:
-			if z in beside:
-				lit_beside += 1
-			elif z != here:
-				stray = true
-		if f.is_lit(start) != f.lit_zones.has(here) or f.lights_on:
-			stray = true
-		await frames(45)
-	var share := float(lit_beside) / (25 * beside.size())
-	check(lit_here > 15 and share > 0.25 and share < 0.75 and not stray, "each area rolls for itself (here %d of 25, next door %d%%)" % [lit_here, int(share * 100)])
+	check(g.player.flash_charge == 0.0 and g.overload_left > 4.8 and m.state == Monster.S.STUN, "one press overloads the circuit and stuns the entity")
+	check(f.speakers.slice(1).all(func(s: Speaker) -> bool: return s.player.playing and not s.on) and not f.speakers[0].player.playing, "every working speaker blares, without being switched on")
+	var at := m.global_position
+	var flashes: Array[int] = []
+	var was := false
+	var dark := 0
+	for i in 60 * 5 - 20:
+		await frames(1)
+		if f.lights_on and not was:
+			flashes.append(i)
+		was = f.lights_on
+		dark += 0 if was else 1
+	var fastest := 0
+	for i in flashes:
+		fastest = maxi(fastest, flashes.filter(func(o: int) -> bool: return o >= i and o < i + 60).size())
+	check(flashes.size() >= 7 and dark > 60 and f.beacons.visible == f.lights_on, "all the lights stutter for five seconds (%d times)" % flashes.size())
+	check(fastest <= 3, "but never faster than is safe to look at (%d in a second at most)" % fastest)
+	check(m.state == Monster.S.STUN and m.global_position.distance_to(at) < 0.01 and m.body.daze > 0.9 and m.rage == 0.0, "it cannot move while it lasts")
+	g.use_flash()
+	check(g.overload_left < 1.0, "no second one on top")
+	check(await until(func() -> bool: return m.state != Monster.S.STUN, 1.5) and m.rage > Tuning.RAGE_TIME - 1.0 and m.aggression == 1.0, "and then it is enraged")
+	await frames(20)
+	check(not f.lights_on and g.overload_left == 0.0 and f.speakers.all(func(s: Speaker) -> bool: return not s.player.playing), "dark and quiet again")
+	m.set_physics_process(false)
 	Input.action_press("crank")
 	await frames(60 * 5)
-	check(g.player.flash_charge > 0.2 and g.player.flash_charge < 0.5, "cranking it back up is slow")
+	check(g.player.flash_charge > 0.1 and g.player.flash_charge < 0.3, "cranking it back up is slow")
 	Input.action_release("crank")
+	# Lifting the lockdown half-way through one
+	g.player.flash_charge = 1.0
+	m.set_physics_process(true)
+	g.use_flash()
+	await frames(30)
+	for p in f.panels:
+		g.report_hack(p.index, true)
+	check(g.escaping and m.state == Monster.S.STUN, "still stunned if the exit opens meanwhile")
+	check(await until(func() -> bool: return m.state == Monster.S.TO_EXIT, 7.0) and f.lights_on and f.speakers.slice(1).all(func(s: Speaker) -> bool: return s.player.playing), "then it makes for the exit, and the alarm goes on")
+	await frames(10)
+	Input.action_press("use_tool")
+	await frames(5)
+	Input.action_release("use_tool")
+	check(g.player.flash_charge == 1.0 and g.overload_left == 0.0, "the alarm has the circuit: no more overloads")
 
 ## Distance from the middle line of the nearest stretch of catwalk.
 func _off_walkway(p: Vector3) -> float:
@@ -874,6 +893,7 @@ func _cell_at(from: Vector3, d: float) -> Vector3:
 func _crawl() -> void:
 	var used := {}
 	var worst := 0.0
+	var on_steps := 0.0
 	var tallest := 0.0
 	var clicks := [0, 0] # loud enough to hear, and while stalking
 	var moves := {"changes": 0, "leaps": 0, "secs": 0.0}
@@ -907,7 +927,11 @@ func _crawl() -> void:
 					used[m.surface] = used.get(m.surface, 0) + 1
 				if i % 20 == 0 and still:
 					for h: Array in m.body.hulls: # no part of it far through floor or ceiling
-						var y: float = h[1].global_position.y + (h[1].global_transform.basis * _middle(h[1].shape)).y
+						var part: Vector3 = h[1].global_transform * _middle(h[1].shape)
+						var y := part.y - minf(f.floor_at(part), f.floor_at(m.global_position))
+						if f.stairs.has(f.cell_of(m.global_position)) or f.stairs.has(f.cell_of(part)):
+							on_steps = maxf(on_steps, -y) # claws reach over the edge where a flight begins or ends
+							continue
 						if maxf(-y, y - 3.0) > maxf(worst, 0.15):
 							print("  %.2f m out: bone %s, surface %d, leap %.2f" % [maxf(-y, y - 3.0), m.body.skel.get_bone_name(h[0]), m.surface, m.leap])
 						worst = maxf(worst, maxf(-y, y - 3.0))
@@ -923,6 +947,7 @@ func _crawl() -> void:
 	check(moves.leaps > 2, "leaps now and then as it goes")
 	check(used.get(1, 0) > 60, "takes to the ceiling now and then")
 	await _walls()
+	check(on_steps < 0.45, "and follows the steps down (%.2f m into them at worst)" % on_steps)
 	check(worst < 0.2 and tallest < 1.5, "stays inside the hallway (%.2f m out at worst) and low (%.2f m)" % [worst, tallest])
 	check(clicks[0] <= moves.secs / 15.0 and clicks[1] == 0, "hardly ever clicks aloud (%d times)" % clicks[0])
 	await fresh()
@@ -1415,3 +1440,111 @@ func _tracker() -> void:
 	g.request_tracker()
 	g._tracker_pressed.rpc_id(1)
 	check(g.state == Game.State.DEAD and g.tracker_holder == 0 and g.tracker_left == 0.0, "requests after the run do nothing")
+
+## The flooded room and the echo test chamber.
+func _depths() -> void:
+	var ok := true
+	var heard := []
+	NoiseBus.noise_made.connect(func(_p: Vector3, r: float, _b: bool) -> void: heard.append(r))
+	for go in 12:
+		await fresh()
+		var f := g.facility
+		g.monster.set_physics_process(false)
+		g.player.set_physics_process(false)
+		var wet := f.cells.filter(func(c: Vector2i) -> bool: return f.kind_at(c) == Facility.Kind.FLOODED)
+		var still := f.cells.filter(func(c: Vector2i) -> bool: return f.kind_at(c) == Facility.Kind.ANECHOIC)
+		if wet.size() < 9 or still.size() < 6 or f.stairs.size() != 2 or f.batteries.size() != Tuning.BATTERIES + Tuning.FLOOD_BATTERIES:
+			ok = false
+			print("  missing: wet %d, still %d, stairs %d" % [wet.size(), still.size(), f.stairs.size()])
+		# Every way through both can be walked, at the height the floor really is
+		var space := g.get_world_3d().direct_space_state
+		var me := CapsuleShape3D.new()
+		me.radius = 0.35
+		me.height = 1.7
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.shape = me
+		q.collision_mask = 1
+		for c: Vector2i in wet + still:
+			for n in f.ways(c):
+				var last := f.floor_at(f.cell_pos(c))
+				for step in 41:
+					var p := f.cell_pos(c).lerp(f.cell_pos(n), step / 40.0)
+					var y := f.floor_at(p)
+					if absf(y - last) > 0.08:
+						ok = false
+						print("  the floor jumps from %.2f to %.2f" % [last, y])
+					last = y
+					q.transform = Transform3D(Basis(), p + Vector3.UP * (y + 0.87))
+					if not space.intersect_shape(q, 2).filter(func(h: Dictionary) -> bool: return not h.collider is BlastDoor).is_empty():
+						ok = false
+						print("  blocked in ", Facility.KIND_NAMES[f.kind_at(c)], " at ", p, " height ", y)
+						break
+	check(ok, "12 maps: both rooms there, floors join up, nothing in the way")
+	var f := g.facility
+	var m := g.monster
+	var p := g.player
+	# Down the steps on foot
+	var top: Vector2i = f.stairs.keys()[0]
+	var up: Vector2i = f.stairs[top]
+	p.set_physics_process(true)
+	p.global_position = f.cell_pos(top + up)
+	p.look_at(f.cell_pos(top))
+	heard.clear()
+	Input.action_press("crouch")
+	Input.action_press("forward")
+	var sunk := await until(func() -> bool: return p.global_position.y < -Facility.BASEMENT + 0.01, 12.0)
+	await frames(60)
+	Input.action_release("forward")
+	Input.action_release("crouch")
+	check(sunk and f.wading(p.global_position), "you walk down into the water")
+	check(p.cam.global_position.y > Facility.WATER + 0.2, "with your head above it, even crouched")
+	check(heard.has(Tuning.NOISE_WADE), "every step is loud, crouched or not")
+	Input.action_press("back")
+	check(await until(func() -> bool: return p.global_position.y == 0.0, 12.0), "and back up again")
+	Input.action_release("back")
+	# The lidar loses the water
+	p.global_position = f.cell_pos(top - up)
+	await frames(3)
+	p.cam.rotation.x = -0.7
+	p.lidar.spread = 0.7
+	await frames(2)
+	for i in 1500:
+		p.lidar._fire()
+	var dots := Array(p.lidar.pos.slice(0, p.lidar.count))
+	check(not dots.is_empty() and dots.all(func(d: Vector3) -> bool: return f.kind_at(f.cell_of(d)) != Facility.Kind.FLOODED or d.y > Facility.WATER), "the lidar sees nothing under water (%d of 1500 dots left)" % dots.size())
+	p.cam.rotation.x = 0.0
+	# The entity follows you down
+	m.set_physics_process(true)
+	m.global_position = f.cell_pos(top + up)
+	m.state = Monster.S.INVESTIGATE
+	m.target = f.cell_pos(top - up)
+	g.unseen = true
+	check(await until(func() -> bool: return m.global_position.y < -Facility.BASEMENT + 0.01, 8.0) and m.surface == 0, "the entity wades in too")
+	m.set_physics_process(false)
+	g.unseen = false
+	# Nothing echoes
+	var quiet: Array = f.cells.filter(func(c: Vector2i) -> bool: return f.kind_at(c) == Facility.Kind.ANECHOIC)
+	var c: Vector2i = quiet[0]
+	var n: Vector2i = f.ways(c).filter(func(o: Vector2i) -> bool: return quiet.has(o))[0]
+	p.global_position = f.cell_pos(c)
+	m.global_position = f.cell_pos(n)
+	m.state = Monster.S.WANDER
+	m.aggression = 1.0
+	await frames(3)
+	check(not m.can_see(p), "four metres away in the echo test chamber, it cannot find you")
+	m.global_position = f.cell_pos(c) + Vector3(1.0, 0, 0)
+	check(m.can_see(p), "but it can still bump into you")
+	m.global_position = f.cell_pos(n)
+	m.hear(p.global_position, 60.0, true)
+	check(m.state == Monster.S.WANDER, "nor hear you")
+	m.global_position = f.cell_pos(f.exit_cell)
+	m.hear(p.global_position, 500.0, true)
+	check(m.state == Monster.S.WANDER, "from outside either")
+	m.hear(f.cell_pos(f.exit_cell + Vector2i.UP), 60.0, true)
+	check(m.state == Monster.S.INVESTIGATE, "though it hears everywhere else")
+	await get_tree().create_timer(0.8).timeout
+	var bus := AudioServer.get_bus_index("World")
+	check(AudioServer.get_bus_volume_db(bus) < -60.0 and p.warned_still, "and you hear nothing of the world")
+	p.global_position = f.cell_pos(f.exit_cell)
+	await get_tree().create_timer(0.8).timeout
+	check(AudioServer.get_bus_volume_db(bus) > -1.0, "until you step out")

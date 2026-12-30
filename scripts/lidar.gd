@@ -112,7 +112,7 @@ func _fire() -> void:
 	if hit and hit.collider is Monster:
 		_on_entity += 1
 	# Water swallows the beam: a puddle shows up as a hole in the scanned floor.
-	if hit and not (end.y < 0.05 and player.game.facility.in_puddle(end)):
+	if hit and not player.game.facility.swallowed(end):
 		add_dot(end)
 	var muzzle := cam.global_position + cam.global_basis * Vector3(0.22, -0.2, -0.3)
 	var len := muzzle.distance_to(end)
@@ -146,7 +146,7 @@ func forget(box: AABB) -> void:
 ## Forget dots on floor that has just flooded.
 func wash_away() -> void:
 	for i in count:
-		if pos[i].y > -1.0 and pos[i].y < 0.05 and player.game.facility.in_puddle(pos[i]):
+		if pos[i].y > -10.0 and player.game.facility.swallowed(pos[i]):
 			pos[i] = Vector3(0, -50, 0)
 			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pos[i]))
 

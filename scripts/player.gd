@@ -27,6 +27,7 @@ var step_dist := 0.0
 var bump_cool := 0.0
 var crank_noise := 0.0
 var wet := false
+var warned_still := false ## told once what the echo test chamber does
 var warned_wet := false ## told once a run why water gives you away
 var loudness := 0.0 ## last noise made, fades out; shown on the HUD
 var body_mesh := Node3D.new()
@@ -166,12 +167,11 @@ func _physics_process(dt: float) -> void:
 	if can_use and tool == Tool.TRACKER and Input.is_action_just_pressed("use_tool"):
 		game.press_tracker()
 
-## One shot at the emergency lights, then a long and noisy crank.
+## One overload of the emergency lighting, then a long and noisy crank.
 func _flash_tool(dt: float, using: bool) -> void:
 	if using:
-		if flash_charge >= 1.0 and not game.facility.lights_on:
+		if flash_charge >= 1.0 and game.overload_left <= 0.0 and not game.escaping:
 			flash_charge = 0.0
-			make_noise(Tuning.NOISE_FLASH)
 			game.use_flash()
 	elif Input.is_action_pressed("crank") and flash_charge < 1.0:
 		cranking = true
@@ -226,13 +226,15 @@ func _move(dt: float) -> void:
 		if stamina > 0.35:
 			winded = false
 	var speed := Tuning.CROUCH_SPEED if crouching else (Tuning.SPRINT_SPEED if sprinting else Tuning.WALK_SPEED)
+	if game.facility.wading(global_position):
+		speed *= Tuning.WADE_SPEED
 	var wish := (global_basis * Vector3(input.x, 0, input.y)) * speed
 	velocity = velocity.move_toward(wish, Tuning.ACCEL * dt)
 	velocity.y = 0
 	var before := velocity
 	var from := global_position
 	move_and_slide()
-	global_position.y = 0.0
+	global_position.y = game.facility.floor_at(global_position)
 	cam.position.y = lerpf(cam.position.y, 0.9 if crouching else 1.6, 10.0 * dt)
 	for i in get_slide_collision_count():
 		var impact := -before.dot(get_slide_collision(i).get_normal())
@@ -258,7 +260,10 @@ func _footsteps(moved: float, sprinting: bool) -> void:
 		if not warned_wet:
 			warned_wet = true
 			game.say("Water. It makes a noise however carefully you step.", 5.0)
-		make_noise(Tuning.NOISE_SPRINT if sprinting else Tuning.NOISE_PUDDLE)
+		if game.facility.wading(global_position):
+			make_noise(Tuning.NOISE_WADE)
+		else:
+			make_noise(Tuning.NOISE_SPRINT if sprinting else Tuning.NOISE_PUDDLE)
 	elif step_dist > (2.0 if sprinting else 1.5):
 		step_dist = 0.0
 		Sfx.play("step", -32.0 if crouching else (-10.0 if sprinting else -24.0), randf_range(0.9, 1.1))

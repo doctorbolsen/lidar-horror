@@ -37,7 +37,7 @@ func _ready() -> void:
 		await wait(1.0)
 		g.join_game("127.0.0.1")
 		check(await until(func() -> bool: return g.state == Game.State.INTRO, 12.0), "opening scene plays here too")
-		check(await until(func() -> bool: return g.state == Game.State.PLAY, 3.0), "and ends when the host skips it")
+		check(await until(func() -> bool: return g.state == Game.State.PLAY, 8.0), "and ends when the host skips it") # the host may still be building
 		await _guest()
 	print("RESULT %s: %d failure(s)" % [who, failures])
 	get_tree().quit(1 if failures else 0)
@@ -58,7 +58,7 @@ func _host() -> void:
 	check(await until(func() -> bool: return f.panels[0].cooldown > 0.0, 6.0), "guest's failed hack reaches everyone")
 	check(await until(func() -> bool: return f.batteries[0] == null, 6.0) and g.player.radar.battery < 0.7, "guest took a battery, host did not get it")
 	check(await until(func() -> bool: return f.blast_doors[1].closed, 6.0), "guest closed a blast door")
-	check(await until(func() -> bool: return not f.lit_zones.is_empty(), 6.0), "guest's emergency flash lights a room here")
+	check(await until(func() -> bool: return g.overload_left > 0.0 and f.surging and f.speakers.any(func(s: Speaker) -> bool: return s.player.playing) and g.monster.state == Monster.S.STUN, 6.0), "guest overloaded the emergency lighting")
 	if not f.airlocks.is_empty():
 		check(await until(func() -> bool: return f.blast_doors[f.airlocks[0][1].index].closed, 6.0) and await until(func() -> bool: return not f.airlocks[0][2].closed, 6.0), "guest cycled an airlock")
 	check(await until(func() -> bool: return g.tracker_holder == second.peer_id and g.tracker_uses == 2, 6.0), "guest took the tracker and set the collar off")
@@ -102,7 +102,7 @@ func _guest() -> void:
 		await wait(0.5)
 		check(g.player.radar.battery > 0.9, "picked up a battery")
 		await wait(0.6)
-		g._flashed.rpc([f.zone_of(f.exit_cell)], g.player.global_position)
+		g.use_flash()
 		await wait(1.0)
 		if not f.airlocks.is_empty():
 			g.request_airlock(0, f.airlocks[0][2].index)

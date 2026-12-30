@@ -43,6 +43,8 @@ var cycling := {} ## airlocks part-way through a cycle (host only)
 var tracker: Tracker ## lying about; null while somebody has it
 var tracker_holder := 0 ## peer id, or 0
 var tracker_uses := 0 ## before the entity tears its collar off
+var overload_left := 0.0 ## seconds every lamp and speaker will go on for
+var stillness := 0.0 ## 1 in the echo test chamber, where you hear nothing but yourself
 var tracker_left := 0.0 ## seconds the collar will go on sounding
 var fear := ColorRect.new() ## full-screen tunnel vision
 var grain := ColorRect.new() ## film grain, over the picture but under the HUD
@@ -122,6 +124,8 @@ func _ready() -> void:
 	multiplayer.connection_failed.connect(func() -> void: to_menu("Could not reach that host."))
 	multiplayer.server_disconnected.connect(func() -> void: to_menu("The host left the game."))
 	title.sync()
+	if "--start" in OS.get_cmdline_user_args(): # straight into a run, to try out a build
+		start.call_deferred()
 
 func _bind_keys() -> void:
 	var keys := {
@@ -222,6 +226,7 @@ func _clear_world() -> void:
 	tracker_holder = 0
 	tracker_uses = 0
 	tracker_left = 0.0
+	overload_left = 0.0
 
 @rpc("authority", "call_local", "reliable")
 func _begin(map_seed: int, ids: PackedInt32Array, opening: bool) -> void:
@@ -370,7 +375,9 @@ func set_paused(on: bool) -> void:
 func _process(dt: float) -> void:
 	title.sync()
 	_look_up()
-	room_tone.volume_db = lerpf(-8.0, -70.0, quiet)
+	stillness = move_toward(stillness, 1.0 if in_dead_air() else 0.0, dt * 2.5)
+	room_tone.volume_db = lerpf(-8.0, -70.0, maxf(quiet, stillness))
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("World"), lerpf(0.0, -70.0, stillness))
 	_feel_fear(dt)
 	if state == State.WON:
 		_walk_away(dt)
@@ -380,6 +387,7 @@ func _process(dt: float) -> void:
 		return
 	run_time += dt
 	message_left = maxf(0.0, message_left - dt)
+	overload_left = maxf(0.0, overload_left - dt)
 	_run_tracker(dt)
 	if not player.alive or player.escaped:
 		_spectate(dt)
@@ -387,11 +395,21 @@ func _process(dt: float) -> void:
 	# Your own heartbeat, once the entity is nearly on top of you.
 	var d := player.global_position.distance_to(monster.global_position)
 	heartbeat -= dt
-	if d < Tuning.HEART_RANGE and heartbeat <= 0.0 and kill_clock < 0.0:
+	if in_dead_air(): # your own blood, however near or far it is
+		if not player.warned_still:
+			player.warned_still = true
+			say("Nothing echoes in here. It cannot hear you, and you cannot hear it.", 5.0)
+		if heartbeat <= 0.0 and kill_clock < 0.0:
+			heartbeat = 1.0
+			Sfx.play("heart", -17.0)
+	elif d < Tuning.HEART_RANGE and heartbeat <= 0.0 and kill_clock < 0.0:
 		heartbeat = lerpf(0.5, 1.2, d / Tuning.HEART_RANGE)
 		Sfx.play("heart", lerpf(-11.0, -28.0, d / Tuning.HEART_RANGE))
 	if escaping and player.global_position.z > Facility.GH * Facility.CELL + Tuning.WAY_OUT:
 		_player_out.rpc()
+
+func in_dead_air() -> bool:
+	return state == State.PLAY and player.alive and not player.escaped and facility.dead_air(player.global_position)
 
 func watching() -> Player:
 	var left := living()
@@ -473,26 +491,27 @@ func world_sound(id: String, pos: Vector3, db: float, dist: float, pitch := 1.0)
 	if co_op():
 		_sound.rpc(id, pos, db, dist, pitch)
 
-# --- Emergency flash ---
+# --- Emergency lighting ---
 
-## Try to kick the emergency lights on: here, and in each area next door.
+## Overload it: every lamp stutters and every speaker blares, all over the building.
 func use_flash() -> void:
-	var here := facility.zone_of(facility.cell_of(player.global_position))
-	var zones: Array[int] = []
-	if randf() < Tuning.FLASH_HERE:
-		zones.append(here)
-	for z in facility.zones_beside(here):
-		if randf() < Tuning.FLASH_BESIDE:
-			zones.append(z)
-	if zones.is_empty():
-		say("Nothing. The emergency circuit did not catch.", 2.0)
-	_flashed.rpc(zones, player.global_position)
+	_overload_wanted.rpc_id(1)
 
 @rpc("any_peer", "call_local", "reliable")
-func _flashed(zones: Array, pos: Vector3) -> void:
-	if world:
-		Sfx.play_at("flash", world, pos + Vector3.UP * 2.0, 0.0, 40.0)
-		facility.flash(zones)
+func _overload_wanted() -> void:
+	if state == State.PLAY and not escaping and overload_left <= 0.0:
+		_overload.rpc()
+		monster.stun(Tuning.OVERLOAD_TIME)
+
+@rpc("authority", "call_local", "reliable")
+func _overload() -> void:
+	overload_left = Tuning.OVERLOAD_TIME
+	facility.overload(Tuning.OVERLOAD_TIME)
+	for s in facility.speakers:
+		s.overload(Tuning.OVERLOAD_TIME)
+	Sfx.play("flash", -2.0)
+	jolt = 0.3
+	say("EMERGENCY CIRCUIT OVERLOADED. IT WILL NOT LIKE THIS.", Tuning.OVERLOAD_TIME)
 
 # --- Airlocks ---
 
@@ -765,7 +784,7 @@ func _run_tracker(dt: float) -> void:
 ## Host only: somebody is out of the run, and what they carried is not.
 func _lose_tracker(p: Player) -> void:
 	if state == State.PLAY and tracker_holder == p.peer_id:
-		_tracker_dropped.rpc(Vector3(p.global_position.x, 0, p.global_position.z))
+		_tracker_dropped.rpc(Vector3(p.global_position.x, maxf(facility.floor_at(p.global_position), Facility.WATER), p.global_position.z)) # it floats
 
 @rpc("authority", "call_local", "reliable")
 func _tracker_dropped(pos: Vector3) -> void:
@@ -927,7 +946,7 @@ func _feel_fear(dt: float) -> void:
 		var near := clampf(1.0 - (d - 1.3) / Tuning.DREAD_RANGE, 0.0, 1.0)
 		if monster.state == Monster.S.CHASE:
 			want = lerpf(0.35, 1.0, near) if d < Tuning.DREAD_RANGE * 1.5 else 0.2
-		else:
+		elif not in_dead_air(): # in there, nothing warns you
 			want = maxf(0.0, near - 0.35) * 0.75
 	if kill_clock >= 0.0:
 		dread = lerpf(1.0, 0.30, smoothstep(0.05, Tuning.KILL_SCREAM, kill_clock))

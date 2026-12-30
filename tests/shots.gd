@@ -1,6 +1,6 @@
 extends Node
 ## Takes screenshots. Run: godot --path . res://tests/shots.tscn -- /output/folder part
-## Parts: looks, kill, fear, new, tour, building, locks, fps
+## Parts: looks, kill, fear, new, tour, building, depths, locks, fps
 var g := Game.new()
 var out := OS.get_cmdline_user_args()[0]
 
@@ -210,7 +210,7 @@ func _new() -> void:
 	scan(12000)
 	await snap("shaft_scan")
 	g.player.lidar.mm.visible_instance_count = 0
-	f.flash([f.zone_of(shaft[0])])
+	f.overload(1.0)
 	await wait(0.25)
 	await snap("shaft_flash")
 
@@ -437,3 +437,52 @@ func _story() -> void:
 	await snap("y_won1")
 	await wait(5.0)
 	await snap("y_won2")
+
+## The flooded room, the echo test chamber, and the building's lights overloaded.
+func _depths() -> void:
+	seed(5)
+	await begin()
+	var f := g.facility
+	g.god = true
+	g._cheat_key(KEY_F2)
+	g.message_left = 0.0
+	var top: Vector2i = f.stairs.keys()[0]
+	var up: Vector2i = f.stairs[top]
+	var deep: Rect2i = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.FLOODED)[0].rect
+	var still: Rect2i = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.ANECHOIC)[0].rect
+	var far := deep.position
+	for x in deep.size.x:
+		for y in deep.size.y:
+			var c := deep.position + Vector2i(x, y)
+			if not f.stairs.has(c) and Vector2(c).distance_to(top) > Vector2(far).distance_to(top) or f.stairs.has(far):
+				far = c
+	var views := {"steps": [top + up, top - up], "deep": [top - up, far], "back": [far, top - up], "echo": [still.position, still.end - Vector2i.ONE]}
+	for id: String in views:
+		await stand(f.cell_pos(views[id][0]), f.cell_pos(views[id][1]))
+		if id == "steps":
+			g.player.cam.rotation.x = -0.35
+		await snap("d_" + id + "_seen")
+		g._cheat_key(KEY_F2)
+		g.player.lidar.mm.visible_instance_count = 0
+		g.player.lidar.count = 0
+		g.player.lidar.next = 0
+		scan(9000)
+		await snap("d_" + id + "_dots")
+		g.player.lidar.mm.visible_instance_count = 0
+		f.set_red_lights(true)
+		await wait(0.2)
+		await snap("d_" + id + "_red")
+		f.set_red_lights(false)
+		g._cheat_key(KEY_F2)
+		g.player.cam.rotation.x = 0.0
+	# The entity, stunned
+	g._cheat_key(KEY_F2)
+	var hall := f.exit_cell + Vector2i.UP * 2
+	await stand(f.cell_pos(hall), f.cell_pos(hall + Vector2i.UP))
+	g.monster.global_position = f.cell_pos(hall + Vector2i.UP)
+	g.monster.rotation.y = PI
+	g.player.cam.rotation.x = -0.25
+	g.monster.stun(5.0)
+	f.set_red_lights(true)
+	await wait(1.2)
+	await snap("d_stunned")

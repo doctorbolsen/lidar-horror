@@ -6,7 +6,7 @@ extends AnimatableBody3D
 ## It crawls, now and then on the walls and the ceiling, and it leaps.
 ## It makes very little noise: the radar is what finds it, not your ears.
 
-enum S { WANDER, INVESTIGATE, SEARCH, CHASE, LURED, RAMPAGE, SMASH, TO_EXIT, CAMP, STALK, KILL }
+enum S { WANDER, INVESTIGATE, SEARCH, CHASE, LURED, RAMPAGE, SMASH, TO_EXIT, CAMP, STALK, KILL, STUN }
 
 var game: Game
 var fac: Facility
@@ -71,6 +71,8 @@ func _ready() -> void:
 func hear(pos: Vector3, radius: float, _by_player: bool) -> void:
 	if game.state != Game.State.PLAY or game.escaping:
 		return
+	if fac.dead_air(pos) or fac.dead_air(global_position):
+		return # the echo test chamber lets no sound in or out
 	if global_position.distance_to(pos) > radius:
 		return # too far away for a noise this quiet
 	aggression = minf(1.0, aggression + 0.02 + radius / 150.0)
@@ -106,6 +108,8 @@ func can_see(p: Player) -> bool:
 	return _clear_to(p)
 
 func echo_reach(p: Player) -> float:
+	if fac.dead_air(p.global_position) or fac.dead_air(global_position):
+		return Tuning.CLOSE_TOUCH # no echo comes back: it has to bump into you
 	if state == S.STALK:
 		return Tuning.CLOSE_STALK # silent, so it has to be almost on top of you
 	var keen := Tuning.RAGE_ECHO if rage > 0.0 else 1.0
@@ -158,6 +162,33 @@ func _screech(db: float, dist: float, pitch := 1.0, always := false) -> void:
 	voice_rest = Tuning.SCREECH_REST
 	game.world_sound("screech", global_position, db, dist, pitch)
 
+# --- Stunned ---
+
+## Host only. Every lamp and speaker going off at once is more than it can stand.
+func stun(time: float) -> void:
+	if state == S.KILL:
+		return
+	state = S.STUN
+	timer = time
+	leap = -1.0
+	speaker = null
+	lost_speakers = {}
+	scanned = 0.0
+	_screech(4.0, 60.0, 1.25, true)
+
+## Then it is furious, and has forgotten what it was doing.
+func _come_round() -> void:
+	rage = Tuning.RAGE_TIME
+	aggression = 1.0
+	leap_wait = 1.0
+	if game.escaping:
+		state = S.SEARCH
+		timer = 0.0
+	else:
+		state = S.WANDER
+		_new_wander()
+	_screech(8.0, 90.0, 0.75, true)
+
 # --- The tracker in its collar ---
 
 ## Everyone calls this: the collar blares wherever the entity goes. The last time,
@@ -207,6 +238,14 @@ func _physics_process(dt: float) -> void:
 			state = S.SEARCH
 			target = global_position
 			timer = 6.0
+		return
+	if state == S.STUN:
+		timer -= dt
+		rotation.y += sin(timer * 5.0) * dt * 1.6
+		_choose_surface(dt)
+		_animate(dt)
+		if timer <= 0.0:
+			_come_round()
 		return
 	voice_rest -= dt
 	leap_wait -= dt
@@ -310,6 +349,8 @@ func _physics_process(dt: float) -> void:
 
 ## A blaring speaker overrides everything except a player in plain sight.
 func _check_speakers() -> void:
+	if fac.dead_air(global_position):
+		return # it hears none of them from in here
 	var best: Speaker = null
 	var best_d := INF
 	var any := false
@@ -406,8 +447,10 @@ func _new_wander() -> void:
 
 func start_escape() -> void:
 	speaker = null
-	timer = Tuning.ESCAPE_HEAD_START
 	aggression = 1.0
+	if state == S.STUN:
+		return # it will make for the exit when it comes round
+	timer = Tuning.ESCAPE_HEAD_START
 	if state not in [S.CHASE, S.KILL]:
 		state = S.SEARCH
 	_screech(8.0, 90.0, 0.7, true)
@@ -418,7 +461,7 @@ func start_escape() -> void:
 ## that goes on for a bit, or with a leap up to the ceiling and back down.
 func _choose_surface(dt: float) -> void:
 	surface_time -= dt
-	if body.wants_up or state in [S.KILL, S.SMASH, S.CAMP]:
+	if body.wants_up or state in [S.KILL, S.SMASH, S.CAMP, S.STUN]:
 		_to_floor()
 		return
 	if leap >= 0.0:
@@ -479,7 +522,7 @@ func _wall_run(side: int) -> int:
 ## Room to leap from one cell to the next: no doorway, tunnel, catwalk or blast door.
 func _leapable(a: Vector2i, b: Vector2i) -> bool:
 	for c: Vector2i in [a, b]:
-		if not fac.room_of.has(c) or fac.tunnels.has(c) or fac.is_catwalk(fac.kind_at(c)):
+		if not fac.room_of.has(c) or fac.tunnels.has(c) or fac.is_catwalk(fac.kind_at(c)) or fac.kind_at(c) == Facility.Kind.FLOODED:
 			return false
 	return fac.is_open(a, b) and not fac.is_door(a, b) and fac.blast_door_at(a, b) == null and not fac.door_rising(a, b)
 
@@ -599,6 +642,8 @@ func _cling(dt: float) -> void:
 		_wall = surface
 	elif absf(sin(body.climb)) < 0.05:
 		_wall = 0
+	var nose := -global_transform.basis.z * 0.5
+	body.pitch = lerpf(body.pitch, atan(fac.floor_at(global_position + nose) - fac.floor_at(global_position - nose)), minf(1.0, dt * 10.0))
 	var gap := _wall_gap(_wall) if _wall else 0.0
 	body.wall_gap = lerpf(body.wall_gap, gap, minf(1.0, dt * 10.0))
 	body.ceiling = lerpf(body.ceiling, fac.ceiling_at(global_position), minf(1.0, dt * 12.0))
@@ -666,7 +711,9 @@ func _stomp() -> void:
 		Sfx.play_at("stomp", self, global_position, -2.0, 24.0, randf_range(0.85, 1.05))
 	else:
 		Sfx.play_at("scuttle", self, body.global_position, -5.0 if loud else -21.0, 18.0 if loud else 7.0, randf_range(0.85, 1.05) * (1.25 if surface == 1 else 1.0))
-	if fac.in_puddle(global_position):
+	if fac.wading(global_position): # nothing moves through that quietly
+		Sfx.play_at("splash", self, global_position, 0.0 if loud else -5.0, 30.0 if loud else 22.0, 0.7)
+	elif fac.in_puddle(global_position):
 		Sfx.play_at("splash", self, global_position, -4.0 if loud else -14.0, 20.0 if loud else 11.0, 0.7)
 
 func _leap_sounds() -> void:
@@ -691,6 +738,9 @@ func _animate(dt: float) -> void:
 	if state == S.KILL:
 		leap = -1.0
 	body.leap = leap
+	body.stunned = state == S.STUN
+	if multiplayer.is_server():
+		global_position.y = fac.floor_at(global_position)
 	_leap_sounds()
 	_run_tracker(dt)
 	var moved := _was.distance_to(global_position)

@@ -159,6 +159,11 @@ static func puddle() -> ShaderMaterial:
 	m.set_shader_parameter("noise_tex", noise())
 	return m
 
+static func flood() -> ShaderMaterial:
+	var m := _shader("flood")
+	m.set_shader_parameter("noise_tex", noise())
+	return m
+
 static func caustics() -> ShaderMaterial:
 	return _shader("caustics")
 

@@ -15,9 +15,9 @@ const DOOR_W := 2.0
 const DOOR_H := 2.65
 const DIRS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 
-enum Kind { SECURITY, STORAGE, SERVERS, LAB, PLANT, SHAFT, CONTAINMENT, COOLANT, GENERATOR, LOBBY, OBSERVATION }
+enum Kind { SECURITY, STORAGE, SERVERS, LAB, PLANT, SHAFT, CONTAINMENT, COOLANT, GENERATOR, LOBBY, OBSERVATION, FLOODED, ANECHOIC }
 ## Short names, as printed on the office floor plans.
-const KIND_NAMES: Array[String] = ["SEC", "STO", "SRV", "LAB", "PLT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY", "OBS"]
+const KIND_NAMES: Array[String] = ["SEC", "STO", "SRV", "LAB", "PLT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY", "OBS", "FLOODED", "ECHO TEST"]
 const WALK_W := 1.6 ## catwalk width
 const PIT := 6.0 ## how far down a shaft goes
 const ROOF := 7.0 ## height of the generator hall
@@ -27,6 +27,8 @@ const TUNNEL_H := 1.95
 const STRIP_REACH := 1.7 ## how far the light strips shine
 const SILL := 0.95 ## bottom and top of the observation window
 const LINTEL := 2.35
+const BASEMENT := 1.2 ## how far down the flooded room is
+const WATER := -0.65 ## height of the water in it
 ## The generator hall on a 5 x 5 patch: a stem and two diagonal arms.
 const Y_WALK: Array[Vector2i] = [Vector2i(2, 4), Vector2i(2, 3), Vector2i(2, 2), Vector2i(1, 1), Vector2i(0, 0), Vector2i(3, 1), Vector2i(4, 0)]
 const Y_LINKS := [[0, 1], [1, 2], [2, 3], [3, 4], [2, 5], [5, 6]]
@@ -74,8 +76,7 @@ var mirror := PuddleMirror.new()
 var beacons := Node3D.new() ## every red light hangs under this
 var fills: Array[OmniLight3D] = []
 var lamps: Array[SpotLight3D] = []
-var zone_lights := {} ## zone -> its lamps, so rooms can be lit one at a time
-var lit_zones := {} ## zones lit by an emergency flash right now
+var zone_lights := {} ## zone -> its lamps
 var plates: Array[PressurePlate] = []
 var airlocks: Array[Array] = [] ## [chamber cell, BlastDoor, BlastDoor]
 var lair := Vector2i.ZERO ## where the entity starts
@@ -83,6 +84,8 @@ var tracker_spot := Vector3.ZERO ## where the tracker lies in the entity's chamb
 var deck_way := Vector2i.ZERO ## from the chamber towards its observation deck
 var windows := {} ## edges with a broken window in them, instead of a whole wall
 var breach := Vector2i.ZERO ## the cell of the chamber whose ceiling has come down
+var stairs := {} ## cell with steps down into the flooded room -> the way back up
+var surging := false ## the emergency lighting is being overloaded
 var grate_mat := ShaderMaterial.new()
 var lights_on := false
 var alarm := false
@@ -100,6 +103,8 @@ func build() -> void:
 	_furnish()
 	_dress_lair()
 	_dress_coolant()
+	_dress_flood()
+	_dress_anechoic()
 	_dress_halls()
 	_place_plates()
 	_place_red_lights()
@@ -131,13 +136,13 @@ func cell_of(p: Vector3) -> Vector2i:
 ## How far from the middle of a cell the entity can crawl along one of its walls.
 ## 0 if there is a doorway, or something in the way.
 func climbable(c: Vector2i, d: Vector2i) -> float:
-	if tunnels.has(c) or is_catwalk(kind_at(c)) or not room_of.has(c) or not wall_dirs(c).has(d):
+	if tunnels.has(c) or is_catwalk(kind_at(c)) or kind_at(c) == Kind.FLOODED or not room_of.has(c) or not wall_dirs(c).has(d):
 		return 0.0
 	var out: float = depth.get([c, d], 0.0)
 	return CELL / 2 - WALL_T / 2 - out if out < 0.45 else 0.0
 
 func has_ceiling(c: Vector2i) -> bool:
-	return not tunnels.has(c) and kind_at(c) != Kind.GENERATOR and c != breach
+	return not tunnels.has(c) and kind_at(c) not in [Kind.GENERATOR, Kind.FLOODED] and c != breach
 
 ## Height of whatever is overhead: lower under a doorway.
 func ceiling_at(p: Vector3) -> float:
@@ -208,7 +213,7 @@ func set_blast_door(index: int, closed: bool) -> void:
 
 ## Is any lamp close enough to show up in a puddle?
 func lit_near(p: Vector3) -> bool:
-	return lights_on or not lit_zones.is_empty() or rooms.slice(0, 3).any(func(r: Room) -> bool: return cell_pos(r.rect.get_center()).distance_to(p) < 16.0)
+	return lights_on or rooms.slice(0, 3).any(func(r: Room) -> bool: return cell_pos(r.rect.get_center()).distance_to(p) < 16.0)
 
 func random_cell() -> Vector2i:
 	return cells.pick_random()
@@ -232,26 +237,41 @@ func zone_of(c: Vector2i) -> int:
 	var i: int = room_of.get(c, -1)
 	return i if i >= 0 else -1 - (c.y / 5) * GW - c.x / 5
 
-## The zones that open directly onto this one.
-func zones_beside(zone: int) -> Array[int]:
-	var out: Array[int] = []
-	for c in cells:
-		if zone_of(c) != zone:
-			continue
-		for n in ways(c):
-			var z := zone_of(n)
-			if z != zone and not out.has(z):
-				out.append(z)
-	return out
-
-func is_lit(p: Vector3) -> bool:
-	return lights_on or lit_zones.has(zone_of(cell_of(p)))
+func is_lit(_p: Vector3) -> bool:
+	return lights_on
 
 func in_office(p: Vector3) -> bool:
 	var i: int = room_of.get(cell_of(p), -1)
 	return i >= 0 and rooms[i].kind == Kind.SECURITY
 
+## Height of the floor. Everywhere but the flooded room and its steps it is 0.
+func floor_at(p: Vector3) -> float:
+	var c := cell_of(p)
+	if kind_at(c) != Kind.FLOODED:
+		return 0.0
+	if not stairs.has(c):
+		return -BASEMENT
+	var up: Vector2i = stairs[c]
+	var down := CELL / 2 - (p - cell_pos(c)).dot(Vector3(up.x, 0, up.y)) # metres in from the door
+	return -BASEMENT * clampf((down - 0.5) / 3.2, 0.0, 1.0)
+
+## Wading in the flooded room, where every step is loud.
+func wading(p: Vector3) -> bool:
+	return kind_at(cell_of(p)) == Kind.FLOODED and floor_at(p) < WATER
+
+## The echo test chamber: no sound gets in, out or across it.
+func dead_air(p: Vector3) -> bool:
+	return kind_at(cell_of(p)) == Kind.ANECHOIC
+
+## Is this point under water, where a lidar beam is lost?
+func swallowed(p: Vector3) -> bool:
+	if kind_at(cell_of(p)) == Kind.FLOODED:
+		return p.y < WATER + 0.02
+	return p.y < 0.05 and in_puddle(p)
+
 func in_puddle(p: Vector3) -> bool:
+	if wading(p):
+		return true
 	for d in puddles:
 		if Vector2(p.x - d.x, p.z - d.y).length() < d.z:
 			return true
@@ -281,6 +301,7 @@ func _layout() -> bool:
 	voids.clear()
 	windows.clear()
 	diagonals.clear()
+	stairs.clear()
 	# Random limits, so buildings come out long, squat, lopsided...
 	var area := Rect2i(randi_range(0, 4), randi_range(0, 4), 0, 0)
 	area.end = Vector2i(GW - randi_range(0, 4), GH - 2)
@@ -310,13 +331,15 @@ func _layout() -> bool:
 	for i in 4:
 		if _add_lobby():
 			lobbies += 1
-	if lobbies < 2 or not _add_shaft():
+	if lobbies < 2 or not _add_shaft() or not _add_flooded():
 		return false
-	for i in randi_range(9, 12):
+	if not _add_room(Kind.ANECHOIC, [Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random()):
+		return false
+	for i in randi_range(8, 11):
 		_add_room([Kind.LAB, Kind.LAB, Kind.STORAGE, Kind.SERVERS, Kind.PLANT].pick_random(), [Vector2i(2, 2), Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random())
 	# Second and third doors, so most rooms lead somewhere.
 	for i in rooms.size():
-		if rooms[i].kind in [Kind.CONTAINMENT, Kind.SHAFT, Kind.GENERATOR, Kind.LOBBY, Kind.OBSERVATION]:
+		if rooms[i].kind in [Kind.CONTAINMENT, Kind.SHAFT, Kind.GENERATOR, Kind.LOBBY, Kind.OBSERVATION, Kind.FLOODED]:
 			continue
 		if randf() < (0.5 if rooms[i].kind == Kind.SECURITY else 0.9):
 			_extra_door(i)
@@ -427,7 +450,7 @@ func _add_room(kind: Kind, room_size: Vector2i) -> bool:
 		if base.y > GH - 4 or room_of.has(n) or voids.has(n):
 			continue
 		var host: int = room_of[base]
-		if host >= 0 and (kind in [Kind.SECURITY, Kind.CONTAINMENT] or rooms[host].kind in [Kind.SECURITY, Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT, Kind.OBSERVATION]):
+		if host >= 0 and (kind in [Kind.SECURITY, Kind.CONTAINMENT] or rooms[host].kind in [Kind.SECURITY, Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT, Kind.OBSERVATION, Kind.FLOODED]):
 			continue # offices open onto hallways only
 		var rect := _slot(n, d, room_size)
 		var o := rect.position
@@ -609,6 +632,50 @@ func _add_shaft() -> bool:
 		return true
 	return false
 
+## A sunken room under water, with steps down from two hallways. Each flight has a
+## stairwell to itself: you come off it straight ahead, not over the side.
+func _add_flooded() -> bool:
+	for attempt in 900:
+		var base: Vector2i = cells.pick_random()
+		var d: Vector2i = DIRS.pick_random()
+		if room_of[base] >= 0 or base.y > GH - 5:
+			continue
+		var from := base + d
+		var rect := _slot(from, d, [Vector2i(3, 3), Vector2i(4, 3), Vector2i(3, 4)].pick_random())
+		if not _is_free(rect):
+			continue
+		var others := _doorways(rect).filter(func(w: Array) -> bool: return w[0] != from and w[1] != base)
+		if others.is_empty():
+			continue
+		var other: Array = others.pick_random()
+		var flights := {from: -d, other[0]: other[1] - other[0]}
+		var passes := func(a: Vector2i, b: Vector2i) -> bool:
+			return (not flights.has(a) or b == a - flights[a]) and (not flights.has(b) or a == b - flights[b])
+		var seen := {from: true}
+		var todo: Array[Vector2i] = [from]
+		while not todo.is_empty():
+			var c: Vector2i = todo.pop_back()
+			for way in DIRS:
+				if rect.has_point(c + way) and not seen.has(c + way) and passes.call(c, c + way):
+					seen[c + way] = true
+					todo.append(c + way)
+		if seen.size() < rect.get_area():
+			continue
+		var room := Room.new()
+		room.rect = rect
+		room.kind = Kind.FLOODED
+		rooms.append(room)
+		_fill(room)
+		for c: Vector2i in seen:
+			for way: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
+				if rect.has_point(c + way) and not passes.call(c, c + way):
+					edges.erase(_edge(c, c + way))
+		edges[_edge(base, from)] = true
+		edges[_edge(other[0], other[1])] = true
+		stairs = flights
+		return true
+	return false
+
 ## Every cell that can be walked to from here through cells that pass the test.
 func _reach(from: Vector2i, allowed: Callable) -> Dictionary:
 	var seen := {from: true}
@@ -667,7 +734,7 @@ func _extra_door(index: int) -> void:
 			if not room_of.has(n) or room_of[n] == index or is_open(c, n) or n.y > GH - 4:
 				continue
 			var other: int = room_of[n]
-			if other >= 0 and (rooms[other].kind in [Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT, Kind.OBSERVATION] or Kind.SECURITY in [rooms[index].kind, rooms[other].kind]):
+			if other >= 0 and (rooms[other].kind in [Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT, Kind.OBSERVATION, Kind.FLOODED] or Kind.SECURITY in [rooms[index].kind, rooms[other].kind]):
 				continue
 			options.append([c, n])
 	if not options.is_empty():
@@ -682,7 +749,7 @@ func _choose_blast_doors() -> void:
 			var n := c + d
 			if not room_of.has(n) or not is_open(c, n) or maxi(c.y, n.y) > GH - 4:
 				continue
-			if in_office(cell_pos(c)) or in_office(cell_pos(n)) or taken.has(c) or taken.has(n):
+			if in_office(cell_pos(c)) or in_office(cell_pos(n)) or taken.has(c) or taken.has(n) or Kind.FLOODED in [kind_at(c), kind_at(n)]:
 				continue
 			if (room_of[c] < 0 and room_of[n] < 0) or is_door(c, n):
 				options.append([c, n])
@@ -746,7 +813,7 @@ func _build_geometry() -> void:
 	add_child(body)
 	# Floor and ceiling in strips, with holes where a room goes deeper or higher.
 	for y in GH:
-		_strips(body, y, -0.1, floor_mat, func(c: Vector2i) -> bool: return is_catwalk(_space(c)))
+		_strips(body, y, -0.1, floor_mat, func(c: Vector2i) -> bool: return is_catwalk(_space(c)) or _space(c) == Kind.FLOODED)
 		_strips(body, y, WALL_H + 0.1, panel_mat, func(c: Vector2i) -> bool: return _space(c) == Kind.GENERATOR or c == breach)
 	var open_air: Array[Vector2i] = []
 	for c: Vector2i in voids:
@@ -781,6 +848,7 @@ func _build_geometry() -> void:
 				_wall(body, c, d, 0.0, DOOR_W, DOOR_H, WALL_H - DOOR_H, mat)
 				_door_frame(cell_pos(c) + Vector3(d.x, 0, d.y) * CELL / 2, d)
 	_shafts()
+	_basement()
 	_generator_hall()
 	_exit_hatch()
 
@@ -806,7 +874,7 @@ func _wall_look(c: Vector2i, n: Vector2i) -> Material:
 	var kinds := [_space(c), _space(n)]
 	if kinds.has(Kind.COOLANT):
 		return cold_mat
-	for k: int in [Kind.SHAFT, Kind.PLANT, Kind.CONTAINMENT, Kind.OBSERVATION]:
+	for k: int in [Kind.SHAFT, Kind.PLANT, Kind.CONTAINMENT, Kind.OBSERVATION, Kind.FLOODED]:
 		if kinds.has(k):
 			return wall_mat
 	return panel_mat
@@ -851,6 +919,44 @@ func _shafts() -> void:
 	for c in cells:
 		if is_catwalk(kind_at(c)):
 			_catwalk(c)
+
+## Below floor level in the flooded room: its floor, the feet of its walls, the
+## steps, and the water.
+func _basement() -> void:
+	var body := StaticBody3D.new()
+	add_child(body)
+	var steps := _loose() # how high you stand on them is up to floor_at()
+	for c in cells:
+		if kind_at(c) != Kind.FLOODED:
+			continue
+		add_box(body, cell_pos(c) + Vector3.DOWN * (BASEMENT + 0.1), Vector3(CELL, 0.2, CELL))
+		for d in DIRS:
+			var same: bool = room_of.get(c + d, -1) == room_of[c]
+			if same and (is_open(c, c + d) or d == Vector2i.LEFT or d == Vector2i.UP):
+				continue
+			_wall(body, c, d, 0.0, CELL + WALL_T - 0.012, -BASEMENT, BASEMENT - 0.004, wall_mat)
+		if stairs.has(c):
+			var up := Vector3(stairs[c].x, 0, stairs[c].y)
+			var side := up.cross(Vector3.UP).abs()
+			for i in 7: # the top one is the landing
+				var from := 0.0 if i == 0 else 0.5 + (i - 1) * 3.2 / 6
+				var to := 0.5 + i * 3.2 / 6
+				var top := -BASEMENT * i / 6.0
+				if top <= -BASEMENT:
+					break
+				Props.box(steps, cell_pos(c) + up * (CELL / 2 - (from + to) / 2) + Vector3.UP * (top - BASEMENT) / 2, side * (CELL - WALL_T) + up.abs() * (to - from) + Vector3.UP * (top + BASEMENT), wall_mat)
+	for room in rooms:
+		if room.kind != Kind.FLOODED:
+			continue
+		var m := MeshInstance3D.new()
+		var plane := PlaneMesh.new()
+		plane.size = Vector2(room.rect.size) * CELL - Vector2.ONE * WALL_T
+		m.mesh = plane
+		m.material_override = Looks.flood()
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.layers = Looks.FLOOR_LAYER
+		add_child(m)
+		m.position = Vector3(room.rect.position.x + room.rect.size.x / 2.0, 0, room.rect.position.y + room.rect.size.y / 2.0) * CELL + Vector3.UP * WATER
 
 ## One cell's worth of railed walkway, for paths leaving it at any angle.
 func _catwalk(c: Vector2i) -> void:
@@ -1090,7 +1196,7 @@ func _add_speaker(c: Vector2i, near_panel: bool) -> void:
 
 func _populate() -> void:
 	for c in cells:
-		if kind_at(c) in [Kind.SHAFT, Kind.CONTAINMENT, Kind.GENERATOR, Kind.COOLANT, Kind.OBSERVATION]:
+		if kind_at(c) in [Kind.SHAFT, Kind.CONTAINMENT, Kind.GENERATOR, Kind.COOLANT, Kind.OBSERVATION, Kind.FLOODED, Kind.ANECHOIC]:
 			taken[c] = true
 	var puzzles := HackUI.Kind.values()
 	puzzles.shuffle()
@@ -1264,7 +1370,7 @@ func _dress_halls() -> void:
 			# Plain near the exit, where you start blind
 			_stand("handrail" if c.y > GH - 8 else looks.pick_random(), c, i, randi() % 2)
 	for c in cells: # ceiling lamps, long dead
-		if not tunnels.has(c) and not is_catwalk(kind_at(c)) and kind_at(c) != Kind.CONTAINMENT:
+		if not tunnels.has(c) and not is_catwalk(kind_at(c)) and kind_at(c) not in [Kind.CONTAINMENT, Kind.ANECHOIC]:
 			var lamp := Furniture.make("ceiling")
 			add_child(lamp)
 			lamp.position = cell_pos(c)
@@ -1330,6 +1436,75 @@ func _dress_coolant() -> void:
 		cloud.position = middle + Vector3.UP * 0.375
 		cloud.add_to_group("mist")
 		Sfx.loop_at("hiss", cloud, -12.0, 14.0).play()
+
+## What floats, what drips, and the reason to go in: batteries on high shelves.
+func _dress_flood() -> void:
+	for room in rooms:
+		if room.kind != Kind.FLOODED:
+			continue
+		var deep := cells.filter(func(c: Vector2i) -> bool: return rooms.find(room) == room_of[c] and not stairs.has(c))
+		deep.shuffle()
+		var dry := 0
+		for c: Vector2i in deep:
+			var walls := wall_dirs(c)
+			if walls.is_empty():
+				continue
+			if dry < Tuning.FLOOD_BATTERIES:
+				dry += 1
+				var b := Battery.new()
+				b.index = batteries.size()
+				_mount(b, c, 0.12)
+				batteries.append(b)
+				var shelf := Kit.new()
+				shelf.box(Vector3.ZERO, Vector3(0.6, 0.03, 0.6), prop_mat, false, b.basis)
+				_put(shelf, Vector3(b.position.x, -0.015, b.position.z))
+			for i in walls.size():
+				if not used.get(c, []).has(walls[i]) and randf() < 0.7:
+					_stand("pipes", c, i, randi() % 2)
+		for x in range(1, room.rect.size.x):
+			for y in range(1, room.rect.size.y):
+				var o := room.rect.position + Vector2i(x, y)
+				if [o, o - Vector2i.ONE, o + Vector2i.LEFT, o + Vector2i.UP].any(func(c: Vector2i) -> bool: return stairs.has(c)) or randf() < 0.2:
+					continue
+				var k := Kit.new()
+				if randf() < 0.5: # drums, bobbing on their sides
+					for i in 2:
+						var turn := Basis(Vector3.UP, randf() * TAU) * Basis(Vector3.RIGHT, PI / 2 + randf_range(-0.15, 0.15))
+						k.cyl(Vector3((i - 0.5) * 0.62, WATER + 0.05 + i * 0.03, 0), 0.27, 0.85, Looks.paint([Color(0.05, 0.27, 0.34), Color(0.62, 0.24, 0.04)][i], 0.45), false, turn, -1.0, 20)
+				else:
+					k.box(Vector3(0, WATER + 0.08, 0), Vector3(0.95, 0.6, 0.8), prop_mat, false, Basis.from_euler(Vector3(randf_range(-0.25, 0.25), randf() * TAU, randf_range(-0.25, 0.25))), 0.03)
+				k.solid_box(Vector3(0, -0.6, 0), Vector3(1.0, 1.2, 1.0))
+				_put(k, _corner_pos(o))
+		var drip := Sfx.loop_at("spray", self, -22.0, 9.0)
+		drip.position = cell_pos(deep[0]) + Vector3.UP * 2.0
+		drip.play()
+
+## Foam wedges on every wall, and a chair that somebody was made to sit in.
+func _dress_anechoic() -> void:
+	var foam := Looks.paint(Color(0.06, 0.063, 0.07), 0.95)
+	for i in rooms.size():
+		var room := rooms[i]
+		if room.kind != Kind.ANECHOIC:
+			continue
+		var above := _loose()
+		for c in cells:
+			if room_of[c] != i:
+				continue
+			for w in wall_dirs(c).size():
+				_stand("wedges", c, w)
+			for n in ways(c): # plain foam round the doorways
+				if not is_door(c, n):
+					continue
+				var out := Vector3(n.x - c.x, 0, n.y - c.y)
+				var line := out.cross(Vector3.UP)
+				var face := cell_pos(c) + out * (CELL / 2 - WALL_T / 2 - 0.03)
+				for s: float in [-1.0, 1.0]:
+					Props.box(above, face + line * s * 1.56 + Vector3.UP * WALL_H / 2, line.abs() * 0.88 + out.abs() * 0.05 + Vector3.UP * WALL_H, foam)
+				Props.box(above, face + Vector3.UP * (WALL_H + DOOR_H + 0.12) / 2, line.abs() * 2.3 + out.abs() * 0.05 + Vector3.UP * (WALL_H - DOOR_H - 0.12), foam)
+		var size := Vector2(room.rect.size) * CELL
+		Props.box(above, Vector3(room.rect.position.x * CELL + size.x / 2, 0.002, room.rect.position.y * CELL + size.y / 2), Vector3(size.x - WALL_T, 0.01, size.y - WALL_T), Looks.metal(Color(0.09, 0.09, 0.095)))
+		Props.box(above, Vector3(room.rect.position.x * CELL + size.x / 2, WALL_H - 0.02, room.rect.position.y * CELL + size.y / 2), Vector3(size.x - WALL_T, 0.03, size.y - WALL_T), foam)
+		_centre("subject", room.rect.position + Vector2i.ONE)
 
 ## A finished kit of parts, standing at p. The lidar sees every piece of it.
 func _put(k: Kit, p: Vector3) -> void:
@@ -1619,7 +1794,7 @@ func _deck(steel: Material) -> void:
 func _place_plates() -> void:
 	var options: Array[int] = []
 	for i in rooms.size():
-		if rooms[i].kind not in [Kind.SECURITY, Kind.CONTAINMENT, Kind.SHAFT, Kind.GENERATOR, Kind.OBSERVATION]:
+		if rooms[i].kind not in [Kind.SECURITY, Kind.CONTAINMENT, Kind.SHAFT, Kind.GENERATOR, Kind.OBSERVATION, Kind.FLOODED]:
 			options.append(i)
 	options.shuffle()
 	for i in options.slice(0, Tuning.SENSOR_ROOMS):
@@ -1687,38 +1862,35 @@ func _red_light(p: Vector3) -> void:
 
 func set_red_lights(on: bool) -> void:
 	lights_on = on
-	lit_zones = {}
-	_show_lamps(on, zone_lights.keys())
+	beacons.visible = on
 	caustic_mat.set_shader_parameter("strength", 0.35 if on else 0.0)
 
-func _show_lamps(on: bool, zones: Array) -> void:
-	beacons.visible = on
-	for z: int in zone_lights:
-		for g: Node3D in zone_lights[z]:
-			g.visible = z in zones
-			# On its own, a room must not glow through its walls.
-			(g.get_child(0) as OmniLight3D).shadow_enabled = on and not lights_on
-
-## Light only these zones for a split second (the emergency flash tool).
-func flash(zones: Array) -> void:
-	if lights_on:
-		return
+## Every lamp in the building stutters. Never three flashes in a second or more:
+## quicker red strobing than that can set off seizures.
+func overload(time: float) -> void:
+	surging = true
 	var t := create_tween()
-	for step: Array in [[true, 0.08], [false, 0.06], [true, 0.4], [false, 0.05]]:
-		t.tween_callback(func() -> void:
-			if lights_on:
-				return
-			lit_zones = {}
-			if step[0]:
-				for z: int in zones:
-					lit_zones[z] = true
-			_show_lamps(step[0], zones)
-			caustic_mat.set_shader_parameter("strength", 0.35 if step[0] else 0.0))
-		t.tween_interval(step[1])
+	var on := true
+	while time > 0.0:
+		var bit := minf(time, randf_range(0.22, 0.42) if on else randf_range(0.15, 0.26))
+		t.tween_callback(_surge.bind(on))
+		t.tween_interval(bit)
+		time -= bit
+		on = not on
+	t.tween_callback(func() -> void:
+		surging = false
+		set_red_lights(alarm))
+
+func _surge(on: bool) -> void:
+	if alarm:
+		return
+	set_red_lights(on)
+	if on:
+		Sfx.play("flicker", -16.0, randf_range(0.8, 1.2))
 
 ## A split second of emergency light, then darkness again.
 func flicker() -> void:
-	if alarm:
+	if alarm or surging:
 		return
 	Sfx.play("flicker", -10.0)
 	var t := create_tween()
@@ -1758,7 +1930,7 @@ func _sections() -> Array[Vector2i]:
 
 func burst_sprinklers() -> void:
 	for c in _sections():
-		if randf() < 0.3 or is_catwalk(kind_at(c)) or kind_at(c) == Kind.COOLANT:
+		if randf() < 0.3 or is_catwalk(kind_at(c)) or kind_at(c) in [Kind.COOLANT, Kind.FLOODED]:
 			continue
 		var r := randf_range(0.7, 1.3)
 		var p := cell_pos(c) + Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5))

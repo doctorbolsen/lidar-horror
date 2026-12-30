@@ -7,7 +7,7 @@ class_name Furniture
 ## map, and has to give the same numbers to every player.
 
 ## Wall pieces the entity can crawl over, and how far they stick out.
-const FLAT := {"handrail": 0.12, "window": 0.2, "extinguisher": 0.2, "pilaster": 0.27, "niche": 0.36, "pipes": 0.2, "fusebox": 0.25, "screens": 0.1,
+const FLAT := {"handrail": 0.12, "window": 0.2, "extinguisher": 0.2, "pilaster": 0.27, "niche": 0.36, "pipes": 0.2, "wedges": 0.2, "fusebox": 0.25, "screens": 0.1,
 	"seats": 0.05, "bin": 0.05, "trolley": 0.05, "gurney": 0.05} # low enough to pass over
 
 static var _made := {}
@@ -77,6 +77,8 @@ static func _call(kind: String, k: Kit, rng: RandomNumberGenerator, v: int) -> v
 		"battery": _battery(k)
 		"panel": _panel(k)
 		"horn": _horn(k)
+		"wedges": _wedges(k)
+		"subject": _subject(k)
 		"portal": _portal(k)
 		"console": _console(k, v)
 		"chair": _chair(k, Vector3.ZERO, 0.0)
@@ -462,6 +464,35 @@ static func _column(k: Kit) -> void:
 	k.box(Vector3(0, 0.09, 0), Vector3(0.68, 0.18, 0.68), _dark(), false, Basis(), 0.03)
 	k.box(Vector3(0, 1.06, 0), Vector3(0.632, 0.11, 0.632), _teal(), false, Basis(), 0.07)
 	k.box(Vector3(0, 2.86, 0), Vector3(0.74, 0.28, 0.74), _pale(), false, Basis(), 0.05)
+
+# --- Echo test chamber ---
+
+## A wall of foam ridges, turned this way and that, to swallow every echo.
+static func _wedges(k: Kit) -> void:
+	var foam := Looks.paint(Color(0.06, 0.063, 0.07), 0.95)
+	k.box(Vector3(0, 1.48, 0.03), Vector3(3.99, 2.94, 0.05), foam, false, Basis(), 0.0)
+	for x in 9:
+		for y in 6:
+			var turn := Basis(Vector3.BACK, PI / 2 if (x + y) % 2 else 0.0)
+			for i: float in [-0.115, 0.115]:
+				var at := Vector3((x - 4) * 0.443, 0.27 + y * 0.485, 0.05) + turn * Vector3(0, i, 0)
+				k.box(at, Vector3(0.44, 0.162, 0.162), foam, false, turn * Basis(Vector3.RIGHT, PI / 4), 0.0)
+
+## One chair, bolted down, and microphones pointed at it.
+static func _subject(k: Kit) -> void:
+	k.box(Vector3(0, 0.03, 0), Vector3(0.7, 0.06, 0.7), _steel())
+	_chair(k, Vector3(0, 0.03, 0), 0.0)
+	for x: float in [-0.27, 0.27]: # arm rests, with straps
+		k.box(Vector3(x, 0.72, 0.0), Vector3(0.06, 0.04, 0.42), _dark())
+		k.box(Vector3(x, 0.745, -0.1), Vector3(0.09, 0.02, 0.06), _orange())
+		k.pipe(Vector3(x, 0.5, 0.1), Vector3(x, 0.71, 0.1), 0.014, _steel())
+	for i in 3:
+		var way := Vector3.FORWARD.rotated(Vector3.UP, (i - 1) * 0.8)
+		var foot := way * 0.72
+		k.pipe(foot, foot + Vector3.UP * 1.25, 0.012, _steel())
+		k.ring(foot + Vector3.UP * 0.01, 0.11, 0.012, _dark())
+		k.pipe(foot + Vector3.UP * 1.25, way * 0.55 + Vector3.UP * 1.2, 0.022, _dark())
+	k.solid_box(Vector3(0, 0.65, -0.1), Vector3(1.0, 1.3, 1.1))
 
 # --- Coolant ---
 
