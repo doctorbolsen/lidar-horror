@@ -129,3 +129,16 @@ save("clicks", ring(np.tanh(2 * ticks), 0.9, 4200), 0.85)
 x = t(0.16); save("click", ring(np.tanh(2.5 * (clack(x, 0, 1700) + clack(x, 0.045, 1500, .8) + clack(x, 0.085, 1850, .6))), 0.5, 4500), 0.9)
 x = t(0.3); claws = sum(clack(x, d, 2600, g) for d, g in ((0, .5), (.018, .7), (.03, .4), (.115, .5), (.13, .6)))
 save("scuttle", claws + 1.1 * sine(74, x) * np.exp(-x * 30) + .7 * band(noise(x), 80, 600) * np.exp(-x * 34) + .25 * band(noise(x), 1800, 5000) * np.exp(-x * 14), 0.85)
+
+# --- Version 7: the way in, and the way out ---
+x = t(12)  # gusts made of whole cycles, so the loop has no seam
+gust = 0.55 + 0.25 * sine(1 / 12, x) + 0.2 * sine(3 / 12, x + 1.1) + 0.12 * sine(7 / 12, x)
+save("wind", band(noise(x), 60, 420) * gust + 0.5 * band(noise(x), 420, 900) * gust ** 3 + 0.22 * band(noise(x), 1500, 4000) * gust ** 4, 0.6, True)
+x = t(2); save("fluoro", 0.5 * sine(100, x) + 0.35 * sine(200, x) + 0.2 * sine(300, x) + 0.12 * band(noise(x), 2000, 7000) * (0.5 + 0.5 * sine(100, x)) + 0.2 * band(noise(x), 80, 400), 0.4, True)
+x = t(0.6); save("breaker", ring(np.tanh(3 * (sine(58, x) * np.exp(-x * 14) + 0.9 * band(noise(x), 200, 4500) * np.exp(-x * 55) + 0.4 * sine(410, x) * np.exp(-x * 22) + 0.6 * band(noise(x), 300, 3000) * np.exp(-np.abs(x - 0.07) * 90) * (x > 0.07))), 1.6, 1600), 0.9)
+x = t(0.75); save("klaxon", ring(np.tanh(3 * (saw(233, x) + 0.8 * saw(311, x) + 0.4 * saw(117, x))) * np.minimum(1, x * 40) * np.minimum(1, (0.75 - x) * 12), 1.2, 2400), 0.85)
+x = t(2.6); save("hatch_slam", ring(np.tanh(3 * (sine(38, x) * np.exp(-x * 4) + 0.7 * sine(83, x) * np.exp(-x * 5) + 0.35 * sine(217, x) * np.exp(-x * 3.5) + 0.2 * sine(331, x) * np.exp(-x * 4) + 1.2 * band(noise(x), 50, 1800) * np.exp(-x * 16))), 2.6, 1200), 0.98)
+x = t(1.2); f = 95 + 60 * x; save("hatch_groan", (sweep(f) + .6 * sweep(f * 2.76) + .4 * sweep(f * 5.4)) * np.clip(sine(13 + 4 * x, x), 0, 1) ** 2 * np.minimum(1, x * 6) + .5 * band(noise(x), 40, 500) * (x / 1.2), 0.8)
+x = t(16)  # a slow chord that never settles, in whole cycles over 16 s
+pad = sum(g * sine(n / 16, x + 0.3 * k) * (0.6 + 0.4 * sine((1 + k % 3) / 16, x + k)) for k, (n, g) in enumerate(((587, 1), (591, .8), (880, .5), (698, .45), (1175, .3), (1183, .3), (1863, .16), (2217, .1))))
+save("title", pad + 0.9 * band(noise(x), 30, 120) * (0.5 + 0.5 * sine(2 / 16, x)) + 0.25 * band(noise(x), 300, 700) * np.clip(sine(3 / 16, x), 0, 1) ** 2, 0.6, True)

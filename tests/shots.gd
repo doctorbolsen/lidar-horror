@@ -32,6 +32,7 @@ func stand(from: Vector3, at: Vector3) -> void:
 
 func _ready() -> void:
 	AudioServer.set_bus_mute(0, true)
+	g.skip_intro = true
 	add_child(g)
 	await call("_" + OS.get_cmdline_user_args()[1])
 	get_tree().quit()
@@ -264,6 +265,17 @@ func _tour() -> void:
 
 ## Frame rates, on their own: run nothing else at the same time.
 func _fps() -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	await wait(3.0)
+	print("fps title ", Engine.get_frames_per_second())
+	g.skip_intro = false
+	seed(5)
+	g.start()
+	for t: float in [4.0, 8.0]:
+		while g.intro.clock < t:
+			await get_tree().process_frame
+		print("fps opening at %d s  %d" % [t, Engine.get_frames_per_second()])
+	g.skip_intro = true
 	seed(5)
 	await begin()
 	var cold: Rect2i = g.facility.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.COOLANT)[0].rect
@@ -280,6 +292,13 @@ func _fps() -> void:
 				g._cheat_key(KEY_F2)
 			await wait(1.6)
 			print("fps %s %s %d   draws %d" % [where[0], mode, Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
+	f.open_exit()
+	await stand(start, start + Vector3(0, 0, 8))
+	await wait(4.5)
+	print("fps way out, alarm  ", Engine.get_frames_per_second())
+	await stand(start + Vector3(0, 0, 7), start + Vector3(0, 0, 18))
+	await wait(1.6)
+	print("fps outside  ", Engine.get_frames_per_second())
 
 ## Every kind of panel lock, part way through.
 func _locks() -> void:
@@ -293,3 +312,41 @@ func _locks() -> void:
 			g.hack.type(int(g.hack.code[0]))
 		await snap("lock_%d" % kind)
 		g.hack.close()
+
+## The title screen, the opening scene, and what is outside.
+func _story() -> void:
+	await wait(4.0)
+	await snap("y_title")
+	g.title.age = Title.CYCLE - 1.9 + 0.6
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(out.path_join("y_title_guest.png"))
+	g.skip_intro = false
+	seed(3)
+	g.start()
+	for t: float in [2.0, 4.6, 5.7, 6.6, 7.2, 8.4, 9.4, 11.5, 13.15, 13.45, 14.0]:
+		while g.intro and g.intro.clock < t:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(out.path_join("y_intro_%04d.png" % int(t * 100)))
+	while g.intro:
+		await get_tree().process_frame
+	await snap("y_start")
+	g.monster.set_physics_process(false)
+	g.player.set_process_unhandled_input(false)
+	g.player.set_physics_process(false)
+	var f := g.facility
+	var e := f.cell_pos(f.exit_cell)
+	f.open_exit()
+	g.player.lidar.mm.visible_instance_count = 0
+	await stand(e + Vector3(0, 0, -3), e + Vector3(0, 0, 9))
+	await wait(3.2)
+	await snap("y_way_out")
+	await stand(e + Vector3(0, 0, 5.0), e + Vector3(0, 0, 9))
+	await snap("y_mouth")
+	g.escaping = true
+	g.player.global_position = e + Vector3(0, 0, 2 + Tuning.WAY_OUT + 0.1)
+	await wait(1.0)
+	await snap("y_won1")
+	await wait(5.0)
+	await snap("y_won2")

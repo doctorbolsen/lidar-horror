@@ -239,13 +239,19 @@ func _check_speakers() -> void:
 	var best: Speaker = null
 	var best_d := INF
 	var any := false
+	if state == S.SMASH and speaker and speaker.on:
+		return # one at a time
 	for s in fac.speakers:
 		if not s.on:
 			lost_speakers.erase(s)
 			continue
 		any = true
 		var d := fac.path_distance(global_position, s.global_position)
-		if lost_speakers.has(s) and d <= Tuning.FIND_PATH:
+		if s.unbearable(): # no echo can hide it for this long, and nothing matters more
+			if lost_speakers.erase(s):
+				game.world_sound("screech", global_position, 8.0, 80.0, 0.6)
+			d -= 1e6
+		elif lost_speakers.has(s) and d <= Tuning.FIND_PATH:
 			lost_speakers.erase(s)
 		if not lost_speakers.has(s) and d < best_d:
 			best = s

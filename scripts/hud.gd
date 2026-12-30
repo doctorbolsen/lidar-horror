@@ -19,7 +19,7 @@ func _process(dt: float) -> void:
 	queue_redraw()
 
 func _text(s: String, y: float, px: int, col: Color) -> void:
-	draw_string_outline(font, Vector2(0, y), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, 10, Color(0, 0, 0, col.a if game.state != Game.State.WON else 0.0))
+	draw_string_outline(font, Vector2(0, y), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, 10, Color(0, 0, 0, col.a))
 	draw_string(font, Vector2(0, y), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, col)
 
 func _bar(p: Vector2, label: String, v: float, col: Color) -> void:
@@ -30,14 +30,13 @@ func _bar(p: Vector2, label: String, v: float, col: Color) -> void:
 func _draw() -> void:
 	match game.state:
 		Game.State.MENU:
-			draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK)
-			_text("LIDAR HORROR", size.y * 0.27, 54, Color.WHITE)
-			_text("Break the lockdown panels, then get out. It is blind: when it clicks, keep still.", size.y * 0.35, 18, Color(0.65, 0.65, 0.65))
-			_controls(size.y * 0.48)
-			_text(game.menu_note, size.y * 0.76, 17, Color(0.8, 0.7, 0.4))
-			_text("Enter  play solo          H  host co-op          J  join co-op          X  quit", size.y * 0.85, 20, Color(0.9, 0.3, 0.25))
+			if game.title.controls:
+				_text("CONTROLS", size.y * 0.27, 40, Color.WHITE)
+				_controls(size.y * 0.42)
+				_text("Esc to go back", size.y * 0.8, 18, Color(0.7, 0.7, 0.7))
+		Game.State.INTRO:
+			_draw_opening()
 		Game.State.LOBBY:
-			draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK)
 			_text("CO-OP", size.y * 0.27, 40, Color.WHITE)
 			if game.multiplayer.is_server():
 				_text("%d of %d players here" % [game.lobby_size(), Game.MAX_PLAYERS], size.y * 0.4, 22, Color.WHITE)
@@ -63,9 +62,21 @@ func _draw() -> void:
 				_text("IT FOUND YOU" if not game.co_op() else "IT FOUND ALL OF YOU", size.y * 0.42, 48, Color(0.8, 0.1, 0.08))
 				_text(_again(), size.y * 0.58, 18, Color(0.7, 0.7, 0.7))
 		Game.State.WON:
-			draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, clampf(end_time, 0, 1)))
-			_text("YOU GOT OUT", size.y * 0.42, 48, Color.BLACK)
-			_text("%d:%02d     %s" % [int(game.run_time) / 60, int(game.run_time) % 60, _again()], size.y * 0.58, 18, Color(0.2, 0.2, 0.2))
+			var soft := clampf((end_time - 3.0) / 1.5, 0.0, 1.0)
+			_text("YOU GOT OUT", size.y * 0.72, 48, Color(1, 1, 1, soft))
+			_text("%d:%02d     %s" % [int(game.run_time) / 60, int(game.run_time) % 60, _again()], size.y * 0.81, 18, Color(0.75, 0.82, 0.92, soft))
+
+## Black bars, like a film.
+func _draw_opening() -> void:
+	if game.intro == null:
+		return
+	var t := game.intro.clock
+	var bar := size.y * 0.11 * (1.0 - smoothstep(Intro.END - 0.6, Intro.END, t))
+	draw_rect(Rect2(0, 0, size.x, bar), Color.BLACK)
+	draw_rect(Rect2(0, size.y - bar, size.x, bar), Color.BLACK)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, clampf(1.0 - t / 1.4, 0.0, 1.0)))
+	if t < 6.0 and game.multiplayer.is_server():
+		draw_string(font, Vector2(size.x - 170, size.y - bar * 0.42), "[Enter]  skip", HORIZONTAL_ALIGNMENT_RIGHT, 140, 14, Color(0.6, 0.6, 0.6, 0.8 * clampf(6.0 - t, 0.0, 1.0)))
 
 ## True while the kill scene on this screen is what ended the run.
 func _dying() -> bool:

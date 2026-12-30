@@ -114,6 +114,8 @@ const SCAN_FADE := 3.0
 const LURE_PATH := 44.0
 ## A confused, rampaging entity finds the speaker if it blunders this close.
 const FIND_PATH := 10.0
+## Seconds a speaker can blare before the entity, wherever it is, makes straight for it.
+const SPEAKER_PATIENCE := 120.0
 
 # --- Panels ---
 const PANELS_MIN := 3
@@ -183,3 +185,5 @@ const DREAD_RANGE := 13.0
 const KILL_BITE := 1.75
 const KILL_TIME := 3.0
 const ESCAPE_HEAD_START := 6.0
+## Metres past the hatch before you are out: through the tunnel, onto the snow.
+const WAY_OUT := 7.0

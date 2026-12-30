@@ -121,4 +121,6 @@ static func environment() -> Environment:
 	e.volumetric_fog_albedo = Color(0.75, 0.75, 0.75)
 	e.volumetric_fog_ambient_inject = 0.0
 	e.volumetric_fog_length = 40.0
+	e.volumetric_fog_sky_affect = 0.0
+	e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED # the night sky must not shine indoors
 	return e

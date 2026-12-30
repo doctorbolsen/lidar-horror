@@ -21,6 +21,7 @@ const KIND_NAMES: Array[String] = ["SEC", "STO", "SRV", "LAB", "PLT", "SHAFT", "
 const WALK_W := 1.6 ## catwalk width
 const PIT := 6.0 ## how far down a shaft goes
 const ROOF := 7.0 ## height of the generator hall
+const HATCH_OPEN := -1.72
 const TUNNEL_W := 1.44
 const TUNNEL_H := 1.95
 ## The generator hall on a 5 x 5 patch: a stem and two diagonal arms.
@@ -55,6 +56,7 @@ var boards: Array[SecurityBoard] = []
 var batteries: Array[Battery] = []
 var puddles: Array[Vector3] = [] ## x, z, radius
 var door: Node3D
+var outside: Outside
 var hatch_wheel: Node3D
 var hatch_bolts: Node3D
 var wall_mat := Looks.concrete(Color(0.43, 0.42, 0.4))
@@ -697,8 +699,6 @@ func _build_geometry() -> void:
 	for y in GH:
 		_strips(body, y, -0.1, floor_mat, func(c: Vector2i) -> bool: return is_catwalk(_space(c)))
 		_strips(body, y, WALL_H + 0.1, panel_mat, func(c: Vector2i) -> bool: return _space(c) == Kind.GENERATOR)
-	_slab(body, 0, GW * CELL, GH * CELL, GH * CELL + 8, -0.1, floor_mat)
-	_slab(body, 0, GW * CELL, GH * CELL, GH * CELL + 8, WALL_H + 0.1, wall_mat)
 	var open_air: Array[Vector2i] = []
 	for c: Vector2i in voids:
 		if _space(c) == Kind.SHAFT:
@@ -891,30 +891,23 @@ func _turned_box(body: Node3D, p: Vector3, size: Vector3, turn: Basis, mat: Mate
 	for i: int in [-1, -2]:
 		(body.get_child(i) as Node3D).basis = turn
 
-## The way out: a vault hatch in a steel bulkhead, with a short tunnel behind.
+## The way out: a vault hatch in a steel bulkhead, and the world behind it.
 func _exit_hatch() -> void:
-	var body := StaticBody3D.new()
-	add_child(body)
 	var e := cell_pos(exit_cell) + Vector3(0, 0, CELL / 2)
-	for side: float in [-1.0, 1.0]:
-		add_box(body, e + Vector3(side * CELL / 2, WALL_H / 2, 3), Vector3(WALL_T, WALL_H, 6))
-	add_box(body, e + Vector3(0, WALL_H / 2, 6), Vector3(CELL, WALL_H, WALL_T))
-	var bulkhead := Furniture.make("bulkhead")
-	add_child(bulkhead)
-	bulkhead.position = e
-	door = AnimatableBody3D.new()
-	(door as AnimatableBody3D).sync_to_physics = false
-	add_child(door)
-	door.position = e + Vector3(-1.4, 1.42, 0.1) # on its hinge
-	Furniture.dress(door, "hatch")
-	hatch_wheel = Node3D.new()
-	door.add_child(hatch_wheel)
-	hatch_wheel.position = Vector3(1.4, 0, -0.34)
-	Furniture.dress(hatch_wheel, "hatch_wheel")
-	hatch_bolts = Node3D.new()
-	door.add_child(hatch_bolts)
-	hatch_bolts.position = Vector3(1.4, 0, 0)
-	Furniture.dress(hatch_bolts, "hatch_bolts")
+	outside = Outside.new()
+	add_child(outside)
+	outside.position = e
+	outside.visible = false # nobody can see it until the hatch opens
+	var parts := Outside.hatch(self, e)
+	door = parts[0]
+	hatch_wheel = parts[1]
+	hatch_bolts = parts[2]
+
+## Straight to open or shut, as the opening scene needs it.
+func set_hatch(open: bool) -> void:
+	outside.visible = open
+	door.rotation.y = HATCH_OPEN if open else 0.0
+	hatch_bolts.scale = Vector3(0.86, 0.86, 1.0) if open else Vector3.ONE
 
 func exit_opening() -> AABB:
 	return AABB(cell_pos(exit_cell) + Vector3(-2, 0, CELL / 2 - 0.7), Vector3(4, 3, 1.4))
@@ -1406,13 +1399,14 @@ func flicker() -> void:
 	t.tween_callback(func() -> void: set_red_lights(alarm))
 
 func open_exit() -> void:
+	outside.visible = true
 	alarm = true
 	set_red_lights(true)
 	# Spin the wheel, draw the bolts, then swing the hatch out into the tunnel.
 	var t := create_tween()
 	t.tween_property(hatch_wheel, "rotation:z", TAU * 1.5, 0.9).set_trans(Tween.TRANS_QUAD)
 	t.parallel().tween_property(hatch_bolts, "scale", Vector3(0.86, 0.86, 1.0), 0.5).set_delay(0.4)
-	t.tween_property(door, "rotation:y", -1.72, 2.0).set_trans(Tween.TRANS_QUAD)
+	t.tween_property(door, "rotation:y", HATCH_OPEN, 2.0).set_trans(Tween.TRANS_QUAD)
 
 func _process(dt: float) -> void:
 	if alarm: # beacons sweep the halls and pulse

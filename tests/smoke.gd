@@ -1,7 +1,7 @@
 extends Node
 ## Rules check. Run everything:
 ##   godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn
-## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, hunt, systems, doors, finish, rooms, kill, crawl, puzzles)
+## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, hunt, systems, doors, finish, rooms, kill, crawl, puzzles, story)
 var g: Game
 var failures := 0
 
@@ -13,6 +13,7 @@ func check(ok: bool, what: String) -> void:
 func fresh() -> void:
 	if g == null:
 		g = Game.new()
+		g.skip_intro = true
 		add_child(g)
 	g.start()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -35,7 +36,7 @@ func until(cond: Callable, secs: float) -> bool:
 func _ready() -> void:
 	var parts := OS.get_cmdline_user_args()
 	if parts.is_empty():
-		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish", "rooms", "kill", "crawl", "puzzles"])
+		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish", "rooms", "kill", "crawl", "puzzles", "story"])
 	for part in parts:
 		await call("_" + part)
 	print("RESULT %s: %d failure(s)" % [" ".join(parts), failures])
@@ -699,7 +700,9 @@ func _finish() -> void:
 	g.player.rotation.y = PI
 	await get_tree().create_timer(3.2).timeout
 	Input.action_press("forward")
-	check(await until(func() -> bool: return g.state == Game.State.WON, 4.0), "walking out the door wins")
+	check(await until(func() -> bool: return g.state == Game.State.WON, 6.0), "walking out into the snow wins")
+	await frames(30)
+	check(f.outside.visible and g.look_env.background_mode == Environment.BG_SKY, "under the open sky")
 	Input.action_release("forward")
 	await fresh()
 	g.monster.global_position = g.player.global_position + Vector3(1.6, 0, -1.0)
@@ -883,3 +886,75 @@ func _play_lock(h: HackUI) -> void:
 				Input.action_press("use_tool")
 			else:
 				Input.action_release("use_tool")
+
+## The title screen, the opening scene, the world outside, and patience.
+func _story() -> void:
+	g = Game.new()
+	add_child(g)
+	await frames(3)
+	check(g.title.visible and g.title.outside != null and g.look_env.background_mode == Environment.BG_SKY, "title screen, with the night outside")
+	press(KEY_S)
+	press(KEY_S)
+	press(KEY_S)
+	press(KEY_ENTER)
+	check(g.title.controls and g.state == Game.State.MENU, "S and Enter reach the controls page")
+	press(KEY_ESCAPE)
+	press(KEY_W)
+	press(KEY_W)
+	press(KEY_W)
+	check(not g.title.controls and g.title.choice == 0, "and back up to PLAY")
+	press(KEY_ENTER)
+	check(g.state == Game.State.INTRO and g.title.backdrop == null, "Enter starts the opening scene")
+	var f := g.facility
+	var start := f.cell_pos(f.exit_cell)
+	var lair := g.monster.global_position
+	await frames(10)
+	check(f.outside.visible and g.player.global_position.z < start.z - 10.0, "walking towards an open hatch")
+	check(await until(func() -> bool: return g.intro.clock > Intro.SLAM + 0.1, 8.0) and not f.outside.visible and f.door.rotation.y == 0.0, "it slams shut")
+	check(await until(func() -> bool: return g.intro.clock > Intro.RAISE - 0.5, 8.0) and g.quiet == 1.0 and not g.intro.hum.playing and g.look_env.ambient_light_source == Environment.AMBIENT_SOURCE_DISABLED and not f.lights_on, "lights out, dead silent")
+	check(g.player.lidar.count == 0, "nothing scanned yet")
+	check(await until(func() -> bool: return g.state == Game.State.PLAY, 6.0) and g.player.lidar.count > 1000 and g.player.lidar.charge == 1.0, "one flash of the lidar, and the game begins")
+	check(g.player.global_position.distance_to(start) < 0.1 and absf(g.player.rotation.y) < 0.01 and g.monster.global_position.distance_to(lair) < 0.5, "everybody where they should be")
+	check(g.look_env.background_mode == Environment.BG_COLOR, "no sky indoors")
+	g.to_menu()
+	await frames(3)
+	g.start()
+	await frames(20)
+	press(KEY_ESCAPE)
+	await frames(2)
+	check(g.state == Game.State.PLAY and not g.paused and g.look_env.ambient_light_source == Environment.AMBIENT_SOURCE_DISABLED and not g.facility.outside.visible, "the opening can be skipped")
+	check(g.player.global_position.distance_to(start) < 0.1, "with the same result")
+	g.start()
+	check(g.state == Game.State.PLAY, "trying again goes straight in")
+	# A speaker left on too long
+	g.events.timer = 1e9
+	f = g.facility
+	g.player.set_physics_process(false)
+	g.player.alive = false
+	var m := g.monster
+	for s in f.speakers: # start from the far side of the building
+		var far := f.cells[0]
+		for c in f.cells:
+			if f.path_distance(f.cell_pos(c), s.global_position) > f.path_distance(f.cell_pos(far), s.global_position):
+				far = c
+		if f.path_distance(f.cell_pos(far), s.global_position) > Tuning.LURE_PATH + 8.0:
+			m.global_position = f.cell_pos(far)
+			g.request_speaker(s.index, true)
+			await frames(3)
+			check(m.state == Monster.S.RAMPAGE and m.lost_speakers.has(s), "too far away to place it at first")
+			s.blaring = Tuning.SPEAKER_PATIENCE - 1.0
+			m.target = m.global_position
+			m.set_physics_process(false) # hold it out there for the last second
+			await frames(65)
+			check(s.unbearable(), "two minutes pass")
+			m.set_physics_process(true)
+			await frames(3)
+			check(m.state == Monster.S.LURED and m.speaker == s, "then it knows exactly where to go")
+			check(await until(func() -> bool: return s.dead, 60.0), "and destroys it")
+			break
+	g.request_speaker(0, true)
+	await frames(30)
+	g.request_speaker(0, false)
+	g.request_speaker(0, true)
+	await frames(2)
+	check(f.speakers[0].dead or f.speakers[0].blaring < 0.1, "switching one off starts the count again")

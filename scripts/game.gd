@@ -6,7 +6,7 @@ extends Node3D
 ## events and shared objects; each player owns their own movement and gear.
 ## Solo play takes the same path, with the host simply having no guests.
 
-enum State { MENU, LOBBY, PLAY, DEAD, WON }
+enum State { MENU, LOBBY, PLAY, DEAD, WON, INTRO }
 
 const PORT := 24565
 const MAX_PLAYERS := 4
@@ -21,6 +21,12 @@ var players := {} ## peer id -> Player
 var player: Player ## the one on this computer
 var monster: Monster
 var events: RandomEvents
+var title := Title.new()
+var intro: Intro ## the opening scene, while it plays
+var skip_intro := false ## for the tests
+var room_tone: AudioStreamPlayer
+var quiet := 0.0 ## 1 while the building holds its breath
+var parting := Transform3D() ## where you stood as you got out
 var hud := Hud.new()
 var hack := HackUI.new()
 var board := BoardUI.new()
@@ -72,7 +78,7 @@ func _ready() -> void:
 	# The scare is meant to be loud, not to hurt or crackle.
 	if AudioServer.get_bus_effect_count(0) == 0:
 		AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
-	for ui: Control in [hud, hack, board]:
+	for ui: Control in [title, hud, hack, board]:
 		ui.set("game", self)
 		layer.add_child(ui)
 		ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -91,11 +97,13 @@ func _ready() -> void:
 	address.offset_right = 160
 	address.offset_top = 90
 	address.offset_bottom = 130
-	Sfx.loop("ambience", self, -8.0).play()
+	room_tone = Sfx.loop("ambience", self, -8.0)
+	room_tone.play()
 	multiplayer.peer_disconnected.connect(_on_peer_left)
 	multiplayer.connected_to_server.connect(func() -> void: menu_note = "Connected. Waiting for the host to start.")
 	multiplayer.connection_failed.connect(func() -> void: to_menu("Could not reach that host."))
 	multiplayer.server_disconnected.connect(func() -> void: to_menu("The host left the game."))
+	title.sync()
 
 func _bind_keys() -> void:
 	var keys := {
@@ -163,6 +171,7 @@ func to_menu(note := "") -> void:
 	paused = false
 	state = State.MENU
 	menu_note = note
+	title.sync()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 ## Host (or solo): start a run on a fresh map for everyone connected.
@@ -171,11 +180,15 @@ func start() -> void:
 		multiplayer.multiplayer_peer.refuse_new_connections = true
 	var ids := PackedInt32Array([1])
 	ids.append_array(multiplayer.get_peers())
-	_begin.rpc(randi(), ids)
+	_begin.rpc(randi(), ids, state in [State.MENU, State.LOBBY] and not skip_intro)
 
 func _clear_world() -> void:
 	hack.close()
 	board.close()
+	intro = null
+	quiet = 0.0
+	if not bright: # the opening scene may have been cut short with the lights on
+		look_env.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
 	if world:
 		remove_child(world)
 		world.queue_free()
@@ -189,7 +202,7 @@ func _clear_world() -> void:
 	cycling = {}
 
 @rpc("authority", "call_local", "reliable")
-func _begin(map_seed: int, ids: PackedInt32Array) -> void:
+func _begin(map_seed: int, ids: PackedInt32Array, opening: bool) -> void:
 	_clear_world()
 	world = Node3D.new()
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -230,9 +243,55 @@ func _begin(map_seed: int, ids: PackedInt32Array) -> void:
 	paused = false
 	run_time = 0.0
 	dead_for = 0.0
-	state = State.PLAY
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	state = State.INTRO if opening else State.PLAY
+	title.sync()
+	if opening:
+		intro = Intro.new()
+		intro.game = self
+		intro.done.connect(_play_begins)
+		world.add_child(intro)
+	else:
+		_play_begins()
+
+func _play_begins() -> void:
+	intro = null
+	state = State.PLAY
+	hush(false)
 	say("The exit is sealed. Destroy %d lockdown panels." % panels_left, 6.0)
+
+## Only the host can cut the opening short, so that everyone starts together.
+@rpc("authority", "call_local", "reliable")
+func _skip_opening() -> void:
+	if intro:
+		intro.finish()
+
+## The background drone stops dead, or creeps back in.
+func hush(on: bool) -> void:
+	if on:
+		quiet = 1.0
+	elif quiet > 0.0:
+		create_tween().tween_property(self, "quiet", 0.0, 6.0)
+
+func ask_address() -> void:
+	address.visible = true
+	address.grab_focus.call_deferred()
+
+## Indoors there is no sky, and no light from one.
+func _look_up() -> void:
+	var seen: Outside = title.outside
+	if seen == null and world and facility.outside.visible:
+		seen = facility.outside
+	var mode := Environment.BG_SKY if seen else Environment.BG_COLOR
+	if look_env.background_mode == mode and (seen == null or look_env.sky.get_meta("for") == seen.get_instance_id()):
+		return
+	if seen:
+		look_env.sky = Sky.new()
+		look_env.sky.radiance_size = Sky.RADIANCE_SIZE_32
+		look_env.sky.process_mode = Sky.PROCESS_MODE_QUALITY
+		look_env.sky.sky_material = seen.sky()
+		look_env.sky.set_meta("for", seen.get_instance_id())
+	look_env.background_mode = mode
 
 func say(text: String, time := 4.0) -> void:
 	message = text
@@ -247,15 +306,18 @@ func _unhandled_input(e: InputEvent) -> void:
 	var back: bool = e.is_action_pressed("pause")
 	match state:
 		State.MENU:
-			if enter:
-				start()
+			if title.controls:
+				pass
 			elif e.keycode == KEY_H:
 				host_game()
 			elif e.keycode == KEY_J:
-				address.visible = true
-				address.grab_focus.call_deferred()
+				ask_address()
 			elif e.keycode == KEY_X:
 				get_tree().quit()
+		State.INTRO:
+			if (enter or back or e.keycode == KEY_SPACE) and multiplayer.is_server():
+				get_viewport().set_input_as_handled()
+				_skip_opening.rpc()
 		State.LOBBY:
 			if enter and multiplayer.is_server():
 				start()
@@ -281,7 +343,12 @@ func set_paused(on: bool) -> void:
 # --- Every frame ---
 
 func _process(dt: float) -> void:
+	title.sync()
+	_look_up()
+	room_tone.volume_db = lerpf(-8.0, -70.0, quiet)
 	_feel_fear(dt)
+	if state == State.WON:
+		_walk_away(dt)
 	if kill_clock >= 0.0:
 		_play_kill(dt)
 	if state != State.PLAY or (paused and not co_op()):
@@ -297,7 +364,7 @@ func _process(dt: float) -> void:
 	if d < 16.0 and heartbeat <= 0.0 and kill_clock < 0.0:
 		heartbeat = lerpf(0.45, 1.2, d / 16.0)
 		Sfx.play("heart", lerpf(-4.0, -22.0, d / 16.0))
-	if escaping and player.global_position.z > Facility.GH * Facility.CELL + 1.5:
+	if escaping and player.global_position.z > Facility.GH * Facility.CELL + Tuning.WAY_OUT:
 		_player_out.rpc()
 
 func watching() -> Player:
@@ -848,6 +915,20 @@ func _finish(won: bool) -> void:
 	hack.close()
 	board.close()
 	hud.end_time = 0.0
+	parting = player.cam.global_transform
+	if not player.escaped: # you did not make it, but somebody did
+		parting = Transform3D(Basis(Vector3.UP, PI), facility.outside.global_position + Vector3(0, 1.6, Outside.TUNNEL + 1.0))
 	for s in facility.speakers:
 		s.set_on(false)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+## You got out: a few more steps into the snow, and then you stop and look up.
+func _walk_away(_dt: float) -> void:
+	var t := hud.end_time
+	var gone := 7.0 * (1.0 - exp(-t * 0.28))
+	var going := exp(-t * 0.28)
+	var ahead := facility.outside.global_position + Vector3(0, 1.6 - absf(sin(gone * 2.1)) * 0.06 * going, Outside.TUNNEL + 3.0 + gone)
+	var moon := Basis.looking_at(facility.outside.moon_dir + Vector3(0, 0.03 + 0.012 * sin(t * 0.5), 0))
+	var cam := player.cam
+	cam.fov = 70.0
+	cam.global_transform = Transform3D(parting.basis.orthonormalized().slerp(moon, smoothstep(0.2, 3.5, t)), parting.origin.lerp(ahead, smoothstep(0.0, 2.0, t)))

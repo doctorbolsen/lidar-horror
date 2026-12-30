@@ -117,6 +117,14 @@ func _fire() -> void:
 		beam.look_at_from_position((muzzle + end) / 2, end, Vector3.RIGHT if absf(dir.y) > 0.99 else Vector3.UP)
 		beam.scale = Vector3(1, 1, len)
 
+## A burst of dots all at once, for the opening scene. Costs no charge.
+func show_off(beams: int) -> void:
+	var was := spread
+	spread = 0.75
+	for i in beams:
+		_fire()
+	spread = was
+
 func add_dot(p: Vector3) -> void:
 	pos[next] = p
 	mm.set_instance_transform(next, Transform3D(Basis.IDENTITY, p))

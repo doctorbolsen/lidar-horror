@@ -1,0 +1,204 @@
+class_name Intro
+extends Node3D
+## The opening: the end of a shift, the way home standing open, and then not.
+## It plays in the building you are about to be locked in, and stops exactly
+## where the run starts. Everyone in co-op watches their own.
+
+signal done
+
+const WALK := 5.6 ## when you stop walking
+const SHUT := 5.0 ## when the hatch starts to move
+const SLAM := 6.1
+const TURN := 7.3
+const DARK := 8.3 ## when the first bank of lights goes
+const BANK := 0.24 ## seconds between banks
+const RAISE := 12.7
+const SCAN := 13.3
+const SCAN_TIME := 0.4
+const END := 14.4
+const START := 15.0 ## metres of hallway to walk
+
+var game: Game
+var fac: Facility
+var clock := 0.0
+var banks: Array[Array] = [] ## nearest the hatch first; each a list of nodes
+var out := 0 ## banks that have gone dark
+var hum: AudioStreamPlayer
+var starts := {} ## player -> where they stand once it is over
+var scanner := Node3D.new()
+var walked := 0.0
+var fired := 0.0
+
+func _ready() -> void:
+	fac = game.facility
+	fac.set_hatch(true)
+	hum = Sfx.loop("fluoro", self, -20.0)
+	hum.play()
+	_lights()
+	_scanner()
+	for p: Player in game.players.values():
+		starts[p] = p.position
+	_pose(0.0)
+
+func _process(dt: float) -> void:
+	dt = minf(dt, 0.05) # building the map takes a moment: do not skip the start
+	var before := clock
+	clock += dt
+	var at := func(when: float) -> bool: return before < when and clock >= when
+	_pose(dt)
+	if at.call(SHUT):
+		Sfx.play_at("hatch_groan", self, fac.door.global_position, 4.0, 60.0)
+	if clock > SHUT and clock < SLAM + 0.1:
+		fac.door.rotation.y = Facility.HATCH_OPEN * (1.0 - pow(clampf((clock - SHUT) / (SLAM - SHUT), 0.0, 1.0), 2.4))
+	if at.call(SLAM):
+		fac.set_hatch(false)
+		Sfx.play_at("hatch_slam", self, fac.door.global_position, 8.0, 90.0)
+		game.jolt = 1.0
+		var t := create_tween()
+		t.tween_property(fac.hatch_wheel, "rotation:z", -TAU * 1.5, 0.8).set_trans(Tween.TRANS_QUAD)
+		fac.hatch_bolts.scale = Vector3(0.86, 0.86, 1.0)
+		t.parallel().tween_property(fac.hatch_bolts, "scale", Vector3.ONE, 0.18).set_delay(0.62)
+	if at.call(SLAM + 0.72):
+		Sfx.play_at("door_hit", self, fac.door.global_position, 0.0, 60.0, 1.3)
+		fac.set_red_lights(true)
+	for i in 2:
+		if at.call(SLAM + 0.75 + i * 0.85):
+			Sfx.play("klaxon", -5.0)
+	# The lights go bank by bank, from the far end of the hall to you
+	while out < banks.size() and clock >= DARK + out * BANK:
+		if out == 0:
+			fac.set_red_lights(false)
+		var bank := banks[banks.size() - 1 - out]
+		for n: Node3D in bank:
+			n.visible = false
+		out += 1
+		var left := 1.0 - float(out) / banks.size()
+		_ambient(left)
+		hum.volume_db = lerpf(-44.0, -20.0, left)
+		Sfx.play("breaker", lerpf(-2.0, -14.0, left), randf_range(0.9, 1.05))
+		if out == banks.size(): # and then nothing at all
+			hum.stop()
+			game.hush(true)
+	# Up comes the scanner, for one short look
+	var up := smoothstep(RAISE, RAISE + 0.35, clock) - smoothstep(SCAN + SCAN_TIME + 0.15, END - 0.1, clock)
+	scanner.visible = up > 0.01
+	scanner.position = Vector3(0.24, lerpf(-0.62, -0.23, up), -0.44)
+	scanner.rotation = Vector3(lerpf(-0.9, 0.05, up), 0.08, 0.0)
+	if at.call(RAISE):
+		Sfx.play("swap", -12.0)
+	if clock > SCAN and fired < SCAN_TIME:
+		var step := minf(dt, SCAN_TIME - fired)
+		fired += step
+		game.player.lidar.show_off(int(2200.0 * step / SCAN_TIME) + 1)
+		if int(fired / 0.05) != int((fired - step) / 0.05):
+			Sfx.play("tick", -18.0)
+	elif clock > SCAN:
+		game.player.lidar.beam.visible = false
+	if clock >= END:
+		finish()
+
+## Leave everything as a run expects to find it, whether it played out or not.
+func finish() -> void:
+	if is_queued_for_deletion():
+		return
+	set_process(false)
+	for p: Player in starts:
+		if is_instance_valid(p):
+			p.position = starts[p]
+			p.rotation = Vector3.ZERO
+			p.net_pos = p.global_position
+			p.net_yaw = 0.0
+			p.cam.position = Vector3(0, 1.6, 0)
+			p.cam.rotation = Vector3.ZERO
+	fac.set_hatch(false)
+	fac.hatch_wheel.rotation.z = 0.0
+	fac.set_red_lights(false)
+	_ambient(0.0)
+	game.player.lidar.beam.visible = false
+	scanner.queue_free()
+	queue_free()
+	done.emit()
+
+## Everybody walks up the hall to the hatch, stops short, and turns round.
+func _pose(dt: float) -> void:
+	var go := clampf(clock / WALK, 0.0, 1.0)
+	var share := go * 1.12 if go < 0.8 else lerpf(0.896, 1.0, sin((go - 0.8) / 0.2 * PI / 2)) # slows to a stop
+	var before := walked
+	walked = share * START
+	var turn := smoothstep(TURN, TURN + 0.75, clock)
+	for p: Player in starts:
+		if is_instance_valid(p):
+			p.position = starts[p] + Vector3(0, 0, walked - START)
+			p.rotation.y = PI * (1.0 - turn)
+	var pace := clampf((walked - before) / maxf(dt, 0.001) / 2.7, 0.0, 1.0)
+	var stride := walked / 0.75 * PI
+	var cam := game.player.cam
+	cam.position = Vector3(cos(stride / 2.0) * 0.022 * pace, 1.6 - absf(sin(stride / 2.0)) * 0.045 * pace, 0)
+	cam.rotation.x = 0.035 * sin(clock * 0.8) - 0.03
+	cam.rotation.y = 0.05 * sin(clock * 0.55) * (1.0 - turn)
+	if int(walked / 0.75) != int(before / 0.75):
+		Sfx.play("step", -14.0, randf_range(0.9, 1.1))
+
+# --- Things that only exist while the power is on ---
+
+func _lights() -> void:
+	var tube := Looks.glow(Color(0.93, 0.98, 1.0))
+	for c in fac.cells:
+		var far := roundi(fac.path_distance(fac.cell_pos(fac.exit_cell), fac.cell_pos(c)) / Facility.CELL)
+		if far > 11 or fac.tunnels.has(c) or fac.is_catwalk(fac.kind_at(c)):
+			continue
+		while banks.size() <= mini(far, 7):
+			banks.append([])
+		var lit := Node3D.new()
+		add_child(lit)
+		lit.position = fac.cell_pos(c)
+		var quarter := PI / 2 if (c.x + c.y) % 2 else 0.0
+		var glass := Props.mesh(lit, Vector3(0, 2.945, 0), Vector3(1.2, 0.02, 0.32), tube)
+		glass.rotation.y = quarter
+		glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var l := OmniLight3D.new()
+		l.light_color = Color(0.90, 0.96, 1.0)
+		l.light_energy = 1.0
+		l.omni_range = 5.5
+		l.omni_attenuation = 1.1
+		l.shadow_enabled = c.x == fac.exit_cell.x and far < 7
+		l.light_volumetric_fog_energy = 0.25
+		lit.add_child(l)
+		l.position.y = 2.7
+		banks[mini(far, 7)].append(lit)
+	_ambient(1.0)
+
+func _ambient(share: float) -> void:
+	var env := game.look_env
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if share > 0.0 else Environment.AMBIENT_SOURCE_DISABLED
+	env.ambient_light_color = Color(0.80, 0.90, 1.0)
+	env.ambient_light_energy = 0.30 * share
+
+## The lidar itself: a grip, a lens, and a little screen to see it by.
+func _scanner() -> void:
+	var k := Kit.new()
+	var dark := Looks.paint(Color(0.055, 0.06, 0.065), 0.45)
+	var yellow := Looks.paint(Color(0.62, 0.46, 0.05), 0.45)
+	var steel := Looks.paint(Color(0.50, 0.52, 0.54), 0.28, 0.85)
+	var face := Basis(Vector3.RIGHT, PI / 2)
+	k.box(Vector3.ZERO, Vector3(0.11, 0.10, 0.24), dark, false, Basis(), 0.018)
+	k.box(Vector3(0, 0.0, -0.05), Vector3(0.118, 0.106, 0.05), yellow, false, Basis(), 0.018)
+	k.cyl(Vector3(0, 0, -0.15), 0.042, 0.08, steel, false, face, -1.0, 24)
+	k.ring(Vector3(0, 0, -0.19), 0.042, 0.007, dark, face)
+	k.cyl(Vector3(0, 0, -0.188), 0.032, 0.006, Looks.glow(Color(0.75, 0.85, 1.0)), false, face, -1.0, 20)
+	k.box(Vector3(0, -0.12, 0.05), Vector3(0.042, 0.17, 0.06), dark, false, Basis(Vector3.RIGHT, 0.25), 0.014)
+	k.box(Vector3(0.068, 0.0, 0.03), Vector3(0.03, 0.02, 0.02), steel)
+	k.cyl(Vector3(0.095, -0.02, 0.03), 0.009, 0.06, steel) # the crank
+	k.screen(Vector3(0, 0.012, 0.1215), Vector2(0.078, 0.052), Looks.crt(Color(0.25, 0.6, 0.45), 3.0))
+	k.box(Vector3(0.035, -0.034, 0.121), Vector3(0.008, 0.008, 0.004), Looks.glow(Color(1.0, 0.25, 0.1)), false, Basis(), 0.0)
+	var m := MeshInstance3D.new()
+	m.mesh = k.mesh()
+	scanner.add_child(m)
+	var shine := OmniLight3D.new() # off the screen, onto its own back
+	shine.light_color = Color(0.4, 1.0, 0.75)
+	shine.light_energy = 0.55
+	shine.omni_range = 0.6
+	shine.position = Vector3(0, 0.10, 0.20)
+	scanner.add_child(shine)
+	scanner.visible = false
+	game.player.cam.add_child(scanner)

@@ -18,6 +18,10 @@ you crouch, or have not moved since the last click. Light does not help it. It
 crawls over floors, walls and ceilings, so scan up as well as ahead. When the
 clicking stops, it may be stalking you.
 
+A speaker lures it if it is close enough to place the sound; further off it
+rampages instead. Leave one on for two minutes and it goes straight there from
+anywhere and destroys it.
+
 ## Testing cheats (solo, or as the host)
 
 F1 turns god mode on: gear never runs out, and being caught plays the whole
@@ -28,6 +32,8 @@ stops the entity from noticing you. F1 again turns everything off.
 
 - `scripts/tuning.gd`: every balance number (speeds, noise radii, chances, timers)
 - `scripts/game.gd`: menus, networking, winning and losing
+- `scripts/title.gd`, `scripts/intro.gd`: the title screen and the opening scene
+- `scripts/outside.gd`: the forest beyond the hatch
 - `scripts/facility.gd`: building generation, puddles, smoke, lights
 - `scripts/furniture.gd`, `scripts/kit.gd`: every object in the building, modelled in code
 - `scripts/hack_ui.gd`: the six panel locks
