@@ -71,13 +71,23 @@ const ENTITY_ESCAPE_CHASE := 4.5
 const ENTITY_RAMPAGE_SPEED := 5.2
 ## Seconds for a full aggression bar to calm down to nothing.
 const ENTITY_CALM_TIME := 100.0
-const SIGHT_DARK := 4.5
-const SIGHT_DARK_CROUCHED := 2.6
+## It is blind. Every few seconds it clicks, and the echo finds people this close:
+## further the angrier it is, less if you crouch or did not move since the last one.
+const CLICK_CALM := 1.7
+const CLICK_ANGRY := 0.9
+const CLICK_CHASE := 0.3
+const ECHO_CALM := 5.0
+const ECHO_ANGRY := 7.0
+const ECHO_CROUCHED := 0.6
+const ECHO_STILL := 0.75
 ## Once it is chasing you it is harder to shake off.
-const SIGHT_CHASE := 6.0
-const SIGHT_CHASE_CROUCHED := 3.2
-const SIGHT_OFFICE := 9.0
-const SIGHT_RED_LIGHT := 18.0
+const ECHO_CHASE := 6.0
+const ECHO_CHASE_CROUCHED := 3.2
+## With the exit open.
+const ECHO_ESCAPE := 11.0
+## Between clicks, and while stalking (when it does not click at all).
+const CLOSE_TOUCH := 1.9
+const CLOSE_STALK := 3.2
 const LOSE_SIGHT_TIME := 3.0
 const KILL_RANGE := 1.3
 ## Chance that an idle wander drifts towards the player's part of the map.
@@ -109,11 +119,14 @@ const FIND_PATH := 10.0
 const PANELS_MIN := 3
 const PANELS_MAX := 5
 const HACK_COOLDOWN := 20.0
-const HACK_TIME := 12.0
+## Seconds allowed: needle, memory, signal, code, circuit, pressure.
+const HACK_TIMES: Array[float] = [12.0, 24.0, 18.0, 18.0, 26.0, 15.0]
+## A slip in the memory or code puzzle costs this much time. A needle miss fails.
+const HACK_SLIP := 4.0
 const HACK_LOCKS := 3
 
 # --- Blast doors ---
-const BLAST_DOORS := 10
+const BLAST_DOORS := 8
 ## How many of the three security boards control doors.
 const DOOR_BOARDS := 2
 ## Heard whenever a door moves, whoever or whatever moved it.
@@ -153,12 +166,12 @@ const EVENT_MIN := 35.0
 const EVENT_MAX := 80.0
 ## Share of the blue floor strips in an office that still work.
 const OFFICE_LIT := 0.3
-const BATTERIES := 12
-const MACHINES := 5
-## Share of free hallway cells with something standing in them.
-const CLUTTER := 0.4
+const BATTERIES := 9
+const MACHINES := 3
+## Stretches of hallway squeezed into a tunnel.
+const TUNNELS := 4
 ## Rooms with pressure plates, reported on one office's board.
-const SENSOR_ROOMS := 5
+const SENSOR_ROOMS := 4
 ## Seconds between background noises. They are only for show.
 const AMBIENT_MIN := 5.0
 const AMBIENT_MAX := 16.0

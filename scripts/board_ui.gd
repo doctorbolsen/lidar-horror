@@ -239,6 +239,8 @@ func _draw_map(map: Rect2, blink: bool) -> void:
 	var k := px / Facility.CELL
 	var origin := map.position + Vector2(0, 10) + (map.size - Vector2(area.size) * px) / 2 - Vector2(area.position) * px
 	var sensors := sensor_rooms() if board.has_sensors else {}
+	for cell: Vector2i in fac.voids: # open air around the catwalks
+		draw_rect(Rect2(origin + Vector2(cell) * px, Vector2(px, px)), Color(0.02, 0.035, 0.04))
 	for cell in fac.cells:
 		var room: int = fac.room_of[cell]
 		var fill := Color(0.1, 0.17, 0.18)
@@ -246,18 +248,19 @@ func _draw_map(map: Rect2, blink: bool) -> void:
 			fill = Color(0.06, 0.11, 0.12)
 			match fac.rooms[room].kind:
 				Facility.Kind.SECURITY: fill = Color(0.08, 0.3, 0.29)
-				Facility.Kind.SHAFT: fill = Color(0.02, 0.035, 0.04)
+				Facility.Kind.SHAFT, Facility.Kind.GENERATOR: fill = Color(0.02, 0.035, 0.04)
+				Facility.Kind.COOLANT: fill = Color(0.03, 0.20, 0.24)
 				Facility.Kind.CONTAINMENT: fill = Color(0.30, 0.05, 0.04) if blink else Color(0.15, 0.03, 0.03)
 			if sensors.has(room):
 				var quiet: float = sensors[room]
 				fill = Color(0.55, 0.12, 0.08) if quiet < 0.5 and blink else (Color(0.32, 0.2, 0.05) if quiet < 12.0 else Color(0.14, 0.13, 0.07))
 		var at := origin + Vector2(cell) * px
 		draw_rect(Rect2(at, Vector2(px, px)), fill)
-		if fac.kind_at(cell) == Facility.Kind.SHAFT: # catwalks
-			var mid := at + Vector2(px, px) / 2
-			for d in Facility.DIRS:
-				if fac.room_of.has(cell + d) and fac.is_open(cell, cell + d):
-					draw_line(mid, mid + Vector2(d) * px / 2, Color(0.2, 0.3, 0.3), px * 0.35)
+	for cell in fac.cells:
+		if fac.is_catwalk(fac.kind_at(cell)):
+			var mid := origin + (Vector2(cell) + Vector2(0.5, 0.5)) * px
+			for n in fac.ways(cell):
+				draw_line(mid, mid + Vector2(n - cell) * px / 2, Color(0.24, 0.36, 0.36), px * 0.4)
 	for cell in fac.cells:
 		for d in fac.wall_dirs(cell):
 			var mid := origin + (Vector2(cell) + Vector2(0.5, 0.5) + Vector2(d) * 0.5) * px

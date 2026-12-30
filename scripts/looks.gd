@@ -38,6 +38,67 @@ static func metal(paint: Color, stripes_below := -100.0) -> ShaderMaterial:
 	m.set_shader_parameter("stripes_below", stripes_below)
 	return m
 
+static var _paints := {}
+
+## Smooth paint, plastic, rubber, glass... One material per look, shared by all.
+static func paint(color: Color, rough := 0.45, metal_share := 0.0) -> StandardMaterial3D:
+	var key := [color, rough, metal_share]
+	if not _paints.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.roughness = rough
+		m.metallic = metal_share
+		if color.a < 1.0:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_paints[key] = m
+	return _paints[key]
+
+## Something that shows in the dark: lamps, dials, screens.
+static func glow(color: Color) -> StandardMaterial3D:
+	var key := ["glow", color]
+	if not _paints.has(key):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = color
+		_paints[key] = m
+	return _paints[key]
+
+static func crt(ink: Color, number: float, alarm := 0.0) -> ShaderMaterial:
+	var key := ["crt", ink, number, alarm]
+	if not _paints.has(key):
+		var m := _shader("crt")
+		m.set_shader_parameter("ink", ink)
+		m.set_shader_parameter("seed", number)
+		m.set_shader_parameter("alarm", alarm)
+		m.set_shader_parameter("pack", Vector2.ONE)
+		_paints[key] = m
+	return _paints[key]
+
+static func panels(tint := Color(0.70, 0.73, 0.74), band := Color(0.05, 0.27, 0.34)) -> ShaderMaterial:
+	var m := _shader("panel")
+	m.set_shader_parameter("noise_tex", noise())
+	m.set_shader_parameter("tint", tint)
+	m.set_shader_parameter("band", band)
+	return m
+
+static func tiles() -> ShaderMaterial:
+	var m := _shader("tiles")
+	m.set_shader_parameter("noise_tex", noise())
+	return m
+
+static func displaced(settings: Dictionary) -> ShaderMaterial:
+	var m := _shader("displaced")
+	m.set_shader_parameter("noise_tex", noise())
+	for k: String in settings:
+		m.set_shader_parameter(k, settings[k])
+	return m
+
+## An ice crust, for anything holding liquid nitrogen.
+static func frost() -> ShaderMaterial:
+	if not _paints.has("frost"):
+		_paints["frost"] = displaced({"tint": Color(0.86, 0.94, 0.98), "deep": Color(0.62, 0.74, 0.80), "amount": 0.05, "scale": 0.9, "ice": 1.0, "shine": 0.5})
+	return _paints["frost"]
+
 static func puddle() -> ShaderMaterial:
 	var m := _shader("puddle")
 	m.set_shader_parameter("noise_tex", noise())

@@ -5,13 +5,14 @@ render_mode unshaded;
 uniform vec3 ink : source_color = vec3(0.25, 0.75, 0.65);
 uniform float seed = 0.0;
 uniform float alarm = 0.0;
+uniform vec2 pack = vec2(3.0, 2.0); // box meshes pack six faces into one map
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(41.3, 289.1)) + seed) * 45758.5453);
 }
 
 void fragment() {
-	vec2 uv = UV * vec2(3.0, 2.0); // box meshes pack six faces into one map
+	vec2 uv = UV * pack * 0.9999;
 	uv = fract(uv);
 	float row = floor(uv.y * 14.0);
 	float page = floor(TIME * 0.35 + hash(vec2(row, 1.0)));

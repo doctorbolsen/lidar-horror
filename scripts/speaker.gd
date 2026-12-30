@@ -9,9 +9,7 @@ var dead := false
 var player: AudioStreamPlayer3D
 
 func _ready() -> void:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.3, 0.3, 0.3)
-	Props.box(self, Vector3.ZERO, Vector3(0.45, 0.5, 0.3), mat)
+	Furniture.dress(self, "horn")
 	player = Sfx.loop_at("siren", self, 4.0, 75.0)
 
 func set_on(v: bool) -> void:

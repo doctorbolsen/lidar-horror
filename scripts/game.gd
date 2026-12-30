@@ -319,7 +319,7 @@ func _physics_process(_dt: float) -> void:
 	if player.alive and not player.escaped:
 		_player_moved.rpc(player.global_position, player.rotation.y, player.cam.rotation.x, player.crouching)
 	if multiplayer.is_server():
-		_monster_moved.rpc(monster.global_position, monster.rotation.y, monster.state)
+		_monster_moved.rpc(monster.global_position, monster.rotation.y, monster.state, monster.surface, monster.body.wants_up)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _player_moved(pos: Vector3, yaw: float, pitch: float, crouch: bool) -> void:
@@ -331,11 +331,13 @@ func _player_moved(pos: Vector3, yaw: float, pitch: float, crouch: bool) -> void
 		p.crouching = crouch
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _monster_moved(pos: Vector3, yaw: float, s: int) -> void:
+func _monster_moved(pos: Vector3, yaw: float, s: int, surface: int, rears: bool) -> void:
 	if world:
 		monster.net_pos = pos
 		monster.net_yaw = yaw
 		monster.state = s as Monster.S
+		monster.surface = clampi(surface, 0, 3)
+		monster.body.wants_up = rears
 
 # --- Sound and noise ---
 
@@ -508,7 +510,7 @@ func _panel_down(index: int) -> void:
 	escaping = true
 	say("LOCKDOWN LIFTED. GET TO THE EXIT BEFORE IT DOES.", 8.0)
 	facility.open_exit()
-	player.lidar.forget(AABB(facility.door.global_position - Vector3(2, 1.5, 0.5), Vector3(4, 3, 1)))
+	player.lidar.forget(facility.exit_opening())
 	Sfx.play("power_down", 0.0, 0.6)
 	for s in facility.speakers:
 		s.set_on(true)

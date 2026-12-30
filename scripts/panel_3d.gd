@@ -3,18 +3,16 @@ extends StaticBody3D
 ## Exit lockdown panel. Hack it, or have the entity smash it.
 var index := 0
 var dead := false
+var puzzle := HackUI.Kind.NEEDLE ## fixed for the run, so walking away does not reroll it
 var cooldown := 0.0
 var led := StandardMaterial3D.new()
 
 func _ready() -> void:
 	add_to_group("interactable")
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.25, 0.27, 0.3)
-	Props.box(self, Vector3.ZERO, Vector3(0.8, 1.0, 0.2), mat)
-	Props.box(self, Vector3(0, 0.15, 0.13), Vector3(0.55, 0.35, 0.08), mat)
+	Furniture.dress(self, "panel")
 	led.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	led.albedo_color = Color(0.9, 0.1, 0.05)
-	Props.mesh(self, Vector3(0.3, 0.42, 0.12), Vector3(0.035, 0.035, 0.03), led)
+	Props.mesh(self, Vector3(0.28, 0.36, 0.135), Vector3(0.035, 0.035, 0.03), led)
 
 func _process(dt: float) -> void:
 	if dead:

@@ -1,7 +1,7 @@
 extends Node
 ## Rules check. Run everything:
 ##   godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn
-## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, hunt, systems, doors, finish, rooms, kill)
+## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, hunt, systems, doors, finish, rooms, kill, crawl, puzzles)
 var g: Game
 var failures := 0
 
@@ -35,7 +35,7 @@ func until(cond: Callable, secs: float) -> bool:
 func _ready() -> void:
 	var parts := OS.get_cmdline_user_args()
 	if parts.is_empty():
-		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish", "rooms", "kill"])
+		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish", "rooms", "kill", "crawl", "puzzles"])
 	for part in parts:
 		await call("_" + part)
 	print("RESULT %s: %d failure(s)" % [" ".join(parts), failures])
@@ -80,7 +80,7 @@ func _doors() -> void:
 	check(g.hack.visible, "E starts a panel hack")
 	press(KEY_ESCAPE)
 	check(not g.hack.visible and not g.paused, "Esc backs away without pausing")
-	check(f.boards.filter(func(b: SecurityBoard) -> bool: return not b.doors.is_empty()).size() == 2 and f.blast_doors.size() == 10 + f.airlocks.size() * 2, "10 blast doors, on 2 of the 3 boards")
+	check(f.boards.filter(func(b: SecurityBoard) -> bool: return not b.doors.is_empty()).size() == 2 and f.blast_doors.size() == Tuning.BLAST_DOORS + f.airlocks.size() * 2, "8 blast doors, on 2 of the 3 boards")
 	# Close a door from a board
 	var board: SecurityBoard = f.boards[0]
 	var d := board.doors[0]
@@ -190,29 +190,26 @@ func _rooms() -> void:
 	check(near.lift == 0.0, "airlock doors are not cranked")
 	Input.action_release("interact")
 	# Catwalks: nobody falls off, and they ring underfoot
-	var shaft: Rect2i = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT)[0].rect
+	var shaft: Array[Vector2i] = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT)[0].walk
 	heard.clear()
 	var worst := 0.0
-	for x in shaft.size.x:
-		for y in shaft.size.y:
-			var c := shaft.position + Vector2i(x, y)
-			for turn in 4:
-				g.player.global_position = f.cell_pos(c)
-				g.player.velocity = Vector3.ZERO
-				g.player.rotation.y = turn * TAU / 4 + 0.35
-				Input.action_press("forward")
-				for i in 40:
-					await get_tree().physics_frame
-					var p := g.player.global_position
-					if f.on_catwalk(p):
-						var d := p - f.cell_pos(f.cell_of(p))
-						worst = maxf(worst, minf(absf(d.x), absf(d.z)))
-				Input.action_release("forward")
+	for c: Vector2i in shaft + f.generator_room().walk:
+		for turn in 8:
+			g.player.global_position = f.cell_pos(c)
+			g.player.velocity = Vector3.ZERO
+			g.player.rotation.y = turn * TAU / 8 + 0.35
+			Input.action_press("forward")
+			for i in 40:
+				await get_tree().physics_frame
+				var p := g.player.global_position
+				if f.on_catwalk(p) and f.on_catwalk(f.cell_pos(f.cell_of(p))):
+					worst = maxf(worst, _off_walkway(p))
+			Input.action_release("forward")
 	check(worst < 0.8, "railings hold on every catwalk (%.2f m from the middle at most)" % worst)
 	check(heard.has(Tuning.NOISE_GRATE), "catwalks ring when you walk")
 	g.player.lidar.spread = 0.6
-	g.player.global_position = f.cell_pos(shaft.position)
-	g.player.look_at(f.cell_pos(shaft.position + Vector2i.ONE))
+	g.player.global_position = f.cell_pos(shaft[0])
+	g.player.look_at(f.cell_pos(shaft[1]))
 	g.player.cam.rotation.x = -0.7
 	await frames(2)
 	for i in 600:
@@ -265,6 +262,16 @@ func _rooms() -> void:
 	await frames(60 * 5)
 	check(g.player.flash_charge > 0.2 and g.player.flash_charge < 0.5, "cranking it back up is slow")
 	Input.action_release("crank")
+
+## Distance from the middle line of the nearest stretch of catwalk.
+func _off_walkway(p: Vector3) -> float:
+	var f := g.facility
+	var best := INF
+	for c in f.cells:
+		if Facility.Kind.SHAFT == f.kind_at(c) or Facility.Kind.GENERATOR == f.kind_at(c):
+			for n in f.ways(c):
+				best = minf(best, p.distance_to(Geometry3D.get_closest_point_to_segment(p, f.cell_pos(c), f.cell_pos(n))))
+	return best
 
 ## Fear, being killed, the background noises, and the cheats.
 func _kill() -> void:
@@ -323,6 +330,7 @@ func _maps() -> void:
 	var shafts := 0
 	var locks := 0
 	var cell_count := 0
+	var tunnel_count := 0
 	for i in 40:
 		await fresh()
 		var f := g.facility
@@ -334,7 +342,20 @@ func _maps() -> void:
 		shafts += f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT).size()
 		locks += f.airlocks.size()
 		cell_count += f.cells.size()
-		if f.path_distance(start, f.cell_pos(f.lair)) < 60.0 or f.plates.is_empty():
+		for kind: int in [Facility.Kind.GENERATOR, Facility.Kind.COOLANT, Facility.Kind.LOBBY]:
+			if not f.rooms.any(func(r: Facility.Room) -> bool: return r.kind == kind):
+				ok = false
+				print("  no ", Facility.KIND_NAMES[kind])
+		for room in f.rooms: # catwalks and lobbies have to lead somewhere
+			var doors := 0
+			for c in f.cells:
+				if f.room_of[c] >= 0 and f.rooms[f.room_of[c]] == room:
+					doors += f.ways(c).filter(func(n: Vector2i) -> bool: return f.room_of[n] != f.room_of[c]).size()
+			if doors < {Facility.Kind.GENERATOR: 3, Facility.Kind.SHAFT: 2, Facility.Kind.LOBBY: 2}.get(room.kind, 1):
+				ok = false
+				print("  dead end: ", Facility.KIND_NAMES[room.kind], " with ", doors)
+		tunnel_count += f.tunnels.size()
+		if f.path_distance(start, f.cell_pos(f.lair)) < 40.0 or f.plates.is_empty():
 			ok = false
 			print("  lair too close, or no sensors")
 		if not connected or not offices or f.panels.size() < 3 or f.panels.size() > 5 or wired != f.speakers.size():
@@ -352,6 +373,7 @@ func _maps() -> void:
 					print("  cannot reach ", n)
 	check(ok, "40 maps: connected, 3 office rooms, 3-5 panels, everything reachable")
 	check(shafts >= 40 and locks >= 40, "every map has a shaft; %d airlocks in 40 maps" % locks)
+	check(tunnel_count >= 120, "%d tunnel cells in 40 maps" % tunnel_count)
 	check(sizes.size() > 10, "outlines vary (%d different sizes, %d cells on average)" % [sizes.size(), cell_count / 40])
 
 func _player() -> void:
@@ -457,7 +479,7 @@ func _entity() -> void:
 				await get_tree().physics_frame
 				var now := g.monster.global_position
 				if now.distance_to(last) > 0.001:
-					var q := PhysicsRayQueryParameters3D.create(last + Vector3.UP * 2.55, now + Vector3.UP * 2.55, 1)
+					var q := PhysicsRayQueryParameters3D.create(last + Vector3.UP * 1.5, now + Vector3.UP * 1.5, 1)
 					if not f.room_of.has(f.cell_of(now)) or g.get_world_3d().direct_space_state.intersect_ray(q):
 						clean = false
 						var what := g.get_world_3d().direct_space_state.intersect_ray(q)
@@ -522,14 +544,19 @@ func _hunt() -> void:
 	# Lidar on its body
 	m.set_physics_process(false)
 	m.global_position = start + Vector3(0, 0, -5)
+	m.body.climb = 0.0 # it may have been stalking along the ceiling
+	m.body.up = 0.0
+	m.body.walk(0.0, 0.016, false, false)
 	m.body.fit_hulls()
 	await frames(2)
 	g.player.lidar.spread = 0.1
+	g.player.cam.look_at(m.global_position + Vector3.UP * 0.45) # it keeps low
 	for i in 200:
 		g.player.lidar._fire()
 	var on := g.player.lidar._on_entity
 	var tall := Array(g.player.lidar.pos.slice(0, 200)).filter(func(p: Vector3) -> bool: return absf(p.z - m.global_position.z) < 1.0)
 	check(on > 20 and on < 190 and not tall.is_empty(), "lidar traces its body (%d of 200 beams hit)" % on)
+	g.player.cam.rotation = Vector3.ZERO
 	m.state = Monster.S.WANDER
 	m.feel_scan(start, 8)
 	check(m.state == Monster.S.WANDER, "a glimpse is safe")
@@ -574,7 +601,7 @@ func _sprint_away(delay: float) -> bool:
 			for d: Vector2i in Facility.DIRS:
 				var free := true
 				for i in 10:
-					if f.kind_at(c + d * (i + 1)) == Facility.Kind.SHAFT or not f.room_of.has(c + d * (i + 1)) or not f.is_open(c + d * i, c + d * (i + 1)):
+					if f.is_catwalk(f.kind_at(c + d * (i + 1))) or f.tunnels.has(c + d * (i + 1)) or not f.room_of.has(c + d * (i + 1)) or not f.is_open(c + d * i, c + d * (i + 1)):
 						free = false
 						break
 				if free:
@@ -584,6 +611,8 @@ func _sprint_away(delay: float) -> bool:
 	g.monster.global_position = f.cell_pos(from)
 	g.player.global_position = f.cell_pos(from) + way * 4.4
 	g.player.look_at(g.player.global_position + way)
+	await until(func() -> bool: return g.monster.state == Monster.S.CHASE, 3.0)
+	g.monster.global_position = f.cell_pos(from)
 	await get_tree().create_timer(delay).timeout
 	Input.action_press("sprint")
 	Input.action_press("forward")
@@ -599,9 +628,9 @@ func _systems() -> void:
 	var start := f.cell_pos(f.exit_cell)
 	g.break_system("sprinklers")
 	check(f.puddles.size() >= 3, "sprinklers leave puddles (%d)" % f.puddles.size())
-	var before := f.get_children().filter(func(n: Node) -> bool: return n is StaticBody3D and n.collision_layer == 8).size()
+	var before := f.get_children().filter(func(n: Node) -> bool: return n is StaticBody3D and n.collision_layer == 8 and not n.is_in_group("mist")).size()
 	g.break_system("ventilation")
-	var clouds := f.get_children().filter(func(n: Node) -> bool: return n is StaticBody3D and n.collision_layer == 8)
+	var clouds := f.get_children().filter(func(n: Node) -> bool: return n is StaticBody3D and n.collision_layer == 8 and not n.is_in_group("mist"))
 	check(before == 0 and clouds.size() >= 3, "ventilation makes smoke (%d clouds)" % clouds.size())
 	# Scan through a cloud: nothing behind it may show up.
 	var cloud: Node3D = clouds[0]
@@ -629,6 +658,8 @@ func _systems() -> void:
 		await fresh()
 		g.monster.set_physics_process(false)
 		f = g.facility
+		for p in f.panels:
+			p.puzzle = HackUI.Kind.NEEDLE
 		for p in f.panels.slice(1):
 			g.open_hack(p)
 			for k in 3:
@@ -682,3 +713,173 @@ func _cell_at(from: Vector3, d: float) -> Vector3:
 		if is_equal_approx(g.facility.path_distance(g.facility.cell_pos(c), from), d):
 			return g.facility.cell_pos(c)
 	return from
+
+## On all fours, over every surface, and blind.
+func _crawl() -> void:
+	var used := {}
+	var worst := 0.0
+	var tallest := 0.0
+	var clicks := [0, 0] # out loud, and while stalking
+	for map in 3:
+		await fresh()
+		var f := g.facility
+		var m := g.monster
+		g.player.set_physics_process(false)
+		g.player.alive = false
+		g.world.child_entered_tree.connect(func(n: Node) -> void:
+			await get_tree().process_frame
+			if n is AudioStreamPlayer3D and is_instance_valid(n) and n.stream in [Sfx.stream("click"), Sfx.stream("clicks")]:
+				clicks[1 if m.state == Monster.S.STALK else 0] += 1)
+		for trip in 5:
+			m.state = Monster.S.INVESTIGATE
+			m.aggression = 0.7
+			m.target = f.cell_pos(f.random_cell())
+			for i in 60 * 12:
+				await get_tree().physics_frame
+				var still := absf(angle_difference(m.body.climb, [0.0, PI, PI / 2, -PI / 2][m.surface])) < 0.05
+				if still:
+					used[m.surface] = used.get(m.surface, 0) + 1
+				if i % 20 == 0 and still:
+					for h: Array in m.body.hulls: # no part of it far through floor or ceiling
+						var y: float = h[1].global_position.y + (h[1].global_transform.basis * _middle(h[1].shape)).y
+						worst = maxf(worst, maxf(-y, y - 3.0))
+						if m.surface == 0:
+							tallest = maxf(tallest, y)
+				if m.state != Monster.S.INVESTIGATE:
+					break
+	print("  frames on floor, ceiling, right wall, left wall: ", used)
+	var on_walls: int = used.get(2, 0) + used.get(3, 0)
+	check(used.size() == 4 and on_walls > 60, "crawls on the floor, the ceiling and both walls")
+	check(worst < 0.2 and tallest < 1.5, "stays inside the hallway (%.2f m out at worst) and low (%.2f m)" % [worst, tallest])
+	check(clicks[0] > 20 and clicks[1] == 0, "clicks as it goes (%d times)" % clicks[0])
+	await fresh()
+	var f := g.facility
+	var m := g.monster
+	m.set_physics_process(false)
+	g.player.set_physics_process(false)
+	var start := f.cell_pos(f.exit_cell)
+	g.player.global_position = start
+	m.global_position = start + Vector3(0, 0, -7.5)
+	m.aggression = 0.0
+	f.set_red_lights(true)
+	await frames(3)
+	check(f.is_lit(start) and not m.can_see(g.player), "light does not help it")
+	f.set_red_lights(false)
+	m.global_position = start + Vector3(0, 0, -4)
+	m._stood.clear()
+	check(m.can_see(g.player), "the echo finds you up close")
+	m._stood[g.player] = start
+	check(not m.can_see(g.player), "less so if you keep still")
+	m._stood.clear()
+	g.player.crouching = true
+	check(not m.can_see(g.player), "or crouch")
+	g.player.crouching = false
+	m.state = Monster.S.WANDER
+	m.click_wait = 0.5
+	m.stalk_rest = 99.0
+	m.target = m.global_position
+	m.set_physics_process(true)
+	await frames(15)
+	check(m.state == Monster.S.WANDER, "between clicks it does not know")
+	check(await until(func() -> bool: return m.state == Monster.S.CHASE, 1.0), "then it clicks, and does")
+
+func _middle(shape: ConvexPolygonShape3D) -> Vector3:
+	var sum := Vector3.ZERO
+	for p in shape.points:
+		sum += p
+	return sum / shape.points.size()
+
+## Every kind of panel lock, worked by keyboard.
+func _puzzles() -> void:
+	await fresh()
+	g.monster.set_physics_process(false)
+	g.player.set_physics_process(false)
+	var f := g.facility
+	var h := g.hack
+	var kinds := {}
+	for p in f.panels:
+		kinds[p.puzzle] = true
+	check(kinds.size() == f.panels.size(), "no two panels have the same lock")
+	for kind: int in HackUI.Kind.values():
+		var id: String = HackUI.Kind.keys()[kind]
+		var won := 0
+		for go in 4:
+			g.start()
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			await frames(2)
+			g.monster.set_physics_process(false)
+			g.player.set_physics_process(false)
+			var p := g.facility.panels[0]
+			p.puzzle = kind as HackUI.Kind
+			g.open_hack(p)
+			var hurry := 0
+			while h.visible and hurry < 60 * 30:
+				_play_lock(h)
+				hurry += 1
+				await get_tree().process_frame
+			Input.action_release("use_tool")
+			for a: String in ["forward", "back", "left", "right"]:
+				Input.action_release(a)
+			await frames(2)
+			if p.dead:
+				won += 1
+		check(won >= 3, "%s: can be beaten in time (%d of 4)" % [id, won])
+	# Doing nothing fails every one of them
+	var failed := 0
+	for kind: int in HackUI.Kind.values():
+		var p := g.facility.panels[1]
+		p.cooldown = 0.0
+		p.puzzle = kind as HackUI.Kind
+		g.open_hack(p)
+		h.left = 0.05
+		await until(func() -> bool: return not h.visible, 1.0)
+		await frames(2)
+		if p.cooldown > 0.0 and not p.dead:
+			failed += 1
+	check(failed == 6, "running out of time fails all of them")
+	var p := g.facility.panels[1]
+	p.cooldown = 0.0
+	p.puzzle = HackUI.Kind.CODE
+	g.open_hack(p)
+	var before := h.left
+	press((KEY_0 + (int(h.code[0]) + 1) % 10) as Key)
+	check(h.visible and h.entered == 0 and h.left < before - 3.0, "a wrong digit costs time")
+	press(KEY_ESCAPE)
+	check(not h.visible and p.cooldown == 0.0, "and backing away is free")
+
+## One frame of somebody competent, using only what is on the screen.
+func _play_lock(h: HackUI) -> void:
+	match h.kind:
+		HackUI.Kind.NEEDLE:
+			if absf(h.needle() - h.zone) < h.zone_half() * 0.6:
+				press(KEY_SPACE)
+		HackUI.Kind.MEMORY:
+			if h.showing < 0.0:
+				press([KEY_W, KEY_D, KEY_S, KEY_A][h.sequence[h.entered]])
+		HackUI.Kind.SIGNAL:
+			var off := h.wanted - h.mine
+			for a: Array in [["right", off.x > 0.015], ["left", off.x < -0.015], ["forward", off.y > 0.03], ["back", off.y < -0.03]]:
+				if a[1]:
+					Input.action_press(a[0])
+				else:
+					Input.action_release(a[0])
+		HackUI.Kind.CODE:
+			if h.clock > 0.62 * 5: # has seen every digit once
+				press((KEY_0 + int(h.code[h.entered])) as Key)
+		HackUI.Kind.CIRCUIT:
+			var want := h.at
+			for i in h.tiles.size():
+				if h.tiles[i] != h.solution[i]:
+					want = Vector2i(i % HackUI.GRID.x, i / HackUI.GRID.x)
+					break
+			if want == h.at:
+				press(KEY_SPACE)
+			elif want.x != h.at.x:
+				press(KEY_D if want.x > h.at.x else KEY_A)
+			else:
+				press(KEY_S if want.y > h.at.y else KEY_W)
+		HackUI.Kind.PRESSURE:
+			if h.level + h.rise * 0.35 < h.band():
+				Input.action_press("use_tool")
+			else:
+				Input.action_release("use_tool")

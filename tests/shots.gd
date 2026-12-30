@@ -1,6 +1,6 @@
 extends Node
 ## Takes screenshots. Run: godot --path . res://tests/shots.tscn -- /output/folder part
-## Parts: looks, kill, new, fps
+## Parts: looks, kill, new, tour, locks, fps
 var g := Game.new()
 var out := OS.get_cmdline_user_args()[0]
 
@@ -36,6 +36,9 @@ func _ready() -> void:
 	await call("_" + OS.get_cmdline_user_args()[1])
 	get_tree().quit()
 
+func office(f: Facility) -> Rect2i:
+	return f.rooms.filter(func(room: Facility.Room) -> bool: return room.kind == Facility.Kind.SECURITY)[0].rect
+
 func _looks() -> void:
 	await snap("menu")
 	await begin()
@@ -46,7 +49,7 @@ func _looks() -> void:
 	await snap("board")
 	g.board.close()
 	b.doors[1].closed = false
-	var r := f.rooms[0].rect
+	var r := office(f)
 	await stand(f.cell_pos(r.position), f.cell_pos(r.end - Vector2i.ONE))
 	await snap("office")
 	await stand(f.cell_pos(r.position + Vector2i.ONE), f.cell_pos(r.position))
@@ -164,8 +167,8 @@ func _new() -> void:
 	g.god = true
 	g._cheat_key(KEY_F2)
 	await snap("desk_lit")
-	var shaft: Rect2i = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT)[0].rect
-	await stand(f.cell_pos(shaft.position), f.cell_pos(shaft.end - Vector2i.ONE))
+	var shaft: Array[Vector2i] = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT)[0].walk
+	await stand(f.cell_pos(shaft[0]), f.cell_pos(shaft[-1]))
 	g.player.cam.rotation.x = -0.3
 	await snap("shaft_lit")
 	g.player.cam.rotation.x = 0
@@ -182,23 +185,93 @@ func _new() -> void:
 	await snap("airlock_lit")
 	g._cheat_key(KEY_F2)
 	g.god = false
-	await stand(f.cell_pos(shaft.position), f.cell_pos(shaft.end - Vector2i.ONE))
+	await stand(f.cell_pos(shaft[0]), f.cell_pos(shaft[-1]))
 	g.player.cam.rotation.x = -0.3
 	scan(12000)
 	await snap("shaft_scan")
 	g.player.lidar.mm.visible_instance_count = 0
-	f.flash([f.zone_of(shaft.position)])
+	f.flash([f.zone_of(shaft[0])])
 	await wait(0.25)
 	await snap("shaft_flash")
 
+## The building with the debug lights on, then the same places as you would meet them.
+func _tour() -> void:
+	seed(5)
+	await begin()
+	var f := g.facility
+	g.god = true
+	g._cheat_key(KEY_F2)
+	g.message_left = 0.0
+	for kind: int in [Facility.Kind.GENERATOR, Facility.Kind.SHAFT, Facility.Kind.COOLANT, Facility.Kind.LOBBY, Facility.Kind.LAB, Facility.Kind.SERVERS, Facility.Kind.STORAGE, Facility.Kind.PLANT, Facility.Kind.SECURITY]:
+		var found := f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == kind)
+		if found.is_empty():
+			continue
+		var room: Facility.Room = found[0]
+		var a: Vector2i = room.walk[0] if room.walk else room.rect.position
+		var b: Vector2i = room.walk[2] if room.walk else room.rect.end - Vector2i.ONE
+		var id := Facility.KIND_NAMES[kind].to_lower()
+		await stand(f.cell_pos(a), f.cell_pos(b))
+		await snap("t_" + id)
+		if kind == Facility.Kind.COOLANT:
+			g._cheat_key(KEY_F2)
+			await wait(1.0)
+			await snap("t_coolant_dark")
+			g._cheat_key(KEY_F2)
+	var n := 0
+	for c in f.cells: # straight pieces of hallway
+		if n >= 5 or f.room_of[c] >= 0 or f.tunnels.has(c) or c.y > Facility.GH - 9:
+			continue
+		for d: Vector2i in Facility.DIRS:
+			if range(1, 4).all(func(i: int) -> bool: return f.room_of.get(c + d * i, 0) < 0 and f.is_open(c + d * (i - 1), c + d * i)):
+				await stand(f.cell_pos(c), f.cell_pos(c + d))
+				await snap("t_hall%d" % n)
+				n += 1
+				break
+	var t: Vector2i = f.tunnels.keys()[0]
+	var way: Vector2i = f.tunnels[t]
+	await stand(f.cell_pos(t - way), f.cell_pos(t))
+	await snap("t_tunnel_mouth")
+	await stand(f.cell_pos(t) - Vector3(way.x, 0, way.y) * 1.5, f.cell_pos(t + way))
+	await snap("t_tunnel")
+	var e := f.cell_pos(f.exit_cell)
+	# The entity on each surface of the entrance hall, by lidar and by light
+	var m := g.monster
+	m.global_position = e + Vector3(0, 0, -5.5)
+	m.rotation.y = PI
+	for v: Array in [["floor", 0.0, 0.0], ["ceiling", PI, 0.0], ["wall", PI / 2, 1.72]]:
+		m.body.climb = v[1]
+		m.body.wall_gap = v[2]
+		for i in 30:
+			m.body.walk(0.03, 0.016, false, v[0] == "ceiling")
+		await stand(e, m.global_position)
+		g.player.cam.rotation.x = 0.12 if v[0] == "ceiling" else -0.05
+		await snap("t_on_" + v[0])
+		g._cheat_key(KEY_F2)
+		m.body.fit_hulls()
+		await wait(0.1)
+		g.player.lidar.spread = 0.5
+		scan(9000)
+		await snap("t_on_%s_scan" % v[0])
+		g.player.lidar.mm.visible_instance_count = 0
+		g._cheat_key(KEY_F2)
+	g.player.cam.rotation.x = 0.0
+	m.global_position = f.cell_pos(f.lair)
+	await stand(e + Vector3(0, 0, -2.5), e)
+	await snap("t_exit")
+	f.open_exit()
+	await wait(3.2)
+	await snap("t_exit_open")
+
 ## Frame rates, on their own: run nothing else at the same time.
 func _fps() -> void:
+	seed(5)
 	await begin()
+	var cold: Rect2i = g.facility.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.COOLANT)[0].rect
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	var f := g.facility
-	var shaft: Rect2i = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT)[0].rect
+	var shaft: Array[Vector2i] = f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT)[0].walk
 	var start := f.cell_pos(f.exit_cell)
-	for where: Array in [["hall", start, start + Vector3(0, 0, -8)], ["shaft", f.cell_pos(shaft.position), f.cell_pos(shaft.end - Vector2i.ONE)], ["office", f.cell_pos(f.rooms[0].rect.position), f.cell_pos(f.rooms[0].rect.end)]]:
+	for where: Array in [["hall", start, start + Vector3(0, 0, -8)], ["shaft", f.cell_pos(shaft[0]), f.cell_pos(shaft[-1])], ["office", f.cell_pos(office(f).position), f.cell_pos(office(f).end)], ["generator", f.cell_pos(f.generator_room().walk[0]), f.cell_pos(f.generator_room().walk[2])], ["coolant", f.cell_pos(cold.position), f.cell_pos(cold.end - Vector2i.ONE)]]:
 		await stand(where[1], where[2])
 		for mode: String in ["dark", "alarm", "god"]:
 			f.set_red_lights(mode == "alarm")
@@ -207,3 +280,16 @@ func _fps() -> void:
 				g._cheat_key(KEY_F2)
 			await wait(1.6)
 			print("fps %s %s %d   draws %d" % [where[0], mode, Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
+
+## Every kind of panel lock, part way through.
+func _locks() -> void:
+	await begin()
+	for kind: int in HackUI.Kind.values():
+		var p := g.facility.panels[0]
+		p.puzzle = kind as HackUI.Kind
+		g.open_hack(p)
+		await wait(0.65 if kind == HackUI.Kind.MEMORY else 1.0)
+		if kind == HackUI.Kind.CODE:
+			g.hack.type(int(g.hack.code[0]))
+		await snap("lock_%d" % kind)
+		g.hack.close()

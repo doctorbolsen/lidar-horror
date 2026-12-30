@@ -32,7 +32,7 @@ func _draw() -> void:
 		Game.State.MENU:
 			draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK)
 			_text("LIDAR HORROR", size.y * 0.27, 54, Color.WHITE)
-			_text("Break the lockdown panels, then get out. It hunts by sound, and it feels your lidar.", size.y * 0.35, 18, Color(0.65, 0.65, 0.65))
+			_text("Break the lockdown panels, then get out. It is blind: when it clicks, keep still.", size.y * 0.35, 18, Color(0.65, 0.65, 0.65))
 			_controls(size.y * 0.48)
 			_text(game.menu_note, size.y * 0.76, 17, Color(0.8, 0.7, 0.4))
 			_text("Enter  play solo          H  host co-op          J  join co-op          X  quit", size.y * 0.85, 20, Color(0.9, 0.3, 0.25))

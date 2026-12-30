@@ -1,8 +1,9 @@
 class_name Monster
 extends AnimatableBody3D
-## The entity. Reactive rather than clever: it follows sounds, chases what it
-## sees, and goes berserk when a speaker is blaring. Now and then it falls silent
-## and stalks, and it feels the lidar on its skin.
+## The entity. It is blind: it clicks, and the echo tells it who is there. It
+## follows sounds, and goes berserk when a speaker is blaring. Now and then it
+## falls silent and stalks, and it feels the lidar on its skin.
+## It crawls, on the walls and the ceiling as happily as on the floor.
 
 enum S { WANDER, INVESTIGATE, SEARCH, CHASE, LURED, RAMPAGE, SMASH, TO_EXIT, CAMP, STALK, KILL }
 
@@ -24,6 +25,10 @@ var scanned := 0.0 ## how much lidar it has felt lately
 var growl: AudioStreamPlayer3D
 var bash_wait := 0.0
 var prey: Player = null ## who it is chasing
+var click_wait := 1.0 ## seconds until it clicks again
+var surface := 0 ## what it is crawling on: 0 floor, 1 ceiling, 2 and 3 the walls right and left
+var surface_time := 0.0
+var _stood := {} ## player -> [where they were at the last click, whether they have moved since]
 # In co-op only the host thinks; everyone else just follows these.
 var net_pos := Vector3.ZERO
 var net_yaw := 0.0
@@ -70,7 +75,7 @@ func _on_speaker(s: Speaker) -> void:
 	else:
 		lost_speakers.erase(s)
 
-## The closest survivor it can see, or null.
+## The closest survivor its echo finds, or null.
 func look() -> Player:
 	var best: Player = null
 	for p in game.living():
@@ -80,20 +85,51 @@ func look() -> Player:
 			best = p
 	return best
 
+## Light means nothing to it. Being small, still or behind something does.
 func can_see(p: Player) -> bool:
-	var eye := global_position + Vector3.UP * 2.2
-	var d := global_position.distance_to(p.global_position)
-	var reach := Tuning.SIGHT_DARK_CROUCHED if p.crouching else Tuning.SIGHT_DARK
-	if state == S.CHASE:
-		reach = Tuning.SIGHT_CHASE_CROUCHED if p.crouching else Tuning.SIGHT_CHASE
-	if fac.is_lit(p.global_position): # alarm, or emergency lights
-		reach = Tuning.SIGHT_RED_LIGHT
-	elif fac.in_office(p.global_position):
-		reach = maxf(reach, Tuning.SIGHT_OFFICE)
-	if d > reach:
+	if global_position.distance_to(p.global_position) > echo_reach(p):
 		return false
-	var q := PhysicsRayQueryParameters3D.create(eye, p.cam.global_position, 1)
+	return _clear_to(p)
+
+func echo_reach(p: Player) -> float:
+	if state == S.STALK:
+		return Tuning.CLOSE_STALK # silent, so it has to be almost on top of you
+	if game.escaping:
+		return Tuning.ECHO_ESCAPE
+	if state == S.CHASE:
+		return Tuning.ECHO_CHASE_CROUCHED if p.crouching else Tuning.ECHO_CHASE
+	var reach := lerpf(Tuning.ECHO_CALM, Tuning.ECHO_ANGRY, aggression)
+	if p.crouching:
+		reach *= Tuning.ECHO_CROUCHED
+	if _stood.has(p) and p.global_position.distance_to(_stood[p]) < 0.15:
+		reach *= Tuning.ECHO_STILL
+	return reach
+
+func _clear_to(p: Player) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.3, p.cam.global_position, 1)
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+
+## It finds people when it clicks. Between clicks it only notices what it can touch.
+func _sense(dt: float) -> Player:
+	click_wait -= dt
+	if click_wait <= 0.0:
+		var angry := state in [S.CHASE, S.RAMPAGE]
+		click_wait = Tuning.CLICK_CHASE if angry else lerpf(Tuning.CLICK_CALM, Tuning.CLICK_ANGRY, aggression) * randf_range(0.8, 1.2)
+		var found := look()
+		for p in game.living():
+			_stood[p] = p.global_position
+		if state != S.STALK:
+			game.world_sound("click" if angry else "clicks", mouth_pos(), 2.0 if angry else -1.0, 26.0, randf_range(0.88, 1.12))
+		return found
+	for p in game.living():
+		if p == game.player and (game.unseen or game.kill_clock >= 0.0):
+			continue
+		if global_position.distance_to(p.global_position) < Tuning.CLOSE_TOUCH and _clear_to(p):
+			return p
+	return null
+
+func mouth_pos() -> Vector3:
+	return body.mouth()
 
 # --- Brain ---
 
@@ -117,7 +153,8 @@ func _physics_process(dt: float) -> void:
 	scanned = maxf(0.0, scanned - dt * Tuning.SCAN_FADE)
 	stalk_rest -= dt
 	timer -= dt
-	var seen := look()
+	body.wants_up = state in [S.SMASH, S.CAMP]
+	var seen := _sense(dt)
 	if seen:
 		prey = seen
 		last_seen = seen.global_position
@@ -194,6 +231,7 @@ func _physics_process(dt: float) -> void:
 				state = S.CAMP
 		S.CAMP:
 			rotation.y += dt * 0.8
+	_choose_surface(dt)
 	_animate(dt)
 
 ## A blaring speaker overrides everything except a player in plain sight.
@@ -296,6 +334,60 @@ func start_escape() -> void:
 
 # --- Movement ---
 
+## Pick something to crawl on, and leave it again where it runs out.
+func _choose_surface(dt: float) -> void:
+	surface_time -= dt
+	if body.wants_up or state in [S.KILL, S.SMASH, S.CAMP]:
+		surface = 0
+		surface_time = 1.0
+		return
+	if surface_time <= 0.0:
+		var bold := 0.8 if state == S.STALK else (0.5 if state == S.CHASE else 0.65)
+		surface_time = randf_range(1.6, 4.5)
+		surface = 0
+		if randf() < bold:
+			var choices: Array[int] = [1]
+			for side: int in [2, 3]:
+				if state != S.STALK and _wall_gap(side) > 0.0:
+					choices.append_array([side, side])
+			surface = choices.pick_random()
+		if surface < 2 and state != S.STALK: # keep feeling around for a wall
+			surface_time = randf_range(0.7, 2.2)
+	if surface == 0:
+		return
+	if surface >= 2 and _wall_gap(surface) <= 0.0:
+		surface = 1 if randf() < 0.6 else 0 # the wall ends here; look for another soon
+		surface_time = minf(surface_time, randf_range(0.3, 0.8))
+	if surface == 1 and not fac.has_ceiling(fac.cell_of(global_position)):
+		surface = 0
+
+## Distance from the middle of the hall to the wall beside it; 0 if there is none
+## it could crawl along.
+func _wall_gap(side: int) -> float:
+	var right := global_transform.basis.x * (1.0 if side == 2 else -1.0)
+	var d := Vector2i(roundi(right.x), roundi(right.z))
+	if absi(d.x) + absi(d.y) != 1 or maxf(absf(right.x), absf(right.z)) < 0.94:
+		return 0.0
+	var gap := fac.climbable(fac.cell_of(global_position), d)
+	if gap <= 0.0:
+		return 0.0
+	var off := global_position - fac.cell_pos(fac.cell_of(global_position))
+	return maxf(0.3, gap - off.dot(Vector3(d.x, 0, d.y)))
+
+## Roll the body round to the chosen surface. Runs for everyone in co-op.
+func _cling(dt: float) -> void:
+	var goal: float = [0.0, PI, PI / 2, -PI / 2][surface]
+	if state == S.KILL:
+		goal = 0.0
+	body.climb = rotate_toward(body.climb, goal, dt * (14.0 if state == S.KILL else 5.0))
+	if surface == 0 and absf(wrapf(body.climb, -PI, PI)) < 0.01:
+		body.climb = 0.0
+	var gap := 0.0
+	if absf(sin(body.climb)) > 0.05:
+		gap = _wall_gap(2 if sin(body.climb) > 0.0 else 3)
+	body.wall_gap = lerpf(body.wall_gap, gap, minf(1.0, dt * 10.0))
+	body.ceiling = lerpf(body.ceiling, fac.ceiling_at(global_position), minf(1.0, dt * 12.0))
+
 ## Walk towards a point through the maze. Returns true on arrival.
 ## Two connected cells form a clear rectangle, so stepping from cell to cell can
 ## never cut through a wall. Doorways are crossed through their middle.
@@ -318,6 +410,7 @@ func move_to(p: Vector3, speed: float, dt: float) -> bool:
 			if state in [S.WANDER, S.SEARCH, S.STALK]:
 				return true
 			goal = fac.cell_pos(a).lerp(fac.cell_pos(next), 0.3)
+			body.wants_up = true
 			if global_position.distance_to(goal) < 0.2:
 				bash_wait -= dt
 				if bash_wait <= 0.0:
@@ -348,7 +441,10 @@ func _stomp() -> void:
 	if state != S.STALK:
 		if fac.on_catwalk(global_position):
 			Sfx.play_at("grate", self, global_position, 2.0, 34.0, 0.6)
-		Sfx.play_at("stomp", self, global_position, 0.0, 26.0, randf_range(0.85, 1.05))
+		if body.up > 0.5:
+			Sfx.play_at("stomp", self, global_position, 0.0, 26.0, randf_range(0.85, 1.05))
+		else: # you can hear whether it is above you
+			Sfx.play_at("scuttle", self, body.global_position, 1.0, 26.0, randf_range(0.85, 1.05) * (1.25 if surface == 1 else 1.0))
 		if fac.in_puddle(global_position): # water gives it away too
 			Sfx.play_at("splash", self, global_position, 0.0, 26.0, 0.7)
 
@@ -370,7 +466,9 @@ func _animate(dt: float) -> void:
 	var moved := _was.distance_to(global_position)
 	_was = global_position
 	body.kill = maxf(0.0, body.kill) + dt if state == S.KILL else -1.0
+	_cling(dt)
+	growl.position = body.position + body.basis.y * 0.6
 	if body.walk(minf(moved, 0.5), dt, state in [S.CHASE, S.RAMPAGE, S.SMASH], silent):
 		_stomp()
 	if body.snapped and state == S.CHASE:
-		Sfx.play_at("snap", self, global_position + Vector3.UP * 2.2, 2.0, 18.0, randf_range(0.8, 1.1))
+		Sfx.play_at("snap", self, mouth_pos(), 2.0, 18.0, randf_range(0.8, 1.1))

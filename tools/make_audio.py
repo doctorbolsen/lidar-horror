@@ -114,3 +114,18 @@ x = t(0.16); save("plate", band(noise(x), 500, 3000) * (np.exp(-x * 120) + .8 * 
 x = t(3.2); save("airlock", band(noise(x), 1200, 9000) * np.exp(-np.abs(x - .35) * 1.5) + .5 * band(noise(x), 60, 300) * np.exp(-x) + .25 * sine(75, x) * np.sin(np.pi * x / 3.2), 0.75)
 x = t(0.9); save("flash", sweep(300 + 2600 * np.minimum(1, x * 7)) * (x < .15) * .4 + (x >= .15) * (1.5 * band(noise(x), 80, 5000) * np.exp(-np.maximum(0, x - .15) * 26) + .5 * np.sign(sine(100, x)) * np.exp(-np.maximum(0, x - .15) * 5)), 0.85)
 x = t(0.09); save("key", band(noise(x), 1500, 6000) * np.exp(-x * 110) + .3 * sine(1900, x) * np.exp(-x * 60), 0.6)
+
+# --- Version 6: it is blind, and it crawls ---
+def clack(x, at, f=1500, g=1.0):
+    """One hard click of a tongue against a wet palate."""
+    y = np.maximum(0, x - at)
+    return g * (x >= at) * ((sine(f, y) + .7 * sine(f * 1.83, y) + .4 * sine(f * .41, y)) * np.exp(-y * 260) + 1.2 * band(noise(x), 1200, 7000) * np.exp(-y * 700))
+
+
+x = t(0.75); at, ticks = 0.0, 0
+for i in range(9):  # a rattle that slows down, like something thinking
+    ticks = ticks + clack(x, at, 1350 + 90 * (i % 3), 0.55 + 0.45 * np.sin(np.pi * (i + 1) / 10)); at += 0.032 + 0.0065 * i
+save("clicks", ring(np.tanh(2 * ticks), 0.9, 4200), 0.85)
+x = t(0.16); save("click", ring(np.tanh(2.5 * (clack(x, 0, 1700) + clack(x, 0.045, 1500, .8) + clack(x, 0.085, 1850, .6))), 0.5, 4500), 0.9)
+x = t(0.3); claws = sum(clack(x, d, 2600, g) for d, g in ((0, .5), (.018, .7), (.03, .4), (.115, .5), (.13, .6)))
+save("scuttle", claws + 1.1 * sine(74, x) * np.exp(-x * 30) + .7 * band(noise(x), 80, 600) * np.exp(-x * 34) + .25 * band(noise(x), 1800, 5000) * np.exp(-x * 14), 0.85)

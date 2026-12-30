@@ -6,8 +6,8 @@ extends Node3D
 ## different every time. Everything here must come from the seeded global random
 ## generator, in a fixed order, so every co-op player builds the same map.
 
-const GW := 34
-const GH := 30
+const GW := 28
+const GH := 27
 const CELL := 4.0
 const WALL_H := 3.0
 const WALL_T := 0.3
@@ -15,20 +15,34 @@ const DOOR_W := 2.0
 const DOOR_H := 2.65
 const DIRS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 
-enum Kind { SECURITY, STORAGE, SERVERS, LAB, PLANT, SHAFT, CONTAINMENT }
+enum Kind { SECURITY, STORAGE, SERVERS, LAB, PLANT, SHAFT, CONTAINMENT, COOLANT, GENERATOR, LOBBY }
 ## Short names, as printed on the office floor plans.
-const KIND_NAMES: Array[String] = ["SEC", "STO", "SRV", "LAB", "PLT", "SHAFT", "CONTAINMENT"]
+const KIND_NAMES: Array[String] = ["SEC", "STO", "SRV", "LAB", "PLT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY"]
 const WALK_W := 1.6 ## catwalk width
 const PIT := 6.0 ## how far down a shaft goes
+const ROOF := 7.0 ## height of the generator hall
+const TUNNEL_W := 1.44
+const TUNNEL_H := 1.95
+## The generator hall on a 5 x 5 patch: a stem and two diagonal arms.
+const Y_WALK: Array[Vector2i] = [Vector2i(2, 4), Vector2i(2, 3), Vector2i(2, 2), Vector2i(1, 1), Vector2i(0, 0), Vector2i(3, 1), Vector2i(4, 0)]
+const Y_LINKS := [[0, 1], [1, 2], [2, 3], [3, 4], [2, 5], [5, 6]]
+const Y_DOORS := [[0, Vector2i.DOWN], [4, Vector2i.LEFT], [6, Vector2i.RIGHT]]
 
 class Room:
 	var rect: Rect2i
 	var kind: Kind
+	var walk: Array[Vector2i] = [] ## where you can stand; the rest is open air
+	var turn := 0 ## quarter turns, for the generator hall
 
 var cells: Array[Vector2i] = []
 var room_of := {} ## cell -> index into rooms, or -1 for a hallway
 var rooms: Array[Room] = []
 var edges := {} ## connected neighbours; true when they join through a doorway
+var voids := {} ## cells inside a room that nobody can stand on -> room index
+var diagonals := {} ## cell -> cells joined to it corner to corner
+var tunnels := {} ## hallway cells squeezed into a tunnel -> the way it runs
+var depth := {} ## [cell, wall] -> how far things on it stick out
+var used := {} ## cell -> walls that already have something on them
 var astar := AStar2D.new() ## every connection, ignoring blast doors
 var astar_open := AStar2D.new() ## only what can be walked right now
 var shut := {} ## edges blocked by a closed blast door -> BlastDoor
@@ -41,8 +55,12 @@ var boards: Array[SecurityBoard] = []
 var batteries: Array[Battery] = []
 var puddles: Array[Vector3] = [] ## x, z, radius
 var door: Node3D
+var hatch_wheel: Node3D
+var hatch_bolts: Node3D
 var wall_mat := Looks.concrete(Color(0.43, 0.42, 0.4))
-var floor_mat := Looks.concrete(Color(0.3, 0.3, 0.3))
+var panel_mat := Looks.panels()
+var cold_mat := Looks.panels(Color(0.62, 0.70, 0.74), Color(0.02, 0.40, 0.46))
+var floor_mat := Looks.tiles()
 var prop_mat := Looks.metal(Color(0.24, 0.27, 0.27))
 var pipe_mat := Looks.metal(Color(0.3, 0.2, 0.12))
 var puddle_mat := Looks.puddle()
@@ -65,13 +83,15 @@ func build() -> void:
 		pass
 	_choose_airlocks()
 	_choose_blast_doors()
+	_choose_tunnels()
 	_build_astar()
 	_build_geometry()
-	_industrial_ceiling()
+	_build_tunnels()
 	_populate()
 	_furnish()
 	_dress_lair()
-	_clutter()
+	_dress_coolant()
+	_dress_halls()
 	_place_plates()
 	_place_red_lights()
 	mirror.facility = self
@@ -86,7 +106,49 @@ func cell_pos(c: Vector2i) -> Vector3:
 	return Vector3((c.x + 0.5) * CELL, 0, (c.y + 0.5) * CELL)
 
 func cell_of(p: Vector3) -> Vector2i:
-	return Vector2i(clampi(floori(p.x / CELL), 0, GW - 1), clampi(floori(p.z / CELL), 0, GH - 1))
+	var c := Vector2i(clampi(floori(p.x / CELL), 0, GW - 1), clampi(floori(p.z / CELL), 0, GH - 1))
+	if not voids.has(c):
+		return c
+	# Leaning out over open air: go by the nearest bit of catwalk.
+	var best := c
+	var best_d := INF
+	for w: Vector2i in rooms[voids[c]].walk:
+		var d := Vector2(p.x, p.z).distance_squared_to((Vector2(w) + Vector2(0.5, 0.5)) * CELL)
+		if d < best_d:
+			best_d = d
+			best = w
+	return best
+
+## How far from the middle of a cell the entity can crawl along one of its walls.
+## 0 if there is a doorway, or something in the way.
+func climbable(c: Vector2i, d: Vector2i) -> float:
+	if tunnels.has(c) or is_catwalk(kind_at(c)) or not room_of.has(c) or not wall_dirs(c).has(d):
+		return 0.0
+	var out: float = depth.get([c, d], 0.0)
+	return CELL / 2 - WALL_T / 2 - out if out < 0.45 else 0.0
+
+func has_ceiling(c: Vector2i) -> bool:
+	return not tunnels.has(c) and kind_at(c) != Kind.GENERATOR
+
+## Height of whatever is overhead: lower under a doorway.
+func ceiling_at(p: Vector3) -> float:
+	var c := cell_of(p)
+	for n in ways(c):
+		if is_door(c, n):
+			var edge := (cell_pos(c) + cell_pos(n)) / 2
+			if Vector2(p.x - edge.x, p.z - edge.z).length() < 1.1:
+				return DOOR_H - 0.1
+	return WALL_H - 0.05
+
+## Cells you can step to from here.
+func ways(c: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for d in DIRS:
+		if room_of.has(c + d) and is_open(c, c + d):
+			out.append(c + d)
+	for n: Vector2i in diagonals.get(c, []):
+		out.append(n)
+	return out
 
 func cid(c: Vector2i) -> int:
 	return c.y * GW + c.x
@@ -151,7 +213,10 @@ func kind_at(c: Vector2i) -> int:
 	return rooms[i].kind if i >= 0 else -1
 
 func on_catwalk(p: Vector3) -> bool:
-	return kind_at(cell_of(p)) == Kind.SHAFT
+	return is_catwalk(kind_at(cell_of(p)))
+
+func is_catwalk(kind: int) -> bool:
+	return kind == Kind.SHAFT or kind == Kind.GENERATOR
 
 ## Lighting zone: a room, or a stretch of hallway.
 func zone_of(c: Vector2i) -> int:
@@ -164,11 +229,10 @@ func zones_beside(zone: int) -> Array[int]:
 	for c in cells:
 		if zone_of(c) != zone:
 			continue
-		for d in DIRS:
-			if room_of.has(c + d) and is_open(c, c + d):
-				var z := zone_of(c + d)
-				if z != zone and not out.has(z):
-					out.append(z)
+		for n in ways(c):
+			var z := zone_of(n)
+			if z != zone and not out.has(z):
+				out.append(z)
 	return out
 
 func is_lit(p: Vector3) -> bool:
@@ -205,45 +269,113 @@ func _layout() -> bool:
 	room_of.clear()
 	rooms.clear()
 	edges.clear()
+	voids.clear()
+	diagonals.clear()
 	# Random limits, so buildings come out long, squat, lopsided...
-	var area := Rect2i(randi_range(0, 6), randi_range(0, 7), 0, 0)
-	area.end = Vector2i(GW - randi_range(0, 6), GH - 2)
+	var area := Rect2i(randi_range(0, 4), randi_range(0, 4), 0, 0)
+	area.end = Vector2i(GW - randi_range(0, 4), GH - 2)
 	_add_cell(exit_cell, -1)
 	var head := exit_cell
-	for i in randi_range(4, 7):
+	for i in randi_range(4, 6):
 		_add_cell(head + Vector2i.UP, -1)
 		edges[_edge(head, head + Vector2i.UP)] = false
 		head += Vector2i.UP
-	var goal := randi_range(90, 115)
-	for i in 1600:
-		if cells.size() >= goal:
-			break
-		_run_hall(cells.pick_random(), DIRS.pick_random(), randi_range(4, 9), area)
-	if cells.size() < 75:
+	_grow_halls(22, area)
+	var stubs := _add_generator()
+	if stubs.is_empty():
 		return false
+	_grow_halls(randi_range(58, 70), area)
 	for i in 3:
 		if not _add_room(Kind.SECURITY, Vector2i(2, 2) if randf() < 0.5 else Vector2i(3, 2)):
 			return false
-	# The entity's old cell, far from the way out, and one or two open shafts
+	# The entity's old cell, far from the way out
 	if not _add_room(Kind.CONTAINMENT, Vector2i(3, 3)):
 		return false
 	lair = rooms[-1].rect.position + Vector2i.ONE
-	for i in randi_range(1, 2):
-		if not _add_room(Kind.SHAFT, [Vector2i(3, 3), Vector2i(3, 4), Vector2i(4, 3)].pick_random()) and i == 0:
-			return false
-		if rooms[-1].kind == Kind.SHAFT:
-			_thin_catwalks(rooms[-1].rect)
-	for i in randi_range(17, 24):
-		_add_room([Kind.STORAGE, Kind.SERVERS, Kind.LAB, Kind.PLANT].pick_random(), Vector2i(randi_range(1, 4), randi_range(2, 4)))
-	if rooms.size() < 14:
+	if not _add_room(Kind.COOLANT, [Vector2i(3, 3), Vector2i(4, 3), Vector2i(3, 4)].pick_random()):
 		return false
-	# Second doors, so most rooms are not dead ends.
+	var lobbies := 0
+	for i in 4:
+		if _add_lobby():
+			lobbies += 1
+	if lobbies < 2 or not _add_shaft():
+		return false
+	for i in randi_range(9, 12):
+		_add_room([Kind.LAB, Kind.LAB, Kind.STORAGE, Kind.SERVERS, Kind.PLANT].pick_random(), [Vector2i(2, 2), Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random())
+	# Second and third doors, so most rooms lead somewhere.
 	for i in rooms.size():
-		if rooms[i].kind == Kind.CONTAINMENT:
-			continue # one way in
-		if randf() < (0.5 if rooms[i].kind == Kind.SECURITY else 0.8):
+		if rooms[i].kind in [Kind.CONTAINMENT, Kind.SHAFT, Kind.GENERATOR, Kind.LOBBY]:
+			continue
+		if randf() < (0.5 if rooms[i].kind == Kind.SECURITY else 0.9):
 			_extra_door(i)
-	return true
+		if rooms[i].kind != Kind.SECURITY and randf() < 0.35:
+			_extra_door(i)
+	# Every arm of the generator hall has to go on to somewhere.
+	return rooms.size() >= 15 and stubs.all(func(c: Vector2i) -> bool: return ways(c).size() >= 2)
+
+func _grow_halls(goal: int, area: Rect2i) -> void:
+	for i in 1200:
+		var halls := cells.filter(func(c: Vector2i) -> bool: return room_of[c] < 0)
+		if halls.size() >= goal:
+			return
+		_run_hall(halls.pick_random(), DIRS.pick_random(), randi_range(3, 7), area)
+
+## The big one: a Y of catwalks around a generator, with a way out at each tip.
+## Returns the hallway cells outside its doors, or nothing if it does not fit.
+func _add_generator() -> Array[Vector2i]:
+	var stubs: Array[Vector2i] = []
+	for attempt in 400:
+		var base: Vector2i = cells.pick_random()
+		var turn := randi() % 4
+		var spin := func(v: Vector2i) -> Vector2i:
+			for i in turn:
+				v = Vector2i(-v.y, v.x)
+			return v
+		var place := func(v: Vector2i) -> Vector2i: return spin.call(v - Vector2i(2, 2)) + Vector2i(2, 2)
+		var way: Array = Y_DOORS.pick_random()
+		var o: Vector2i = base - (place.call(Y_WALK[way[0]]) + spin.call(way[1]))
+		var rect := Rect2i(o, Vector2i(5, 5))
+		if base.y > GH - 7 or not Rect2i(0, 0, GW, GH - 6).encloses(rect):
+			continue
+		var fits := true
+		for x in 5:
+			for y in 5:
+				fits = fits and not room_of.has(o + Vector2i(x, y))
+		for w: Array in Y_DOORS:
+			var out: Vector2i = o + place.call(Y_WALK[w[0]]) + spin.call(w[1])
+			fits = fits and Rect2i(0, 0, GW, GH - 5).has_point(out)
+		if not fits:
+			continue
+		var room := Room.new()
+		room.rect = rect
+		room.kind = Kind.GENERATOR
+		room.turn = turn
+		rooms.append(room)
+		var index := rooms.size() - 1
+		for x in 5:
+			for y in 5:
+				voids[o + Vector2i(x, y)] = index
+		for v in Y_WALK:
+			var c: Vector2i = o + place.call(v)
+			voids.erase(c)
+			room.walk.append(c)
+			_add_cell(c, index)
+		for link: Array in Y_LINKS:
+			var a := room.walk[link[0]]
+			var b := room.walk[link[1]]
+			edges[_edge(a, b)] = false
+			if a.x != b.x and a.y != b.y:
+				diagonals.get_or_add(a, []).append(b)
+				diagonals.get_or_add(b, []).append(a)
+		for w: Array in Y_DOORS:
+			var c := room.walk[w[0]]
+			var out: Vector2i = c + spin.call(w[1])
+			if not room_of.has(out):
+				_add_cell(out, -1)
+			edges[_edge(c, out)] = true
+			stubs.append(out)
+		return stubs
+	return stubs
 
 func _run_hall(from: Vector2i, d: Vector2i, length: int, area: Rect2i) -> void:
 	if from.y > GH - 4:
@@ -255,6 +387,8 @@ func _run_hall(from: Vector2i, d: Vector2i, length: int, area: Rect2i) -> void:
 	for i in length:
 		var n := c + d
 		if not area.has_point(n):
+			break
+		if voids.has(n) or room_of.get(n, -1) >= 0:
 			break
 		if room_of.has(n):
 			run.append(n)
@@ -278,33 +412,19 @@ func _add_room(kind: Kind, room_size: Vector2i) -> bool:
 		var base: Vector2i = cells.pick_random()
 		var d: Vector2i = DIRS.pick_random()
 		var n := base + d
-		if base.y > GH - 4 or room_of.has(n):
+		if base.y > GH - 4 or room_of.has(n) or voids.has(n):
 			continue
 		var host: int = room_of[base]
-		if host >= 0 and (kind in [Kind.SECURITY, Kind.CONTAINMENT] or rooms[host].kind in [Kind.SECURITY, Kind.CONTAINMENT]):
+		if host >= 0 and (kind in [Kind.SECURITY, Kind.CONTAINMENT] or rooms[host].kind in [Kind.SECURITY, Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT]):
 			continue # offices open onto hallways only
-		var o := n
-		if d.x != 0:
-			o.y -= randi() % room_size.y
-			if d.x < 0:
-				o.x -= room_size.x - 1
-		else:
-			o.x -= randi() % room_size.x
-			if d.y < 0:
-				o.y -= room_size.y - 1
-		var rect := Rect2i(o, room_size)
-		if not Rect2i(0, 0, GW, GH - 1).encloses(rect):
-			continue
-		var fits := true
-		for x in room_size.x:
-			for y in room_size.y:
-				if room_of.has(o + Vector2i(x, y)):
-					fits = false
+		var rect := _slot(n, d, room_size)
+		var o := rect.position
+		var fits := _is_free(rect)
 		if fits and kind == Kind.SECURITY:
 			for r in rooms: # spread the offices out, giving way if space is short
 				if Vector2(r.rect.get_center()).distance_to(rect.get_center()) < 9.0 - attempt * 0.05:
 					fits = false
-		if kind == Kind.CONTAINMENT and Vector2(rect.get_center()).distance_to(exit_cell) < 24.0 - attempt * 0.08:
+		if kind == Kind.CONTAINMENT and Vector2(rect.get_center()).distance_to(exit_cell) < 19.0 - attempt * 0.05:
 			fits = false
 		if not fits:
 			continue
@@ -324,21 +444,119 @@ func _add_room(kind: Kind, room_size: Vector2i) -> bool:
 		return true
 	return false
 
-## Leave out some of the walkways, but never cut a corner of the room off.
-func _thin_catwalks(rect: Rect2i) -> void:
-	var inner: Array[Array] = []
+## A room-sized patch that touches cell n, reached by walking in direction d.
+func _slot(n: Vector2i, d: Vector2i, room_size: Vector2i) -> Rect2i:
+	var o := n
+	if d.x != 0:
+		o.y -= randi() % room_size.y
+		if d.x < 0:
+			o.x -= room_size.x - 1
+	else:
+		o.x -= randi() % room_size.x
+		if d.y < 0:
+			o.y -= room_size.y - 1
+	return Rect2i(o, room_size)
+
+func _is_free(rect: Rect2i) -> bool:
+	if not Rect2i(0, 0, GW, GH - 1).encloses(rect):
+		return false
 	for x in rect.size.x:
 		for y in rect.size.y:
 			var c := rect.position + Vector2i(x, y)
-			for n: Vector2i in [c + Vector2i.LEFT, c + Vector2i.UP]:
-				if rect.has_point(n):
-					inner.append([c, n])
-	inner.shuffle()
-	for i in inner.size() / 3:
-		var e := _edge(inner[i][0], inner[i][1])
-		edges.erase(e)
-		if _reach(rect.position, func(c: Vector2i) -> bool: return rect.has_point(c)).size() < rect.get_area():
-			edges[e] = false
+			if room_of.has(c) or voids.has(c):
+				return false
+	return true
+
+## [inside, outside] pairs where a patch could have a doorway.
+func _doorways(rect: Rect2i, halls_only := true) -> Array[Array]:
+	var out: Array[Array] = []
+	for x in rect.size.x:
+		for y in rect.size.y:
+			var c := rect.position + Vector2i(x, y)
+			for d in DIRS:
+				var n := c + d
+				if rect.has_point(n) or not room_of.has(n) or n.y > GH - 4:
+					continue
+				var kind := kind_at(n)
+				if kind < 0 or (not halls_only and kind in [Kind.LAB, Kind.STORAGE, Kind.SERVERS, Kind.PLANT, Kind.LOBBY, Kind.COOLANT]):
+					out.append([c, n])
+	return out
+
+## A lobby: it joins hallways that pass on at least two of its sides.
+func _add_lobby() -> bool:
+	for attempt in 500:
+		var base: Vector2i = cells.pick_random()
+		var d: Vector2i = DIRS.pick_random()
+		if room_of[base] >= 0 or base.y > GH - 5:
+			continue
+		var rect := _slot(base + d, d, [Vector2i(2, 2), Vector2i(3, 2), Vector2i(2, 3), Vector2i(3, 3)].pick_random())
+		if not _is_free(rect):
+			continue
+		var by_side := {}
+		for w: Array in _doorways(rect):
+			by_side.get_or_add(w[1] - w[0], []).append(w)
+		if by_side.size() < 2:
+			continue
+		var room := Room.new()
+		room.rect = rect
+		room.kind = Kind.LOBBY
+		rooms.append(room)
+		_fill(room)
+		for side: Vector2i in by_side:
+			var w: Array = by_side[side].pick_random()
+			edges[_edge(w[0], w[1])] = true
+		return true
+	return false
+
+func _fill(room: Room) -> void:
+	for x in room.rect.size.x:
+		for y in room.rect.size.y:
+			var c := room.rect.position + Vector2i(x, y)
+			_add_cell(c, rooms.size() - 1)
+			if x > 0:
+				edges[_edge(c, c + Vector2i.LEFT)] = false
+			if y > 0:
+				edges[_edge(c, c + Vector2i.UP)] = false
+
+## An open shaft with a single catwalk, from one doorway to another.
+func _add_shaft() -> bool:
+	for attempt in 900:
+		var base: Vector2i = cells.pick_random()
+		var d: Vector2i = DIRS.pick_random()
+		if room_of[base] >= 0 or base.y > GH - 5:
+			continue
+		var rect := _slot(base + d, d, [Vector2i(3, 3), Vector2i(4, 3), Vector2i(3, 4)].pick_random())
+		if not _is_free(rect):
+			continue
+		var from := base + d
+		var far := _doorways(rect, false).filter(func(w: Array) -> bool: return absi(w[0].x - from.x) + absi(w[0].y - from.y) >= 3 and w[1] != base)
+		if far.is_empty():
+			continue
+		var exit: Array = far.pick_random()
+		var room := Room.new()
+		room.rect = rect
+		room.kind = Kind.SHAFT
+		rooms.append(room)
+		var index := rooms.size() - 1
+		for x in rect.size.x:
+			for y in rect.size.y:
+				voids[rect.position + Vector2i(x, y)] = index
+		var c := from
+		var x_first := randf() < 0.5
+		var last := base
+		while true:
+			voids.erase(c)
+			room.walk.append(c)
+			_add_cell(c, index)
+			edges[_edge(last, c)] = last == base
+			if c == exit[0]:
+				break
+			last = c
+			var to: Vector2i = exit[0] - c
+			c += Vector2i(signi(to.x), 0) if to.x != 0 and (x_first or to.y == 0) else Vector2i(0, signi(to.y))
+		edges[_edge(exit[0], exit[1])] = true
+		return true
+	return false
 
 ## Every cell that can be walked to from here through cells that pass the test.
 func _reach(from: Vector2i, allowed: Callable) -> Dictionary:
@@ -346,9 +564,8 @@ func _reach(from: Vector2i, allowed: Callable) -> Dictionary:
 	var todo: Array[Vector2i] = [from]
 	while not todo.is_empty():
 		var c: Vector2i = todo.pop_back()
-		for d in DIRS:
-			var n := c + d
-			if not seen.has(n) and room_of.has(n) and is_open(c, n) and allowed.call(n):
+		for n in ways(c):
+			if not seen.has(n) and allowed.call(n):
 				seen[n] = true
 				todo.append(n)
 	return seen
@@ -399,7 +616,7 @@ func _extra_door(index: int) -> void:
 			if not room_of.has(n) or room_of[n] == index or is_open(c, n) or n.y > GH - 4:
 				continue
 			var other: int = room_of[n]
-			if other >= 0 and (rooms[other].kind == Kind.CONTAINMENT or Kind.SECURITY in [rooms[index].kind, rooms[other].kind]):
+			if other >= 0 and (rooms[other].kind in [Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT] or Kind.SECURITY in [rooms[index].kind, rooms[other].kind]):
 				continue
 			options.append([c, n])
 	if not options.is_empty():
@@ -435,6 +652,29 @@ func _choose_blast_doors() -> void:
 			node.index = blast_doors.size()
 			blast_doors.append(node)
 
+## Squeeze some straight stretches of hallway down into service tunnels.
+func _choose_tunnels() -> void:
+	var straight := func(c: Vector2i, d: Vector2i) -> bool:
+		if room_of.get(c, 0) >= 0 or taken.has(c) or c.y > GH - 9 or in_office(cell_pos(c)):
+			return false
+		var w := ways(c)
+		return w.size() == 2 and w.has(c + d) and w.has(c - d) and not is_door(c, c + d) and not is_door(c, c - d) and room_of[c + d] < 0 and room_of[c - d] < 0
+	var runs: Array[Array] = []
+	for c in cells:
+		for d: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
+			if not straight.call(c, d) or straight.call(c - d, d):
+				continue
+			var run: Array[Vector2i] = [c]
+			while run.size() < 3 and straight.call(run[-1] + d, d):
+				run.append(run[-1] + d)
+			runs.append([run, d])
+	runs.shuffle()
+	runs.sort_custom(func(a: Array, b: Array) -> bool: return a[0].size() > b[0].size())
+	for run in runs.slice(0, Tuning.TUNNELS):
+		for c: Vector2i in run[0]:
+			tunnels[c] = run[1]
+			taken[c] = true
+
 func _build_astar() -> void:
 	for c in cells:
 		astar.add_point(cid(c), Vector2(c))
@@ -444,132 +684,303 @@ func _build_astar() -> void:
 			if room_of.has(c + d) and is_open(c, c + d):
 				astar.connect_points(cid(c), cid(c + d))
 				astar_open.connect_points(cid(c), cid(c + d))
+		for n: Vector2i in diagonals.get(c, []):
+			astar.connect_points(cid(c), cid(n))
+			astar_open.connect_points(cid(c), cid(n))
 
 # --- Geometry ---
 
 func _build_geometry() -> void:
 	var body := StaticBody3D.new()
 	add_child(body)
-	var slab := Vector3(GW * CELL, 0.2, GH * CELL + 8)
-	for y in GH: # strips of floor, with holes where the shafts are
-		var from := 0
-		for x in GW + 1:
-			if x < GW and kind_at(Vector2i(x, y)) != Kind.SHAFT:
-				continue
-			if x > from:
-				_floor(body, from * CELL, x * CELL, y * CELL, (y + 1) * CELL)
-			from = x + 1
-	_floor(body, 0, slab.x, GH * CELL, slab.z)
-	_shafts()
-	add_box(body, Vector3(slab.x / 2, WALL_H + 0.1, slab.z / 2), slab)
-	for c in cells:
+	# Floor and ceiling in strips, with holes where a room goes deeper or higher.
+	for y in GH:
+		_strips(body, y, -0.1, floor_mat, func(c: Vector2i) -> bool: return is_catwalk(_space(c)))
+		_strips(body, y, WALL_H + 0.1, panel_mat, func(c: Vector2i) -> bool: return _space(c) == Kind.GENERATOR)
+	_slab(body, 0, GW * CELL, GH * CELL, GH * CELL + 8, -0.1, floor_mat)
+	_slab(body, 0, GW * CELL, GH * CELL, GH * CELL + 8, WALL_H + 0.1, wall_mat)
+	var open_air: Array[Vector2i] = []
+	for c: Vector2i in voids:
+		if _space(c) == Kind.SHAFT:
+			open_air.append(c)
+	for c: Vector2i in cells + open_air:
+		if kind_at(c) == Kind.GENERATOR:
+			continue # has a shell of its own
 		for d in DIRS:
 			var n := c + d
-			if room_of.has(n) and (d == Vector2i.LEFT or d == Vector2i.UP):
+			var inside := room_of.has(n) or (voids.has(n) and _space(n) == Kind.SHAFT)
+			if _space(c) == Kind.SHAFT and _space(n) == Kind.SHAFT and _room_at(c) == _room_at(n):
+				continue # open air
+			if inside and (d == Vector2i.LEFT or d == Vector2i.UP) and kind_at(n) != Kind.GENERATOR:
 				continue # shared edges are built once
 			if c == exit_cell and d == Vector2i.DOWN:
 				continue
-			if room_of.has(n) and kind_at(c) == Kind.SHAFT and room_of[c] == room_of[n]:
-				continue # open air between the catwalks
-			if not room_of.has(n) or not is_open(c, n):
-				_wall(body, c, d, 0.0, CELL + WALL_T, 0.0, WALL_H)
+			var mat := _wall_look(c, n)
+			# Reach round a corner, but never into the next wall along.
+			var line := Vector2i(absi(d.y), absi(d.x))
+			var before := 0.0 if _walled(c - line, n - line) else WALL_T / 2 - 0.006
+			var after := 0.0 if _walled(c + line, n + line) else WALL_T / 2 - 0.006
+			if not room_of.has(n) or not room_of.has(c) or not is_open(c, n):
+				_wall(body, c, d, (after - before) / 2, CELL + before + after, 0.0, WALL_H, mat)
 			elif is_door(c, n):
-				var jamb := (CELL + WALL_T - DOOR_W) / 2
-				_wall(body, c, d, -(DOOR_W + jamb) / 2, jamb, 0.0, WALL_H)
-				_wall(body, c, d, (DOOR_W + jamb) / 2, jamb, 0.0, WALL_H)
-				_wall(body, c, d, 0.0, DOOR_W, DOOR_H, WALL_H - DOOR_H)
-	# Exit tunnel behind the door.
-	var e := cell_pos(exit_cell) + Vector3(0, WALL_H / 2, CELL / 2)
-	for side: float in [-1.0, 1.0]:
-		add_box(body, e + Vector3(side * CELL / 2, 0, 3), Vector3(WALL_T, WALL_H, 6))
-	add_box(body, e + Vector3(0, 0, 6), Vector3(CELL, WALL_H, WALL_T))
-	var door_body := AnimatableBody3D.new()
-	door_body.sync_to_physics = false
-	add_child(door_body)
-	door_body.position = e
-	add_box(door_body, Vector3.ZERO, Vector3(CELL, WALL_H, 0.25))
-	for i in 3: # ribs, so the door reads as a door in a scan
-		add_box(door_body, Vector3(0, -0.9 + i * 0.9, -0.2), Vector3(CELL - 0.6, 0.15, 0.2))
-	door = door_body
+				var jamb := (CELL - DOOR_W) / 2
+				_wall(body, c, d, -(DOOR_W + jamb + before) / 2, jamb + before, 0.0, WALL_H, mat)
+				_wall(body, c, d, (DOOR_W + jamb + after) / 2, jamb + after, 0.0, WALL_H, mat)
+				_wall(body, c, d, 0.0, DOOR_W, DOOR_H, WALL_H - DOOR_H, mat)
+				_door_frame(cell_pos(c) + Vector3(d.x, 0, d.y) * CELL / 2, d)
+	_shafts()
+	_generator_hall()
+	_exit_hatch()
 
-func _floor(body: Node3D, x0: float, x1: float, z0: float, z1: float) -> void:
-	Props.box(body, Vector3((x0 + x1) / 2, -0.1, (z0 + z1) / 2), Vector3(x1 - x0, 0.2, z1 - z0), floor_mat)
-	(body.get_child(-2) as MeshInstance3D).layers = Looks.FLOOR_LAYER
+## Kind of room around a cell, counting its open air. -1 hallway, -2 nothing.
+func _space(c: Vector2i) -> int:
+	if voids.has(c):
+		return rooms[voids[c]].kind
+	return kind_at(c) if room_of.has(c) else -2
 
-## Rooms with no floor: railed steel catwalks over a deep concrete pit.
+func _room_at(c: Vector2i) -> int:
+	return voids.get(c, room_of.get(c, -2))
+
+## Is there a wall (or a doorway) between two neighbouring cells?
+func _walled(c: Vector2i, n: Vector2i) -> bool:
+	var within := func(x: Vector2i) -> bool: return _space(x) > -2 and _space(x) != Kind.GENERATOR
+	if not within.call(c) and not within.call(n):
+		return false
+	if _space(c) == Kind.SHAFT and _space(n) == Kind.SHAFT and _room_at(c) == _room_at(n):
+		return false
+	return not (room_of.has(c) and room_of.has(n) and is_open(c, n) and not is_door(c, n))
+
+func _wall_look(c: Vector2i, n: Vector2i) -> Material:
+	var kinds := [_space(c), _space(n)]
+	if kinds.has(Kind.COOLANT):
+		return cold_mat
+	for k: int in [Kind.SHAFT, Kind.PLANT, Kind.CONTAINMENT]:
+		if kinds.has(k):
+			return wall_mat
+	return panel_mat
+
+func _strips(body: Node3D, y: int, height: float, mat: Material, hole: Callable) -> void:
+	var from := 0
+	for x in GW + 1:
+		if x < GW and not hole.call(Vector2i(x, y)):
+			continue
+		if x > from:
+			_slab(body, from * CELL, x * CELL, y * CELL, (y + 1) * CELL, height, mat)
+		from = x + 1
+
+func _slab(body: Node3D, x0: float, x1: float, z0: float, z1: float, y: float, mat: Material) -> void:
+	Props.box(body, Vector3((x0 + x1) / 2, y, (z0 + z1) / 2), Vector3(x1 - x0, 0.2, z1 - z0), mat)
+	if y < 0.0:
+		(body.get_child(-2) as MeshInstance3D).layers = Looks.FLOOR_LAYER
+
+## A steel lining around a doorway.
+func _door_frame(p: Vector3, d: Vector2i) -> void:
+	var f := Furniture.make("frame")
+	add_child(f)
+	f.position = p
+	f.rotation.y = PI / 2 if d.x != 0 else 0.0
+
 func _shafts() -> void:
 	grate_mat.shader = load("res://shaders/grate.gdshader")
 	grate_mat.set_shader_parameter("noise_tex", Looks.noise())
 	var body := StaticBody3D.new()
 	add_child(body)
-	var half := WALK_W / 2
-	var arm := CELL / 2 - half
-	for c in cells:
-		if kind_at(c) != Kind.SHAFT:
+	for room in rooms:
+		if room.kind != Kind.SHAFT:
 			continue
-		var p := cell_pos(c)
-		add_box(body, p + Vector3.DOWN * (PIT + 0.1), Vector3(CELL, 0.2, CELL))
-		Props.box(body, p + Vector3.DOWN * 0.04, Vector3(WALK_W, 0.06, WALK_W), grate_mat)
-		Props.box(body, p + Vector3.DOWN * (PIT / 2 + 0.07), Vector3(0.16, PIT, 0.16), pipe_mat) # leg
-		for d in DIRS:
-			var out := Vector3(d.x, 0, d.y)
-			var side := out.cross(Vector3.UP)
-			if room_of.get(c + d, -1) != room_of[c]:
-				add_box(body, p + out * (CELL / 2) + Vector3.DOWN * (PIT / 2 + 0.1), side.abs() * CELL + out.abs() * WALL_T + Vector3.UP * PIT)
-			if not room_of.has(c + d) or not is_open(c, c + d):
-				_rail(body, p + out * half, side.abs(), WALK_W)
-				continue
-			var mid := p + out * (half + arm / 2)
-			Props.box(body, mid + Vector3.DOWN * 0.04, side.abs() * WALK_W + out.abs() * arm + Vector3.UP * 0.06, grate_mat)
-			for s: float in [-1.0, 1.0]:
-				_rail(body, mid + side * half * s, out.abs(), arm)
+		for x in room.rect.size.x:
+			for y in room.rect.size.y:
+				var c := room.rect.position + Vector2i(x, y)
+				add_box(body, cell_pos(c) + Vector3.DOWN * (PIT + 0.1), Vector3(CELL, 0.2, CELL))
+				for d in DIRS:
+					if not room.rect.has_point(c + d):
+						var out := Vector3(d.x, 0, d.y)
+						add_box(body, cell_pos(c) + out * (CELL / 2) + Vector3.DOWN * (PIT / 2 + 0.1), out.cross(Vector3.UP).abs() * CELL + out.abs() * WALL_T + Vector3.UP * PIT)
+	for c in cells:
+		if is_catwalk(kind_at(c)):
+			_catwalk(c)
 
-func _rail(body: Node3D, p: Vector3, along: Vector3, length: float) -> void:
-	var thin := Vector3.ONE - along
+## One cell's worth of railed walkway, for paths leaving it at any angle.
+func _catwalk(c: Vector2i) -> void:
+	var k := Kit.new()
+	var steel := Looks.paint(Color(0.50, 0.52, 0.54), 0.28, 0.85)
+	var rail_mat := Looks.paint(Color(0.62, 0.46, 0.05), 0.45)
+	var half := WALK_W / 2
+	var paths := [] # [angle, direction, length]
+	for n in ways(c):
+		var v := cell_pos(n) - cell_pos(c)
+		var length := v.length() / 2 - (WALL_T / 2 if room_of[n] != room_of[c] else 0.0)
+		paths.append([atan2(v.z, v.x), v.normalized(), length])
+	paths.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	for i in paths.size():
+		var way: Vector3 = paths[i][1]
+		var length: float = paths[i][2]
+		var turn := Basis(Vector3.UP, -float(paths[i][0])) # local X runs along the path
+		k.box(way * (length - half) / 2 + Vector3.DOWN * (0.045 + i * 0.003), Vector3(length + half, 0.05, WALK_W), grate_mat, true, turn, 0.0)
+		for s: float in [-1.0, 1.0]: # beams under the edges
+			k.box(way * length / 2 + turn * Vector3(0, -0.13, s * (half - 0.05)), Vector3(length, 0.14, 0.07), steel, false, turn)
+		# Where this side meets the next path round, both railings turn the corner.
+		var next: Array = paths[(i + 1) % paths.size()]
+		var gap := fposmod(float(next[0]) - float(paths[i][0]), TAU)
+		var start := -half if paths.size() == 1 else half / tan(gap / 2)
+		_railing(k, rail_mat, turn, start, length, half)
+		_railing(k, rail_mat, Basis(Vector3.UP, -float(next[0])), start, next[2], -half)
+		if paths.size() == 1:
+			_railing(k, rail_mat, Basis(Vector3.UP, -float(paths[i][0]) - PI / 2), -half, half, half)
+	k.pipe(Vector3.DOWN * 0.1, Vector3.DOWN * PIT, 0.09, steel, true)
+	var body := StaticBody3D.new()
+	add_child(body)
+	body.position = cell_pos(c)
+	Kit.fit(body, k.mesh(), k.solids)
+
+func _railing(k: Kit, mat: Material, turn: Basis, from: float, to: float, side: float) -> void:
 	for y: float in [0.55, 1.05]:
-		Props.box(body, p + Vector3.UP * y, along * length + thin * 0.05, pipe_mat)
-	for s: float in [-0.5, 0.5]:
-		Props.box(body, p + along * length * s + Vector3.UP * 0.5, Vector3(0.05, 1.1, 0.05), pipe_mat)
+		k.box(turn * Vector3((from + to) / 2, y, side), Vector3(to - from + 0.04, 0.045, 0.045), mat, true, turn)
+	k.box(turn * Vector3((from + to) / 2, 0.06, side), Vector3(to - from, 0.12, 0.015), mat, false, turn, 0.0)
+	for x: float in [from, to]:
+		k.box(turn * Vector3(x, 0.52, side), Vector3(0.05, 1.08, 0.05), mat, true, turn)
+
+func generator_room() -> Room:
+	return rooms.filter(func(room: Room) -> bool: return room.kind == Kind.GENERATOR)[0]
+
+## Three storeys high, shaped like a Y, with the machine standing in the fork.
+func _generator_hall() -> void:
+	var room := generator_room()
+	var hall := StaticBody3D.new()
+	add_child(hall)
+	hall.position = Vector3((room.rect.position.x + 2.5) * CELL, 0, (room.rect.position.y + 2.5) * CELL)
+	hall.rotation.y = -room.turn * PI / 2
+	var e := 9.83
+	# Corners of the shell, and where a doorway interrupts that side
+	var outline := [Vector2(-4, e), Vector2(4, e), Vector2(4, 3.5), Vector2(e, -2.5), Vector2(e, -e), Vector2(3.4, -e), Vector2(-3.4, -e), Vector2(-e, -e), Vector2(-e, -2.5), Vector2(-4, 3.5)]
+	var doors := {0: Vector2(0, e), 3: Vector2(e, -8), 7: Vector2(-e, -8)}
+	for i in outline.size():
+		var a: Vector2 = outline[i]
+		var b: Vector2 = outline[(i + 1) % outline.size()]
+		var way := (b - a).normalized()
+		var turn := Basis(Vector3.UP, -way.angle())
+		var pieces := [[0.0, a.distance_to(b), -PIT, ROOF]]
+		if doors.has(i):
+			var at: float = a.distance_to(doors[i])
+			pieces = [[0.0, at - DOOR_W / 2, -PIT, ROOF], [at + DOOR_W / 2, a.distance_to(b), -PIT, ROOF], [at - DOOR_W / 2, at + DOOR_W / 2, -PIT, 0.0], [at - DOOR_W / 2, at + DOOR_W / 2, DOOR_H, ROOF]]
+		for piece: Array in pieces:
+			var mid: Vector2 = a + way * (piece[0] + piece[1]) / 2
+			_turned_box(hall, Vector3(mid.x, (piece[2] + piece[3]) / 2, mid.y), Vector3(piece[1] - piece[0] + 0.12, piece[3] - piece[2], 0.3), turn, panel_mat if piece[3] > 0.0 else wall_mat)
+		# Ribs up the walls
+		var n := int(a.distance_to(b) / 2.6)
+		for j in range(1, n):
+			var q := a + way * a.distance_to(b) * j / n
+			if not doors.has(i) or q.distance_to(doors[i]) > 1.4:
+				_turned_box(hall, Vector3(q.x, 0.5, q.y), Vector3(0.35, ROOF + PIT, 0.8), turn, wall_mat)
+	_turned_box(hall, Vector3(0, -PIT - 0.1, 0), Vector3(20, 0.2, 20), Basis(), wall_mat)
+	_turned_box(hall, Vector3(0, ROOF + 0.1, 0), Vector3(20, 0.2, 20), Basis(), wall_mat)
+	for i in 5: # roof beams
+		_turned_box(hall, Vector3(0, ROOF - 0.35, -8.0 + i * 4.0), Vector3(20, 0.5, 0.3), Basis(), prop_mat)
+	var machine := Furniture.make("generator")
+	hall.add_child(machine)
+	machine.position = Vector3(0, 0, -6.1)
+	machine.add_to_group("radar_contact") # its hum drowns out a heartbeat
+	for at: Array in [[1.6, -2.0, 1.0], [-1.5, -6.0, 0.62]]:
+		var hum := Sfx.loop_at("hum", machine, at[1], 30.0)
+		hum.position.y = at[0]
+		hum.pitch_scale = at[2]
+		hum.play()
+
+func _turned_box(body: Node3D, p: Vector3, size: Vector3, turn: Basis, mat: Material) -> void:
+	Props.box(body, p, size, mat)
+	for i: int in [-1, -2]:
+		(body.get_child(i) as Node3D).basis = turn
+
+## The way out: a vault hatch in a steel bulkhead, with a short tunnel behind.
+func _exit_hatch() -> void:
+	var body := StaticBody3D.new()
+	add_child(body)
+	var e := cell_pos(exit_cell) + Vector3(0, 0, CELL / 2)
+	for side: float in [-1.0, 1.0]:
+		add_box(body, e + Vector3(side * CELL / 2, WALL_H / 2, 3), Vector3(WALL_T, WALL_H, 6))
+	add_box(body, e + Vector3(0, WALL_H / 2, 6), Vector3(CELL, WALL_H, WALL_T))
+	var bulkhead := Furniture.make("bulkhead")
+	add_child(bulkhead)
+	bulkhead.position = e
+	door = AnimatableBody3D.new()
+	(door as AnimatableBody3D).sync_to_physics = false
+	add_child(door)
+	door.position = e + Vector3(-1.4, 1.42, 0.1) # on its hinge
+	Furniture.dress(door, "hatch")
+	hatch_wheel = Node3D.new()
+	door.add_child(hatch_wheel)
+	hatch_wheel.position = Vector3(1.4, 0, -0.34)
+	Furniture.dress(hatch_wheel, "hatch_wheel")
+	hatch_bolts = Node3D.new()
+	door.add_child(hatch_bolts)
+	hatch_bolts.position = Vector3(1.4, 0, 0)
+	Furniture.dress(hatch_bolts, "hatch_bolts")
+
+func exit_opening() -> AABB:
+	return AABB(cell_pos(exit_cell) + Vector3(-2, 0, CELL / 2 - 0.7), Vector3(4, 3, 1.4))
 
 ## A stretch of wall on side `d` of a cell, shifted `along` the wall.
-func _wall(body: Node3D, c: Vector2i, d: Vector2i, along: float, length: float, bottom: float, height: float) -> void:
+func _wall(body: Node3D, c: Vector2i, d: Vector2i, along: float, length: float, bottom: float, height: float, mat: Material) -> void:
 	var out := Vector3(d.x, 0, d.y)
 	var line := Vector3(absi(d.y), 0, absi(d.x))
 	var p := cell_pos(c) + out * CELL / 2 + line * along + Vector3.UP * (bottom + height / 2)
-	add_box(body, p, line * length + out.abs() * WALL_T + Vector3.UP * height)
+	Props.box(body, p, line * length + out.abs() * WALL_T + Vector3.UP * height, mat)
 
 func add_box(body: Node3D, pos: Vector3, box_size: Vector3) -> void:
 	Props.box(body, pos, box_size, wall_mat)
 
-## Bare structure overhead: concrete beams across hallways, pipes along them.
-func _industrial_ceiling() -> void:
+## Service tunnels: barely wider than you are, lined with grubby padding.
+func _build_tunnels() -> void:
+	var lining := Looks.displaced({"tint": Color(0.42, 0.40, 0.34), "deep": Color(0.10, 0.09, 0.08), "amount": 0.05, "scale": 0.5, "quilt": 0.07, "shine": 0.75})
+	var cable := Looks.paint(Color(0.055, 0.06, 0.065), 0.5)
 	var body := StaticBody3D.new()
 	add_child(body)
-	for c in cells:
-		if airlocks.any(func(a: Array) -> bool: return a[0] == c):
-			continue
-		var across := Vector3.ZERO
-		if room_of[c] >= 0:
-			across = Vector3.RIGHT
-		else:
-			var ns := room_of.has(c + Vector2i.UP) and is_open(c, c + Vector2i.UP) or room_of.has(c + Vector2i.DOWN) and is_open(c, c + Vector2i.DOWN)
-			var ew := room_of.has(c + Vector2i.LEFT) and is_open(c, c + Vector2i.LEFT) or room_of.has(c + Vector2i.RIGHT) and is_open(c, c + Vector2i.RIGHT)
-			if ns == ew:
-				continue # corners and junctions stay clear
-			across = Vector3.RIGHT if ns else Vector3.BACK
-			var along := across.cross(Vector3.UP).abs()
+	for c: Vector2i in tunnels:
+		var d: Vector2i = tunnels[c]
+		var way := Vector3(d.x, 0, d.y)
+		var side := way.cross(Vector3.UP)
+		var p := cell_pos(c)
+		var thick := CELL / 2 - TUNNEL_W / 2 - 0.1
+		for s: float in [-1.0, 1.0]:
+			Props.box(body, p + side * s * (CELL / 2 - thick / 2) + Vector3.UP * WALL_H / 2, side.abs() * thick + way.abs() * CELL + Vector3.UP * WALL_H, panel_mat)
+			_skin(p + side * s * (TUNNEL_W / 2 + 0.08) + Vector3.UP * (TUNNEL_H + 0.1) / 2, -side * s, Vector2(CELL, TUNNEL_H + 0.1), lining)
 			for i in 3:
-				Props.box(body, cell_pos(c) + across * (1.72 - i * 0.2) + Vector3.UP * (2.82 - i * 0.02), along * CELL + (across + Vector3.UP) * (0.13 - i * 0.03), pipe_mat)
-		add_box(body, cell_pos(c) + Vector3.UP * 2.88, across * CELL + (Vector3.ONE - across - Vector3.UP) * 0.4 + Vector3.UP * 0.24)
+				Props.mesh(self, p + side * s * (TUNNEL_W / 2 - 0.05 - i * 0.045) + Vector3.UP * (TUNNEL_H - 0.02), way.abs() * CELL + (side.abs() + Vector3.UP) * 0.035, cable)
+		Props.box(body, p + Vector3.UP * (WALL_H + TUNNEL_H + 0.1) / 2, side.abs() * CELL + way.abs() * CELL + Vector3.UP * (WALL_H - TUNNEL_H - 0.1), panel_mat)
+		_skin(p + Vector3.UP * (TUNNEL_H + 0.08), Vector3.DOWN, Vector2(CELL, TUNNEL_W + 0.2) if d.x != 0 else Vector2(TUNNEL_W + 0.2, CELL), lining)
+		for end: int in [-1, 1]:
+			if not tunnels.has(c + d * end):
+				var portal := Furniture.make("portal")
+				add_child(portal)
+				portal.position = p + way * end * (CELL / 2 + 0.02)
+				portal.rotation.y = atan2(way.x * end, way.z * end)
+
+## A finely divided sheet that a displacement shader can push about.
+func _skin(p: Vector3, out: Vector3, size: Vector2, mat: Material) -> void:
+	var m := MeshInstance3D.new()
+	var sheet := PlaneMesh.new()
+	sheet.size = size
+	sheet.subdivide_width = int(size.x / 0.08)
+	sheet.subdivide_depth = int(size.y / 0.08)
+	sheet.orientation = PlaneMesh.FACE_Y if absf(out.y) > 0.5 else PlaneMesh.FACE_Z
+	m.mesh = sheet
+	m.material_override = mat
+	m.extra_cull_margin = 0.3
+	add_child(m)
+	m.position = p
+	if out.y < -0.5:
+		m.rotation.x = PI
+	elif absf(out.y) < 0.5:
+		m.rotation.y = atan2(out.x, out.z)
 
 # --- Contents ---
 
 func wall_dirs(c: Vector2i) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
+	if is_catwalk(kind_at(c)):
+		return out
 	for d in DIRS:
 		if c == exit_cell and d == Vector2i.DOWN:
-			continue
-		if kind_at(c) == Kind.SHAFT and room_of.get(c + d, -1) == room_of[c]:
 			continue
 		if not room_of.has(c + d) or not is_open(c, c + d):
 			out.append(d)
@@ -595,10 +1006,12 @@ func _pick_cell(avoid: Array[Vector2i], spacing: float) -> Vector2i:
 	return cells[1]
 
 ## Fix a node to a wall of the cell, facing into the room.
-func _mount(node: Node3D, c: Vector2i, height: float, side := 0.0, wall := -1) -> void:
+func _mount(node: Node3D, c: Vector2i, height: float, side := 0.0, wall := -1, kind := "") -> void:
 	var walls := wall_dirs(c)
 	var d: Vector2i = walls[maxi(wall, 0)] if not walls.is_empty() else Vector2i.UP
 	var out := Vector3(d.x, 0, d.y)
+	used.get_or_add(c, []).append(d)
+	depth[[c, d]] = maxf(depth.get([c, d], 0.0), Furniture.FLAT.get(kind, 9.0))
 	add_child(node)
 	node.position = cell_pos(c) + out * (CELL / 2 - WALL_T / 2 - 0.12) + Vector3.UP * height + out.cross(Vector3.UP) * side
 	node.rotation.y = atan2(-out.x, -out.z)
@@ -611,14 +1024,17 @@ func _add_speaker(c: Vector2i, near_panel: bool) -> void:
 
 func _populate() -> void:
 	for c in cells:
-		if kind_at(c) in [Kind.SHAFT, Kind.CONTAINMENT]:
+		if kind_at(c) in [Kind.SHAFT, Kind.CONTAINMENT, Kind.GENERATOR, Kind.COOLANT]:
 			taken[c] = true
+	var puzzles := HackUI.Kind.values()
+	puzzles.shuffle()
 	var avoid: Array[Vector2i] = [exit_cell]
 	for i in randi_range(Tuning.PANELS_MIN, Tuning.PANELS_MAX):
 		var c := _pick_cell(avoid, 6.0)
 		avoid.append(c)
 		var panel := Panel3D.new()
 		panel.index = i
+		panel.puzzle = puzzles[i]
 		_mount(panel, c, 1.3, -0.5)
 		panels.append(panel)
 		# Every panel has a speaker beside it, so luring is always possible.
@@ -629,8 +1045,9 @@ func _populate() -> void:
 	for i in speakers.size():
 		speakers[i].index = i
 		speakers[i].label = "SPK-%02d" % (i + 1)
+	var offices := rooms.filter(func(room: Room) -> bool: return room.kind == Kind.SECURITY)
 	for i in 3:
-		_security_office(rooms[i], i)
+		_security_office(offices[i], i)
 	var spots: Array[Vector2i] = [exit_cell]
 	for i in Tuning.MACHINES:
 		var c := _pick_cell(spots, 5.0)
@@ -667,19 +1084,18 @@ func _security_office(room: Room, index: int) -> void:
 	board.has_sensors = index == 2 # the office without door control
 	boards.append(board)
 	for i in range(1, spots.size()):
-		_prop(spots[i], [[Vector3(-0.5, 0.95, 0.15), Vector3(0.5, 1.9, 0.5)], [Vector3(0.05, 0.95, 0.15), Vector3(0.5, 1.9, 0.5)]])
-	_desk(_corner_pos(room.rect.position + Vector2i.ONE))
-	_floor_strips(room)
+		_stand(["lockers", "cabinet", "screens", "cooler"].pick_random(), spots[i])
+	_centre("desk", room.rect.position + Vector2i.ONE)
+	_floor_strips(room, Color(0.12, 0.35, 1.0), Tuning.OFFICE_LIT, 0.9)
 
-## The only light in an office: a few dim blue strips along the foot of the walls.
-func _floor_strips(room: Room) -> void:
-	var blue := Color(0.12, 0.35, 1.0)
+## Strips of light along the foot of the walls. In the offices most are dead.
+func _floor_strips(room: Room, color: Color, share: float, energy: float) -> void:
 	var dead := StandardMaterial3D.new()
 	dead.albedo_color = Color(0.05, 0.06, 0.07)
 	var working := 0
 	var glow := StandardMaterial3D.new()
 	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	glow.albedo_color = Color(0.05, 0.16, 0.5)
+	glow.albedo_color = color * 0.45
 	for x in room.rect.size.x:
 		for y in room.rect.size.y:
 			var c := room.rect.position + Vector2i(x, y)
@@ -695,15 +1111,15 @@ func _floor_strips(room: Room) -> void:
 					var jamb := (CELL - DOOR_W - WALL_T) / 2
 					bits = [[-(DOOR_W + jamb) / 2, jamb], [(DOOR_W + jamb) / 2, jamb]]
 				# Most strips burnt out long ago; at least one still works.
-				var works := bits.size() == 1 and (working == 0 or randf() < Tuning.OFFICE_LIT)
+				var works := bits.size() == 1 and (working == 0 or randf() < share)
 				for bit: Array in bits:
 					Props.mesh(self, foot + line * bit[0], line * bit[1] + out.abs() * 0.03 + Vector3.UP * 0.04, glow if works else dead)
 				if not works:
 					continue
 				working += 1
 				var l := OmniLight3D.new()
-				l.light_color = blue
-				l.light_energy = 0.9
+				l.light_color = color
+				l.light_energy = energy
 				l.light_size = 0.4
 				l.omni_range = 3.4
 				l.omni_attenuation = 1.4
@@ -720,74 +1136,114 @@ func _floor_strips(room: Room) -> void:
 func _corner_pos(c: Vector2i) -> Vector3:
 	return Vector3(c.x * CELL, 0, c.y * CELL)
 
-func _desk(p: Vector3) -> void:
-	var b := StaticBody3D.new()
-	add_child(b)
-	b.position = p
-	Props.box(b, Vector3(0, 0.72, 0), Vector3(1.7, 0.08, 0.8), prop_mat)
-	for x: float in [-0.75, 0.75]:
-		Props.box(b, Vector3(x, 0.34, 0), Vector3(0.08, 0.68, 0.7), prop_mat)
-	Props.box(b, Vector3(0.2, 1.0, 0), Vector3(0.6, 0.4, 0.08), prop_mat)
+## Something with its back to a wall of this cell.
+func _stand(kind: String, c: Vector2i, wall := 0, variant := 0) -> void:
+	var node := Furniture.make(kind, variant)
+	_mount(node, c, 0.0, 0.0, wall, kind)
+	node.position -= node.basis.z * 0.12 # right up against it
 
-## Boxes ([position, size] pairs) standing against a wall of the cell.
-func _prop(c: Vector2i, boxes: Array) -> void:
-	var b := StaticBody3D.new()
-	_mount(b, c, 0.0, 0.0, randi() % wall_dirs(c).size())
-	for box: Array in boxes:
-		Props.box(b, box[0], box[1], prop_mat)
+## Something free-standing, where four cells meet.
+func _centre(kind: String, c: Vector2i, variant := 0) -> void:
+	var node := Furniture.make(kind, variant)
+	add_child(node)
+	node.position = _corner_pos(c)
+	node.rotation.y = (randi() % 4) * PI / 2
 
 func _furnish() -> void:
+	var by_wall := {
+		Kind.LAB: ["bench", "bench", "bench", "cabinet", "trolley", "gas", "screens"],
+		Kind.STORAGE: ["shelves", "shelves", "shelves", "lockers", "gas"],
+		Kind.SERVERS: ["rack"],
+		Kind.PLANT: ["vessel", "vessel", "gas", "pipes", "fusebox"],
+		Kind.LOBBY: ["seats", "seats", "cooler", "screens", "bin", "lockers", "window"],
+	}
+	var in_middle := {Kind.LAB: "island", Kind.STORAGE: "pallet", Kind.SERVERS: "rack_row", Kind.PLANT: "pump", Kind.LOBBY: "counter"}
 	for room in rooms:
-		if room.kind in [Kind.SECURITY, Kind.SHAFT, Kind.CONTAINMENT]:
+		if not by_wall.has(room.kind):
 			continue
 		for x in room.rect.size.x:
 			for y in room.rect.size.y:
 				var c := room.rect.position + Vector2i(x, y)
-				if x > 0 and y > 0 and randf() < 0.55:
-					if room.kind == Kind.LAB:
-						_desk(_corner_pos(c))
-					else:
-						var pillar := StaticBody3D.new()
-						add_child(pillar)
-						pillar.position = _corner_pos(c)
-						Props.box(pillar, Vector3(0, WALL_H / 2, 0), Vector3(0.6, WALL_H, 0.6), wall_mat)
-				if taken.has(c) or wall_dirs(c).is_empty() or randf() < 0.3:
-					continue
-				match room.kind:
-					Kind.STORAGE: # stacked crates
-						_prop(c, [[Vector3(-0.4, 0.4, 0.3), Vector3(0.8, 0.8, 0.8)], [Vector3(0.5, 0.3, 0.2), Vector3(0.6, 0.6, 0.6)], [Vector3(-0.35, 1.05, 0.25), Vector3(0.5, 0.5, 0.5)]])
-					Kind.SERVERS: # racks
-						_prop(c, [[Vector3(-0.75, 1.05, 0.25), Vector3(0.65, 2.1, 0.7)], [Vector3(0, 1.05, 0.25), Vector3(0.65, 2.1, 0.7)], [Vector3(0.75, 1.05, 0.25), Vector3(0.65, 2.1, 0.7)]])
-					Kind.LAB: # bench with a shelf over it
-						_prop(c, [[Vector3(0, 0.45, 0.2), Vector3(2.4, 0.9, 0.6)], [Vector3(0, 1.8, 0.05), Vector3(2.4, 0.06, 0.35)]])
-					Kind.PLANT: # tank and pipes
-						_prop(c, [[Vector3(-0.3, 0.8, 0.35), Vector3(0.9, 1.6, 0.9)], [Vector3(0.6, 1.5, 0.05), Vector3(0.14, 3.0, 0.14)], [Vector3(0.9, 1.5, 0.05), Vector3(0.14, 3.0, 0.14)]])
+				if x > 0 and y > 0 and randf() < 0.85:
+					_centre("column" if randf() < 0.2 else in_middle[room.kind], c, randi() % 3)
+				var walls := wall_dirs(c)
+				for i in walls.size(): # corners get something on both sides
+					if used.has(c) and used[c].has(walls[i]) or randf() < (0.05 if i == 0 else 0.25):
+						continue
+					_stand(by_wall[room.kind].pick_random(), c, i, randi() % 3)
 
-## Things left standing in the hallways. They keep to one side: the middle of a
-## hall is always clear, but you have to know where the middle is.
-func _clutter() -> void:
+## Hallway walls are never just flat: ribs, bays, ducts, pipes, black windows,
+## and the odd thing left standing. The middle of a hall always stays clear.
+func _dress_halls() -> void:
+	var looks := ["pilaster", "pilaster", "pilaster", "niche", "niche", "niche", "ducts", "ducts", "pipes", "pipes", "window", "window", "handrail", "handrail", "fusebox", "seats", "gurney", "trolley", "extinguisher", "cooler", "bin"]
 	for c in cells:
-		if room_of[c] >= 0 or taken.has(c) or c.y > GH - 9 or wall_dirs(c).is_empty() or randf() > Tuning.CLUTTER:
+		if room_of[c] >= 0 or tunnels.has(c) or airlocks.any(func(a: Array) -> bool: return a[0] == c):
 			continue
-		match randi() % 6:
-			0: # locker on its side
-				_prop(c, [[Vector3(0, 0.26, 0.35), Vector3(1.9, 0.52, 0.6)], [Vector3(0.5, 0.56, 0.4), Vector3(0.6, 0.06, 0.5)]])
-			1: # gurney
-				_prop(c, [[Vector3(0, 0.8, 0.45), Vector3(1.9, 0.1, 0.65)], [Vector3(-0.85, 0.4, 0.45), Vector3(0.06, 0.8, 0.6)], [Vector3(0.85, 0.4, 0.45), Vector3(0.06, 0.8, 0.6)], [Vector3(-0.8, 1.0, 0.45), Vector3(0.05, 0.4, 0.6)]])
-			2: # half a dividing wall
-				var b := StaticBody3D.new()
-				_mount(b, c, 0.0, 0.0, randi() % wall_dirs(c).size())
-				add_box(b, Vector3(0, WALL_H / 2, 0.5), Vector3(0.22, WALL_H, 1.1))
-			3: # crates
-				_prop(c, [[Vector3(-0.5, 0.45, 0.4), Vector3(0.9, 0.9, 0.9)], [Vector3(0.55, 0.3, 0.35), Vector3(0.6, 0.6, 0.7)], [Vector3(-0.45, 1.15, 0.35), Vector3(0.5, 0.5, 0.5)]])
-			4: # rubble
-				var bits := []
-				for i in 7:
-					var s := randf_range(0.15, 0.45)
-					bits.append([Vector3(randf_range(-0.9, 0.9), s / 2, randf_range(0.1, 0.8)), Vector3(s * randf_range(0.8, 1.6), s, s)])
-				_prop(c, bits)
-			5: # barrier
-				_prop(c, [[Vector3(0, 0.95, 0.75), Vector3(1.7, 0.14, 0.06)], [Vector3(0, 0.55, 0.75), Vector3(1.7, 0.14, 0.06)], [Vector3(-0.75, 0.5, 0.75), Vector3(0.08, 1.0, 0.4)], [Vector3(0.75, 0.5, 0.75), Vector3(0.08, 1.0, 0.4)]])
+		var walls := wall_dirs(c)
+		for i in walls.size():
+			if used.has(c) and used[c].has(walls[i]):
+				continue
+			# Plain near the exit, where you start blind
+			_stand("handrail" if c.y > GH - 8 else looks.pick_random(), c, i, randi() % 2)
+	for c in cells: # ceiling lamps, long dead
+		if not tunnels.has(c) and not is_catwalk(kind_at(c)):
+			var lamp := Furniture.make("ceiling")
+			add_child(lamp)
+			lamp.position = cell_pos(c)
+			lamp.rotation.y = PI / 2 if (c.x + c.y) % 2 else 0.0
+
+## Liquid nitrogen: frosted tanks, ice on the walls, freezing mist to the knee.
+func _dress_coolant() -> void:
+	for room in rooms:
+		if room.kind != Kind.COOLANT:
+			continue
+		_floor_strips(room, Color(0.0, 0.85, 1.0), 0.75, 1.5)
+		for x in range(1, room.rect.size.x):
+			for y in range(1, room.rect.size.y):
+				_centre("cryo", room.rect.position + Vector2i(x, y), randi() % 3)
+				var under := OmniLight3D.new() # a ring lamp under each tank
+				under.light_color = Color(0.05, 0.8, 1.0)
+				under.light_energy = 1.3
+				under.omni_range = 3.2
+				under.distance_fade_enabled = true
+				under.distance_fade_begin = 24.0
+				add_child(under)
+				under.position = _corner_pos(room.rect.position + Vector2i(x, y)) + Vector3(0.75, 0.22, 0.75)
+		for x in room.rect.size.x:
+			for y in room.rect.size.y:
+				var c := room.rect.position + Vector2i(x, y)
+				var walls := wall_dirs(c)
+				for i in walls.size():
+					var out := Vector3(walls[i].x, 0, walls[i].y)
+					if randf() < 0.6: # ice creeping up from the floor
+						_skin(cell_pos(c) + out * (CELL / 2 - WALL_T / 2 - 0.012) + Vector3.UP * 0.75, -out, Vector2(CELL - WALL_T, 1.5), Looks.frost())
+					if randf() < 0.45:
+						_stand("gas", c, i)
+		var middle := (cell_pos(room.rect.position) + cell_pos(room.rect.end - Vector2i.ONE)) / 2
+		var size := Vector3(room.rect.size.x * CELL - 0.3, 1.3, room.rect.size.y * CELL - 0.3)
+		var fog := FogVolume.new()
+		fog.shape = RenderingServer.FOG_VOLUME_SHAPE_BOX
+		fog.size = size
+		var mist := FogMaterial.new()
+		mist.density = 1.1
+		mist.albedo = Color(0.75, 0.92, 1.0)
+		mist.height_falloff = 1.6
+		mist.edge_fade = 0.25
+		fog.material = mist
+		add_child(fog)
+		fog.position = middle + Vector3.UP * 0.55
+		var cloud := StaticBody3D.new() # lidar beams die in it, as in smoke
+		cloud.collision_layer = 8
+		cloud.collision_mask = 0
+		var shape := CollisionShape3D.new()
+		var low := BoxShape3D.new()
+		low.size = Vector3(size.x, 0.75, size.z)
+		shape.shape = low
+		cloud.add_child(shape)
+		add_child(cloud)
+		cloud.position = middle + Vector3.UP * 0.375
+		cloud.add_to_group("mist")
+		Sfx.loop_at("hiss", cloud, -12.0, 14.0).play()
 
 ## What it broke out of: a ruined glass-and-steel cage, torn chains, its slab.
 func _dress_lair() -> void:
@@ -818,6 +1274,12 @@ func _dress_lair() -> void:
 	var stain := StandardMaterial3D.new()
 	stain.albedo_color = Color(0.015, 0.012, 0.012)
 	stain.roughness = 0.15
+	var battered := Looks.displaced({"tint": Color(0.34, 0.33, 0.31), "deep": Color(0.17, 0.155, 0.145), "amount": 0.22, "scale": 0.10, "shine": 0.9})
+	for x in 3: # walls beaten out of shape from the inside
+		for y in 3:
+			var c := lair + Vector2i(x - 1, y - 1)
+			for d in wall_dirs(c):
+				_skin(cell_pos(c) + Vector3(d.x, 0, d.y) * (CELL / 2 - WALL_T / 2 - 0.19) + Vector3.UP * WALL_H / 2, Vector3(-d.x, 0, -d.y), Vector2(CELL, WALL_H), battered)
 	for i in 14: # black fluid, and long scratches down the walls
 		var c := lair + Vector2i(randi_range(-1, 1), randi_range(-1, 1))
 		var q := cell_pos(c) + Vector3(randf_range(-1.5, 1.5), 0.004 + i * 0.0004, randf_range(-1.5, 1.5))
@@ -828,14 +1290,14 @@ func _dress_lair() -> void:
 		var d: Vector2i = walls[i % walls.size()]
 		var out := Vector3(d.x, 0, d.y)
 		var side := out.cross(Vector3.UP)
-		var from := cell_pos(c) + out * (CELL / 2 - WALL_T / 2 - 0.003) + side * randf_range(-1.2, 1.2) + Vector3.UP * randf_range(1.0, 2.0)
+		var from := cell_pos(c) + out * (CELL / 2 - WALL_T / 2 - 0.36) + side * randf_range(-1.2, 1.2) + Vector3.UP * randf_range(1.0, 2.0)
 		for k in 4:
 			Props.mesh(self, from + side * k * 0.07, side.abs() * 0.018 + out.abs() * 0.006 + Vector3.UP * randf_range(0.5, 0.9), stain)
 
 func _place_plates() -> void:
 	var options: Array[int] = []
 	for i in rooms.size():
-		if rooms[i].kind not in [Kind.SECURITY, Kind.CONTAINMENT, Kind.SHAFT]:
+		if rooms[i].kind not in [Kind.SECURITY, Kind.CONTAINMENT, Kind.SHAFT, Kind.GENERATOR]:
 			options.append(i)
 	options.shuffle()
 	for i in options.slice(0, Tuning.SENSOR_ROOMS):
@@ -854,11 +1316,16 @@ func _place_red_lights() -> void:
 	add_child(beacons)
 	for c in cells:
 		if (c.x % 2 == 0 and c.y % 2 == 0) or c == exit_cell:
-			_red_light(cell_pos(c) + Vector3.UP * 2.5)
+			_red_light(cell_pos(c) + Vector3.UP * _lamp_height(c))
 	_red_light(cell_pos(exit_cell) + Vector3(0, 2.5, CELL))
 	for c in cells: # every room and stretch of hall has at least one
 		if not zone_lights.has(zone_of(c)):
-			_red_light(cell_pos(c) + Vector3.UP * 2.5)
+			_red_light(cell_pos(c) + Vector3.UP * _lamp_height(c))
+
+func _lamp_height(c: Vector2i) -> float:
+	if tunnels.has(c):
+		return TUNNEL_H - 0.25
+	return 4.6 if kind_at(c) == Kind.GENERATOR else 2.62
 
 ## A weak glow plus a caged spotlight that throws soft-edged shadows.
 func _red_light(p: Vector3) -> void:
@@ -870,13 +1337,13 @@ func _red_light(p: Vector3) -> void:
 	var fill := OmniLight3D.new()
 	fill.light_color = red
 	fill.omni_range = 7.0
-	fill.light_energy = 0.8
+	fill.light_energy = 0.45
 	group.add_child(fill)
 	fill.position = p
 	fills.append(fill)
 	var lamp := SpotLight3D.new()
 	lamp.light_color = red
-	lamp.light_energy = 12.0
+	lamp.light_energy = 6.5
 	lamp.light_volumetric_fog_energy = 1.4
 	lamp.light_size = 0.25
 	lamp.spot_range = 11.0
@@ -941,7 +1408,11 @@ func flicker() -> void:
 func open_exit() -> void:
 	alarm = true
 	set_red_lights(true)
-	create_tween().tween_property(door, "position:y", door.position.y + WALL_H - 0.1, 3.0)
+	# Spin the wheel, draw the bolts, then swing the hatch out into the tunnel.
+	var t := create_tween()
+	t.tween_property(hatch_wheel, "rotation:z", TAU * 1.5, 0.9).set_trans(Tween.TRANS_QUAD)
+	t.parallel().tween_property(hatch_bolts, "scale", Vector3(0.86, 0.86, 1.0), 0.5).set_delay(0.4)
+	t.tween_property(door, "rotation:y", -1.72, 2.0).set_trans(Tween.TRANS_QUAD)
 
 func _process(dt: float) -> void:
 	if alarm: # beacons sweep the halls and pulse
@@ -964,7 +1435,7 @@ func _sections() -> Array[Vector2i]:
 
 func burst_sprinklers() -> void:
 	for c in _sections():
-		if randf() < 0.3 or kind_at(c) == Kind.SHAFT:
+		if randf() < 0.3 or is_catwalk(kind_at(c)) or kind_at(c) == Kind.COOLANT:
 			continue
 		var r := randf_range(0.7, 1.3)
 		var p := cell_pos(c) + Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5))

@@ -2,12 +2,25 @@ class_name EntityBody
 extends Node3D
 ## The entity's looks: a skinned model posed in code, and the matching shapes the
 ## lidar hits. The model comes from tools/make_entity.py.
+##
+## It goes on all fours, over floors, walls and ceilings: `climb` is how far it has
+## rolled around the hallway (0 floor, half a turn ceiling, a quarter turn a wall).
+## It only stands up to batter something down, or to kill.
 
 const STEP := 1.15 ## metres per footfall
 const SNAP := 0.62 ## seconds between bites at the air
 const THIGH := 0.55
 const SHIN := 0.58
 
+const HEIGHT := 0.66 ## of its back while crawling
+const LIMBS := [["thighR", "shinR", "footR", 0.0], ["uparmL", "forearmL", "handL", 0.08], ["thighL", "shinL", "footL", 0.5], ["uparmR", "forearmR", "handR", 0.58]]
+
+var climb := 0.0
+var wall_gap := 0.0 ## sideways from the middle of the hall to the wall it is on
+var ceiling := 2.97
+var up := 0.0 ## 1 when it has reared up onto its legs
+var wants_up := false
+var phase := 0.0 ## crawling steps taken; one per full cycle of all four limbs
 var fury := 0.0 ## 0 shambling, 1 lunging
 var creep := 0.0 ## 1 when stalking: low, slow, head cocked
 var kill := -1.0 ## seconds into killing someone; below 0 if it is not
@@ -105,10 +118,17 @@ func _hold(id: String) -> BoneAttachment3D:
 
 # --- Animation ---
 
+## Where the body goes for the surface it is on. The origin stays on the floor.
+func _cling() -> void:
+	transform = Transform3D(Basis(Vector3.BACK, climb), Vector3(wall_gap * sin(climb), ceiling / 2 * (1.0 - cos(climb)), 0))
+
 ## Returns true on each footfall.
 func walk(moved: float, dt: float, wants_fury: bool, wants_creep: bool) -> bool:
-	var before := int(gait / STEP)
+	var before := int(gait / STEP) if up > 0.5 else int(phase * 2.0)
 	gait += moved
+	phase += moved / lerpf(1.0, 1.7, clampf(pace / 5.0, 0.0, 1.0))
+	up = move_toward(up, 1.0 if wants_up or kill >= 0.0 else 0.0, dt * (6.0 if kill >= 0.0 else 2.2))
+	_cling()
 	var beat := int(clock / SNAP)
 	clock += dt
 	snapped = fury > 0.7 and int(clock / SNAP) != beat
@@ -121,17 +141,113 @@ func walk(moved: float, dt: float, wants_fury: bool, wants_creep: bool) -> bool:
 	if _hull_wait <= 0.0:
 		_hull_wait = 0.05
 		fit_hulls()
-	return int(gait / STEP) != before
+	return (int(gait / STEP) if up > 0.5 else int(phase * 2.0)) != before
 
 func fit_hulls() -> void:
 	for h in hulls:
-		h[1].transform = skel.get_bone_global_pose(h[0]) * (h[2] as Transform3D)
+		h[1].transform = transform * skel.get_bone_global_pose(h[0]) * (h[2] as Transform3D)
 
 func _turn(id: String, x: float, y := 0.0, z := 0.0) -> void:
 	skel.set_bone_pose_rotation(bone[id], Quaternion.from_euler(Vector3(x, y, z)))
 
-## Bones rest along the world axes, so turning about +X swings a limb forwards.
 func pose(moving: float, dt: float) -> void:
+	_shake_head(dt)
+	if up >= 1.0:
+		_stand_pose(moving)
+		return
+	_crawl_pose(moving)
+	if up <= 0.0:
+		return
+	# Part way between the two
+	var turns: Array[Quaternion] = []
+	for i in skel.get_bone_count():
+		turns.append(skel.get_bone_pose_rotation(i))
+	var hips := skel.get_bone_pose_position(bone.hips)
+	_stand_pose(moving)
+	var share := smoothstep(0.0, 1.0, up)
+	for i in skel.get_bone_count():
+		skel.set_bone_pose_rotation(i, turns[i].slerp(skel.get_bone_pose_rotation(i), share))
+	skel.set_bone_pose_position(bone.hips, hips.lerp(skel.get_bone_pose_position(bone.hips), share))
+
+## Belly low, elbows and knees higher than its back, hands and feet planted.
+func _crawl_pose(moving: float) -> void:
+	var breath := sin(clock * (1.6 + 5.0 * fury))
+	var wave := phase * TAU
+	var low := HEIGHT - 0.14 * creep - 0.05 * fury + 0.025 * sin(wave * 2.0) * moving
+	skel.set_bone_pose_position(bone.hips, Vector3(0.05 * sin(wave) * moving, low, 0.42))
+	_turn("hips", -1.42, 0.0, 0.13 * sin(wave) * moving)
+	_turn("spine", -0.24 + breath * 0.02, 0.05 * sin(wave) * moving, -0.10 * sin(wave) * moving)
+	_turn("chest", 0.16 + breath * 0.03, -0.06 * sin(wave) * moving, -0.16 * sin(wave) * moving)
+	# The neck folds right back so the face points where it is going. On the
+	# ceiling it cranes further, to hang its face down at whoever is below.
+	var crane := 0.35 * smoothstep(2.2, 3.0, absf(climb)) * creep
+	_turn("neck", 0.72 + crane + _head_turn.x * 0.4, _head_turn.z * 0.4, _head_turn.y * 0.5)
+	_turn("head", 0.62 + crane + _head_turn.x, _head_turn.z * 0.5, _head_turn.y * 0.7)
+	var stride := lerpf(1.0, 1.7, clampf(pace / 5.0, 0.0, 1.0)) * 0.6 # ground covered while planted
+	for limb: Array in LIMBS:
+		var arm: bool = limb[0].begins_with("uparm")
+		var s := 1.0 if limb[0].ends_with("R") else -1.0
+		var p := fposmod(phase + float(limb[3]), 1.0)
+		var along := 0.0
+		var lift := 0.0
+		if p < 0.6: # planted: slides back exactly as fast as the body moves on
+			along = lerpf(-0.5, 0.5, p / 0.6)
+		else:
+			var q := (p - 0.6) / 0.4
+			along = lerpf(0.5, -0.5, smoothstep(0.0, 1.0, q))
+			lift = sin(q * PI)
+		var reach := minf(stride, 0.78 if arm else 0.66)
+		var goal := Vector3(s * (0.50 if arm else 0.40), 0.07 if arm else 0.11, (-0.72 if arm else 0.42) + along * reach)
+		goal.y += lift * lerpf(0.10, 0.26, fury)
+		_limb(limb, goal, Vector3(s * (0.75 if arm else 0.55), 1.0, 0.45 if arm else -0.55), arm)
+		if arm:
+			_aim(limb[2], Basis(Vector3.UP, -s * 0.25) * Basis(Vector3.RIGHT, lerpf(1.38, 0.55, lift)))
+			for i in 4: # long fingers, spread and hooked
+				_turn("finger%d%s" % [i, limb[0].right(1)], 0.22 - 0.5 * lift + 0.05 * sin(clock * 3.0 + i * 1.7), 0, s * (i - 1.5) * 0.22)
+		else:
+			_aim(limb[2], Basis(Vector3.UP, -s * 0.35) * Basis(Vector3.RIGHT, -0.55 - 0.5 * lift))
+	_jaw(lerpf(0.10 + breath * 0.03, -0.12 + 0.10 * sin(clock * 10.0), fury), 0.04 * fury)
+
+## Bend a limb so that its end lands on `goal`, with the joint towards `pole`.
+func _limb(limb: Array, goal: Vector3, pole: Vector3, arm: bool) -> void:
+	var from := skel.get_bone_global_pose(bone[limb[0]]).origin
+	var a := _rest(limb[1]) - _rest(limb[0])
+	var b := _rest(limb[2]) - _rest(limb[1])
+	var to := goal - from
+	var d := clampf(to.length(), absf(a.length() - b.length()) + 0.02, a.length() + b.length() - 0.005)
+	var way := to.normalized()
+	var hinge := way.cross(pole).normalized()
+	var bend := acos(clampf((a.length_squared() + d * d - b.length_squared()) / (2.0 * a.length() * d), -1.0, 1.0))
+	var first := way.rotated(hinge, bend)
+	if first.dot(pole) < way.dot(pole):
+		first = way.rotated(hinge, -bend)
+	var second := (way * d - first * a.length()).normalized()
+	var rest_hinge := Vector3.LEFT if arm else Vector3.RIGHT
+	_aim(limb[0], _frame(first, hinge) * _frame(a.normalized(), rest_hinge).transposed())
+	_aim(limb[1], _frame(second, hinge) * _frame(b.normalized(), rest_hinge).transposed())
+
+func _frame(way: Vector3, hinge: Vector3) -> Basis:
+	var side := (hinge - way * hinge.dot(way)).normalized()
+	return Basis(side, way, side.cross(way))
+
+## Turn a bone to face a given way in the body's own space.
+func _aim(id: String, turn: Basis) -> void:
+	var parent := skel.get_bone_global_pose(skel.get_bone_parent(bone[id])).basis.orthonormalized()
+	skel.set_bone_pose_rotation(bone[id], (parent.transposed() * turn).get_rotation_quaternion())
+
+## The head never quite keeps still, and snaps from one tilt to the next.
+func _shake_head(dt: float) -> void:
+	_twitch -= dt
+	if _twitch <= 0.0:
+		_twitch = randf_range(0.03, 0.11) if fury > 0.5 else randf_range(0.7, 4.0)
+		var wild := lerpf(1.0, 0.75, fury)
+		_head_goal = Vector3(randf_range(-0.12, 0.14), randf_range(-0.45, 0.45), randf_range(-0.42, 0.42)) * wild
+		if creep > 0.5:
+			_head_goal.z = 0.5 * signf(_head_goal.z)
+	_head_turn = _head_turn.lerp(_head_goal, minf(1.0, dt * lerpf(22.0, 38.0, fury)))
+
+## Bones rest along the world axes, so turning about +X swings a limb forwards.
+func _stand_pose(moving: float) -> void:
 	var ph := gait / STEP * PI
 	var breath := sin(clock * (1.6 + 5.0 * fury))
 	var reach := lerpf(0.30, 0.62, fury) * moving
@@ -162,15 +278,6 @@ func pose(moving: float, dt: float) -> void:
 	_turn("hips", -lean * 0.2, sway, sway * 0.6)
 	_turn("spine", -lean * 0.5 + breath * 0.012, 0, -sway)
 	_turn("chest", -lean * 0.4 + breath * 0.02, -sway * 1.6, -sway * 0.5)
-	# The head never quite keeps still, and snaps from one tilt to the next
-	_twitch -= dt
-	if _twitch <= 0.0:
-		_twitch = randf_range(0.03, 0.11) if fury > 0.5 else randf_range(0.7, 4.0)
-		var wild := lerpf(1.0, 0.75, fury)
-		_head_goal = Vector3(randf_range(-0.12, 0.14), randf_range(-0.45, 0.45), randf_range(-0.42, 0.42)) * wild
-		if creep > 0.5:
-			_head_goal.z = 0.5 * signf(_head_goal.z)
-	_head_turn = _head_turn.lerp(_head_goal, minf(1.0, dt * lerpf(22.0, 38.0, fury)))
 	_turn("neck", lean * 0.55 + _head_turn.x * 0.4, _head_turn.y * 0.4, _head_turn.z * 0.3)
 	_turn("head", lean * 0.55 + _head_turn.x, _head_turn.y * 0.6, _head_turn.z)
 	# In a chase the jaw hangs wide, then snaps shut on nothing

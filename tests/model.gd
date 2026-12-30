@@ -26,6 +26,8 @@ func _ready() -> void:
 	add_child(stand)
 	stand.add_child(body)
 	body.setup(stand)
+	body.up = 1.0
+	body.wants_up = true
 	for v: Array in [
 		["front", Vector3(0.7, 1.5, -4.6), Vector3(0, 1.27, 0), 0, 0], ["back", Vector3(2.8, 1.7, 3.6), Vector3(0, 1.27, 0), 0, 0],
 		["side", Vector3(4.6, 1.4, 0), Vector3(0, 1.27, 0), 0, 0], ["face", Vector3(0.22, 2.2, -1.45), Vector3(0, 2.22, -0.3), 0, 0],
@@ -39,6 +41,20 @@ func _ready() -> void:
 		await get_tree().create_timer(0.15).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(out.path_join("model_%s.png" % v[0]))
+	# On all fours
+	body.wants_up = false
+	body.kill = -1.0
+	body.up = 0.0
+	for v: Array in [["crawl", Vector3(2.6, 1.3, -2.6), 0.6, false, false, 9], ["crawl_side", Vector3(3.9, 0.7, -0.1), 0.6, false, false, 0], ["crawl_front", Vector3(0.3, 0.6, -3.6), 0.6, false, false, 13], ["crawl_low", Vector3(2.0, 0.6, -2.8), 0.6, false, true, 0], ["crawl_chase", Vector3(2.4, 0.9, -3.0), 5.0, true, false, 4], ["crawl_top", Vector3(0.2, 4.5, -0.3), 1.3, false, false, 6]]:
+		body.fury = 1.0 if v[3] else 0.0
+		body.creep = 1.0 if v[4] else 0.0
+		for i in 60 + int(v[5]):
+			body.walk(float(v[2]) * 0.016, 0.016, v[3], v[4])
+		cam.look_at_from_position(v[1], Vector3(0, 0.6, -0.1))
+		await get_tree().create_timer(0.15).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(out.path_join("model_%s.png" % v[0]))
+	body.up = 1.0
 	for t: float in [0.4, 1.2, 1.5, 1.66]:
 		body.fury = 1.0
 		body.kill = t
