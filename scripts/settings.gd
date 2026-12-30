@@ -1,0 +1,145 @@
+extends Node
+## What the player has chosen, kept between games in user://settings.cfg.
+## Autoloaded as Settings. Read values straight off it; call save() after a change.
+## It also owns the key bindings: key("crank") is the name of the key bound to it now,
+## and "{crank}".format(Settings.names()) puts it in a sentence.
+
+signal changed
+
+const FILE := "user://settings.cfg"
+const KEPT := ["fullscreen", "volume", "mouse", "tips", "keys"]
+const MOUSE_RANGE := Vector2(0.2, 3.0)
+## Physical keys, or mouse buttons as negative numbers. The first can be changed; any
+## others go on working too, unless something else is put on them.
+const DEFAULTS := {
+	"forward": [KEY_W, KEY_UP], "back": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
+	"sprint": [KEY_SHIFT], "crouch": [KEY_CTRL, KEY_C], "interact": [KEY_E],
+	"tool_lidar": [KEY_1], "tool_radar": [KEY_2], "tool_flash": [KEY_3], "tool_tracker": [KEY_4], "tool_pinger": [KEY_0], "tool_swap": [KEY_Q],
+	"use_tool": [-MOUSE_BUTTON_LEFT], "crank": [KEY_R], "spread_up": [-MOUSE_BUTTON_WHEEL_UP], "spread_down": [-MOUSE_BUTTON_WHEEL_DOWN],
+}
+## These always do the same thing.
+const RESERVED := [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_F1, KEY_F2, KEY_F3, KEY_F11]
+const BUTTONS := {MOUSE_BUTTON_LEFT: "Left mouse", MOUSE_BUTTON_RIGHT: "Right mouse", MOUSE_BUTTON_MIDDLE: "Middle mouse", MOUSE_BUTTON_WHEEL_UP: "Wheel up", MOUSE_BUTTON_WHEEL_DOWN: "Wheel down", MOUSE_BUTTON_XBUTTON1: "Mouse 4", MOUSE_BUTTON_XBUTTON2: "Mouse 5"}
+
+var fullscreen := false
+var volume := 1.0 ## master, 0 to 1
+var mouse := 1.0 ## times Tuning.MOUSE_SENS
+var tips := true ## explain the tools at the start of a run
+var keys := {} ## action -> its key, as in DEFAULTS, only where it differs from the default
+var persist := true ## the tests turn this off
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	if Array(OS.get_cmdline_args()).any(func(a: String) -> bool: return a.begins_with("res://tests/")):
+		persist = false # never touch, or depend on, what the real player chose
+		tips = false
+	load_file()
+	apply()
+
+func load_file(path := FILE) -> void:
+	var f := ConfigFile.new()
+	if (not persist and path == FILE) or f.load(path) != OK:
+		return
+	for id: String in KEPT:
+		var v: Variant = f.get_value("settings", id, get(id))
+		if typeof(v) == typeof(get(id)):
+			set(id, v)
+	# Nonsense in the file must not leave somebody unable to play
+	volume = clampf(volume, 0.0, 1.0)
+	mouse = clampf(mouse, MOUSE_RANGE.x, MOUSE_RANGE.y)
+	for action: Variant in keys.keys():
+		if not DEFAULTS.has(action) or not keys[action] is int or not bindable(keys[action]):
+			keys.erase(action)
+
+func save(path := FILE) -> void:
+	apply()
+	changed.emit()
+	if not persist and path == FILE:
+		return
+	var f := ConfigFile.new()
+	for id: String in KEPT:
+		f.set_value("settings", id, get(id))
+	f.save(path)
+
+func apply() -> void:
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(volume, 0.0001)))
+	if fullscreen != is_full():
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	for action: String in DEFAULTS:
+		if InputMap.has_action(action):
+			InputMap.action_erase_events(action)
+		else:
+			InputMap.add_action(action)
+		for code in codes(action):
+			InputMap.action_add_event(action, _event(code))
+	if not InputMap.has_action("pause"):
+		InputMap.add_action("pause")
+		InputMap.action_add_event("pause", _event(KEY_ESCAPE))
+
+func is_full() -> bool:
+	return DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
+
+## F11 works everywhere, whatever is on the screen.
+func _input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F11:
+		get_viewport().set_input_as_handled()
+		fullscreen = not fullscreen
+		save()
+
+# --- Keys ---
+
+func _event(code: int) -> InputEvent:
+	if code < 0:
+		var b := InputEventMouseButton.new()
+		b.button_index = -code as MouseButton
+		return b
+	var k := InputEventKey.new()
+	k.physical_keycode = code as Key
+	return k
+
+func main_code(action: String) -> int:
+	return keys.get(action, DEFAULTS[action][0])
+
+## Everything that sets off an action.
+func codes(action: String) -> Array:
+	var spare: Array = DEFAULTS[action].slice(1).filter(func(code: int) -> bool:
+		return not DEFAULTS.keys().any(func(a: String) -> bool: return main_code(a) == code))
+	return [main_code(action)] + spare
+
+func bindable(code: int) -> bool:
+	return BUTTONS.has(-code) if code < 0 else code > 0 and code not in RESERVED
+
+## Put an action on a new key. Whatever was on it gets the old key instead, and is returned.
+func bind(action: String, code: int) -> String:
+	var old := main_code(action)
+	var other := ""
+	for a: String in DEFAULTS:
+		if a != action and main_code(a) == code:
+			other = a
+	for change: Array in [[action, code], [other, old]]:
+		if change[0] == "":
+			continue
+		if DEFAULTS[change[0]][0] == change[1]:
+			keys.erase(change[0])
+		else:
+			keys[change[0]] = change[1]
+	save()
+	return other
+
+func code_name(code: int) -> String:
+	if code < 0:
+		return BUTTONS.get(-code, "Mouse %d" % -code)
+	var k := code as Key
+	if DisplayServer.get_name() != "headless": # what is printed on this keyboard
+		k = DisplayServer.keyboard_get_keycode_from_physical(k)
+	return OS.get_keycode_string(k if k != KEY_NONE else code as Key)
+
+func key(action: String) -> String:
+	return "Esc" if action == "pause" else code_name(main_code(action))
+
+## Every action and its key in brackets, for String.format.
+func names() -> Dictionary:
+	var out := {}
+	for action: String in DEFAULTS:
+		out[action] = "[%s]" % key(action)
+	return out

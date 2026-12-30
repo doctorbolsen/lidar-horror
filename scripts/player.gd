@@ -2,7 +2,7 @@ class_name Player
 extends CharacterBody3D
 ## A survivor. The local one reads input; teammates are moved by network updates.
 
-enum Tool { LIDAR, RADAR, PINGER, FLASH, TRACKER }
+enum Tool { LIDAR, RADAR, FLASH, TRACKER, PINGER } ## in the order [Q] goes through them
 
 var game: Game
 var peer_id := 1
@@ -17,7 +17,7 @@ var radar: Radar
 var tool := Tool.LIDAR
 var swap_left := 0.0
 var ping_cool := 0.0
-var flash_charge := 1.0 ## the emergency flash fires once, only when full
+var flash_charge := 1.0 ## the emergency bypass board fires once, only when full
 var stamina := 1.0
 var winded := false
 var crouching := false
@@ -38,7 +38,6 @@ var net_pitch := 0.0
 
 func _ready() -> void:
 	collision_layer = 2
-	add_to_group("walker") # sets off pressure plates
 	collision_mask = 1
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.35
@@ -74,14 +73,13 @@ func remove_from_play() -> void:
 	collision_layer = 0
 	body_mesh.visible = false
 	remove_from_group("radar_contact")
-	remove_from_group("walker")
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not local or not alive or escaped or busy or game.state != Game.State.PLAY or game.paused:
 		return
 	if e is InputEventMouseMotion:
-		rotate_y(-e.relative.x * Tuning.MOUSE_SENS)
-		cam.rotation.x = clampf(cam.rotation.x - e.relative.y * Tuning.MOUSE_SENS, -1.5, 1.5)
+		rotate_y(-e.relative.x * Tuning.MOUSE_SENS * Settings.mouse)
+		cam.rotation.x = clampf(cam.rotation.x - e.relative.y * Tuning.MOUSE_SENS * Settings.mouse, -1.5, 1.5)
 	elif e.is_action_pressed("tool_lidar"):
 		select(Tool.LIDAR)
 	elif e.is_action_pressed("tool_radar"):
@@ -215,10 +213,12 @@ func _move(dt: float) -> void:
 	if not busy and not game.paused:
 		input = Input.get_vector("left", "right", "forward", "back")
 	crouching = Input.is_action_pressed("crouch") and not busy
+	if game.escaping: # adrenaline: nothing tires you now
+		stamina = 1.0
+		winded = false
 	var sprinting := Input.is_action_pressed("sprint") and not crouching and not winded and input.length() > 0.1
 	if sprinting:
-		# Adrenaline: sprinting costs half as much once the alarm is going.
-		stamina -= dt / Tuning.STAMINA_TIME * (0.5 if game.escaping else 1.0)
+		stamina -= dt / Tuning.STAMINA_TIME
 		if stamina <= 0.0:
 			winded = true
 	else:

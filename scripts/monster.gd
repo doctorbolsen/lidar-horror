@@ -5,6 +5,7 @@ extends AnimatableBody3D
 ## falls silent and stalks, and it feels the lidar on its skin.
 ## It crawls, now and then on the walls and the ceiling, and it leaps.
 ## It makes very little noise: the radar is what finds it, not your ears.
+## It starts out timid and gets worse with every panel lost: see threat().
 
 enum S { WANDER, INVESTIGATE, SEARCH, CHASE, LURED, RAMPAGE, SMASH, TO_EXIT, CAMP, STALK, KILL, STUN }
 
@@ -21,11 +22,21 @@ var lost_speakers := {} ## speakers it can hear but not pin down (echoes)
 var _was := Vector3.ZERO ## position last frame
 var body := EntityBody.new()
 var chasing := 0.0 ## seconds into the current chase
-var stalk_rest := Tuning.STALK_REST
+var stalk_rest := 30.0
 var scanned := 0.0 ## how much lidar it has felt lately
 var heading := Vector3.ZERO ## where it was last told to go
 var voice_rest := 0.0 ## seconds until it may screech again
 var click_heard := 10.0 ## seconds until a click is loud enough for you
+## For the tutorial, on the host. While true it hears, feels, hunts and kills
+## nobody, and stays where it is unless something sets its state and target, or a
+## speaker lures it. Turning it off again makes it dangerous as usual.
+var passive := false
+var threat_set := -1.0 ## 0 to 1 fixes the threat and skips the grace period, for tests
+var woken := false ## provoked during the grace period, which ends it
+var warning := 0.0 ## seconds left of rearing up at whoever it has just found
+var calm_for := 99.0 ## seconds since its last chase
+var tired := 0.0 ## seconds left of leaving everybody alone after one
+var stun_next := false ## the last panel fell while it was killing somebody
 var rage := 0.0 ## seconds of fury left after its collar went off
 var leap := -1.0 ## seconds into a leap, all three parts of it; below 0 if none
 var leap_wait := 8.0
@@ -53,7 +64,6 @@ func _ready() -> void:
 	collision_layer = 4
 	collision_mask = 0
 	add_to_group("radar_contact")
-	add_to_group("walker")
 	add_child(body)
 	body.setup(self)
 	target = global_position
@@ -66,20 +76,41 @@ func _ready() -> void:
 	for s in fac.speakers:
 		s.turned_on.connect(_on_speaker)
 
+# --- Threat ---
+
+## 0 at the start of a run, 1 with one panel left. The same for everyone in co-op.
+func threat() -> float:
+	if game.escaping:
+		return 1.0
+	if threat_set >= 0.0:
+		return threat_set
+	var all := fac.panels.size()
+	var lost := float(all - game.panels_left) / maxi(1, all - 1)
+	return clampf(lost + Tuning.THREAT_TIME * minf(1.0, game.run_time / Tuning.THREAT_TIME_FULL), 0.0, 1.0)
+
+## A number from Tuning written as Vector2(calm, late), as it is now.
+func _now(v: Vector2) -> float:
+	return lerpf(v.x, v.y, pow(threat(), Tuning.THREAT_CURVE))
+
+## The start of a run, when it keeps away and does not hunt.
+func grace() -> bool:
+	return threat_set < 0.0 and not woken and game.run_time < Tuning.GRACE_TIME and game.panels_left == fac.panels.size()
+
 # --- Senses ---
 
 func hear(pos: Vector3, radius: float, _by_player: bool) -> void:
-	if game.state != Game.State.PLAY or game.escaping:
+	if game.state != Game.State.PLAY or game.escaping or passive or tired > 0.0 or grace():
 		return
 	if fac.dead_air(pos) or fac.dead_air(global_position):
 		return # the echo test chamber lets no sound in or out
-	if global_position.distance_to(pos) > radius:
+	if global_position.distance_to(pos) > radius * _now(Tuning.HEARING):
 		return # too far away for a noise this quiet
-	aggression = minf(1.0, aggression + 0.02 + radius / 150.0)
+	aggression = minf(1.0, aggression + (0.02 + radius / 150.0) * _now(Tuning.ANGER))
 	if state == S.STALK:
 		target = pos # it knows where you are now, and stays quiet
 	elif state in [S.WANDER, S.INVESTIGATE, S.SEARCH]:
-		target = pos
+		var astray := roundi(_now(Tuning.HEARING_ASTRAY))
+		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(pos), astray)) if astray > 0 else pos
 		state = S.INVESTIGATE
 
 func _on_speaker(s: Speaker) -> void:
@@ -112,12 +143,14 @@ func echo_reach(p: Player) -> float:
 		return Tuning.CLOSE_TOUCH # no echo comes back: it has to bump into you
 	if state == S.STALK:
 		return Tuning.CLOSE_STALK # silent, so it has to be almost on top of you
-	var keen := Tuning.RAGE_ECHO if rage > 0.0 else 1.0
 	if game.escaping:
 		return Tuning.ECHO_ESCAPE
+	if grace():
+		return Tuning.CLOSE_TOUCH
+	var keen := _now(Tuning.RAGE_ECHO) if rage > 0.0 else 1.0
 	if state == S.CHASE:
-		return keen * (Tuning.ECHO_CHASE_CROUCHED if p.crouching else Tuning.ECHO_CHASE)
-	var reach := keen * lerpf(Tuning.ECHO_CALM, Tuning.ECHO_ANGRY, aggression)
+		return keen * _now(Tuning.ECHO_CHASE_CROUCHED if p.crouching else Tuning.ECHO_CHASE)
+	var reach := keen * lerpf(_now(Tuning.ECHO_CALM), _now(Tuning.ECHO_ANGRY), aggression)
 	if p.crouching:
 		reach *= Tuning.ECHO_CROUCHED
 	if _stood.has(p) and p.global_position.distance_to(_stood[p]) < 0.15:
@@ -130,11 +163,13 @@ func _clear_to(p: Player) -> bool:
 
 ## It finds people when it clicks. Between clicks it only notices what it can touch.
 func _sense(dt: float) -> Player:
+	if passive or tired > 0.0:
+		return null
 	click_wait -= dt
 	click_heard -= dt
 	if click_wait <= 0.0:
 		var angry := state in [S.CHASE, S.RAMPAGE]
-		click_wait = Tuning.CLICK_CHASE if angry else lerpf(Tuning.CLICK_CALM, Tuning.CLICK_ANGRY, aggression) * randf_range(0.8, 1.2)
+		click_wait = Tuning.CLICK_CHASE if angry else lerpf(_now(Tuning.CLICK_CALM), _now(Tuning.CLICK_ANGRY), aggression) * randf_range(0.8, 1.2)
 		var found := look()
 		for p in game.living():
 			_stood[p] = p.global_position
@@ -170,6 +205,9 @@ func stun(time: float) -> void:
 		return
 	state = S.STUN
 	timer = time
+	woken = true
+	warning = 0.0
+	tired = 0.0
 	leap = -1.0
 	speaker = null
 	lost_speakers = {}
@@ -178,16 +216,21 @@ func stun(time: float) -> void:
 
 ## Then it is furious, and has forgotten what it was doing.
 func _come_round() -> void:
-	rage = Tuning.RAGE_TIME
-	aggression = 1.0
 	leap_wait = 1.0
-	if game.escaping:
+	if game.escaping: # it has one thing on its mind, and you cannot outrun a rage
+		rage = 0.0
+		aggression = 1.0
 		state = S.SEARCH
 		timer = 0.0
 	else:
+		_enrage()
 		state = S.WANDER
 		_new_wander()
 	_screech(8.0, 90.0, 0.75, true)
+
+func _enrage() -> void:
+	rage = _now(Tuning.RAGE_TIME)
+	aggression = _now(Tuning.ANGER_TOP)
 
 # --- The tracker in its collar ---
 
@@ -204,8 +247,9 @@ func sound_tracker(last: bool) -> void:
 		blare.play()
 	if not multiplayer.is_server():
 		return
-	rage = Tuning.RAGE_TIME
-	aggression = 1.0
+	woken = true
+	tired = 0.0
+	_enrage()
 	if state == S.STALK:
 		_end_stalk()
 
@@ -238,6 +282,9 @@ func _physics_process(dt: float) -> void:
 			state = S.SEARCH
 			target = global_position
 			timer = 6.0
+			if stun_next:
+				stun_next = false
+				stun(Tuning.ESCAPE_STUN)
 		return
 	if state == S.STUN:
 		timer -= dt
@@ -250,11 +297,15 @@ func _physics_process(dt: float) -> void:
 	voice_rest -= dt
 	leap_wait -= dt
 	rage = maxf(0.0, rage - dt)
-	aggression = 1.0 if rage > 0.0 else maxf(menace() * Tuning.MENACE_AGGRESSION, aggression - dt / Tuning.ENTITY_CALM_TIME)
+	if leap < 0.0: # it lands first
+		warning -= dt
+	tired -= dt
+	calm_for += dt
+	aggression = maxf(aggression, _now(Tuning.ANGER_TOP)) if rage > 0.0 else maxf(threat() * Tuning.MENACE_AGGRESSION, aggression - dt / _now(Tuning.ENTITY_CALM_TIME))
 	scanned = maxf(0.0, scanned - dt * Tuning.SCAN_FADE)
 	stalk_rest -= dt
 	timer -= dt
-	body.wants_up = state in [S.SMASH, S.CAMP]
+	body.wants_up = state in [S.SMASH, S.CAMP] or (state == S.CHASE and warning > 0.4)
 	var seen := _sense(dt)
 	if seen:
 		prey = seen
@@ -264,11 +315,11 @@ func _physics_process(dt: float) -> void:
 			state = S.CHASE
 			chasing = 0.0
 			speaker = null
-			aggression = 1.0
-			_screech(6.0, 50.0)
+			aggression = maxf(aggression, _now(Tuning.ANGER_TOP))
+			_warn()
 			leap_wait = minf(leap_wait, randf_range(0.3, 2.5))
 		var flying := leap >= Tuning.LEAP_WIND
-		if not _recovering() and global_position.distance_to(last_seen) < (Tuning.LEAP_HIT if flying else Tuning.KILL_RANGE):
+		if warning <= 0.0 and not _recovering() and global_position.distance_to(last_seen) < (Tuning.LEAP_HIT if flying else Tuning.KILL_RANGE):
 			state = S.KILL
 			leap = -1.0
 			timer = Tuning.KILL_TIME
@@ -291,16 +342,16 @@ func _physics_process(dt: float) -> void:
 		S.WANDER:
 			if stalk_rest <= 0.0 and _start_stalk():
 				pass
-			elif move_to(target, Tuning.ENTITY_FAST if rage > 0.0 else Tuning.ENTITY_WANDER_SPEED, dt):
+			elif move_to(target, _now(Tuning.ENTITY_FAST if rage > 0.0 else Tuning.ENTITY_WANDER_SPEED), dt):
 				_new_wander()
 		S.INVESTIGATE:
-			if move_to(target, lerpf(Tuning.ENTITY_SLOW, Tuning.ENTITY_FAST, aggression), dt):
+			if move_to(target, lerpf(_now(Tuning.ENTITY_SLOW), _now(Tuning.ENTITY_FAST), aggression), dt):
 				_start_search()
 		S.SEARCH:
 			if timer <= 0.0:
 				state = S.WANDER
 				_new_wander()
-			elif move_to(target, lerpf(Tuning.ENTITY_SLOW, Tuning.ENTITY_SEARCH_FAST, aggression), dt):
+			elif move_to(target, lerpf(_now(Tuning.ENTITY_SLOW), _now(Tuning.ENTITY_SEARCH_FAST), aggression), dt):
 				target = fac.cell_pos(fac.random_cell_near(fac.cell_of(global_position), 1))
 		S.STALK:
 			# Creep close, then stand in the dark and wait.
@@ -308,14 +359,25 @@ func _physics_process(dt: float) -> void:
 			if timer <= 0.0:
 				_end_stalk()
 		S.CHASE:
+			calm_for = 0.0
 			unseen += dt
+			if warning > 0.0: # rearing up at them
+				if prey in game.living():
+					last_seen = prey.global_position
+					var to := last_seen - global_position
+					rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), minf(1.0, dt * 8.0))
+				_choose_surface(dt)
+				_animate(dt)
+				return
 			chasing += dt
 			# For a moment after losing sight it still knows which way you went.
 			if unseen < 0.8 and prey in game.living():
 				last_seen = prey.global_position
 			var there := move_to(last_seen, chase_speed(), dt)
 			_try_pounce()
-			if unseen > Tuning.LOSE_SIGHT_TIME or (there and unseen > 1.0):
+			if chasing > _now(Tuning.CHASE_LIMIT) and not game.escaping:
+				_give_up()
+			elif unseen > _now(Tuning.LOSE_SIGHT_TIME) or (there and unseen > 1.0):
 				if game.escaping:
 					state = S.TO_EXIT
 				else:
@@ -346,6 +408,41 @@ func _physics_process(dt: float) -> void:
 		_leap_along(surface)
 	_choose_surface(dt)
 	_animate(dt)
+
+## It rears up and lets you know. Everyone near hears it, even if it has only just
+## screeched at somebody else.
+func _warn() -> void:
+	warning = _now(Tuning.CHASE_WARNING) * (1.0 if calm_for > Tuning.CHASE_WARNED else 0.5)
+	calm_for = 0.0
+	if leap < Tuning.LEAP_WIND:
+		leap = -1.0 # not in the air yet
+	if voice_rest > 0.0:
+		game.world_sound("growl", mouth_pos(), 4.0, 30.0, 1.2)
+	_screech(6.0, 50.0)
+
+## Tired of the chase: it leaves, and lets everybody be for a while.
+func _give_up() -> void:
+	tired = _now(Tuning.CHASE_TIRED)
+	aggression = 0.0
+	state = S.WANDER
+	target = _far_off()
+	game.world_sound("growl", mouth_pos(), -4.0, 22.0, 0.8)
+
+## Somewhere well away from everybody, by corridor.
+func _far_off() -> Vector3:
+	var best := global_position
+	var best_d := -1.0
+	for i in 12:
+		var p := fac.cell_pos(fac.random_cell())
+		var d := INF
+		for who in game.living():
+			d = minf(d, fac.path_distance(p, who.global_position))
+		if d > best_d:
+			best = p
+			best_d = d
+		if d > Tuning.GRACE_DISTANCE:
+			break
+	return best
 
 ## A blaring speaker overrides everything except a player in plain sight.
 func _check_speakers() -> void:
@@ -390,26 +487,22 @@ func _smash_nearby_panels() -> void:
 			game.world_sound("smash", p.global_position, 6.0, 60.0)
 			game.entity_broke_panel(p.index)
 
-## 0 with every panel up, 1 once they are all down.
-func menace() -> float:
-	return 1.0 - float(game.panels_left) / maxi(1, fac.panels.size())
-
 func chase_speed() -> float:
 	if game.escaping:
 		return Tuning.ENTITY_ESCAPE_CHASE
-	return minf(Tuning.ENTITY_CHASE_TOP, Tuning.ENTITY_CHASE_SPEED + chasing * Tuning.ENTITY_CHASE_GAIN)
+	return minf(_now(Tuning.ENTITY_CHASE_TOP), _now(Tuning.ENTITY_CHASE_SPEED) + chasing * _now(Tuning.ENTITY_CHASE_GAIN))
 
 ## Go quiet and head for somewhere right beside a survivor.
 func _start_stalk() -> bool:
 	stalk_rest = 5.0 # nobody in range: try again soon
 	var near := game.living().filter(func(p: Player) -> bool: return fac.path_distance(global_position, p.global_position) < Tuning.STALK_RANGE)
-	if near.is_empty() or game.unseen or rage > 0.0:
+	if near.is_empty() or game.unseen or rage > 0.0 or passive or tired > 0.0 or grace() or threat() < Tuning.THREAT_STALK:
 		return false
 	var p: Player = near.pick_random()
 	target = fac.cell_pos(fac.random_cell_near(fac.cell_of(p.global_position), 1))
 	state = S.STALK
 	timer = Tuning.STALK_TIME
-	stalk_rest = timer + lerpf(Tuning.STALK_REST, Tuning.STALK_REST_LATE, menace()) * randf_range(0.7, 1.3)
+	stalk_rest = timer + _now(Tuning.STALK_REST) * randf_range(0.7, 1.3)
 	return true
 
 func _end_stalk() -> void:
@@ -418,29 +511,36 @@ func _end_stalk() -> void:
 
 ## Beams on its skin. Glimpse it and it only stirs; keep it lit and it comes.
 func feel_scan(from: Vector3, beams: int) -> void:
-	if state not in [S.WANDER, S.INVESTIGATE, S.SEARCH, S.STALK]:
+	if state not in [S.WANDER, S.INVESTIGATE, S.SEARCH, S.STALK] or passive or tired > 0.0 or grace():
 		return
+	var limit := _now(Tuning.SCAN_LIMIT)
 	var before := scanned
 	scanned += beams
-	if scanned >= Tuning.SCAN_LIMIT:
+	if scanned >= limit:
 		scanned = 0.0
-		aggression = 1.0
+		aggression = maxf(aggression, _now(Tuning.ANGER_TOP))
 		state = S.INVESTIGATE
 		target = from
 		_screech(4.0, 55.0, 0.85)
-	elif before < Tuning.SCAN_LIMIT / 2 and scanned >= Tuning.SCAN_LIMIT / 2:
+	elif before < limit / 2 and scanned >= limit / 2:
 		game.world_sound("click", mouth_pos(), -10.0, 12.0, 0.7)
 
 func _start_search() -> void:
 	state = S.SEARCH
-	timer = 5.0 + 7.0 * aggression
+	timer = _now(Tuning.SEARCH_TIME) + _now(Tuning.SEARCH_TIME_ANGRY) * aggression
 	target = global_position
 
 func _new_wander() -> void:
+	if passive:
+		target = global_position
+		return
+	if grace():
+		target = _far_off()
+		return
 	var choices := game.living().filter(func(p: Player) -> bool: return p != game.player or not game.unseen)
 	if randf() < Tuning.WANDER_OFFICE:
 		target = fac.cell_pos(fac.cell_of(fac.boards.pick_random().global_position))
-	elif randf() < Tuning.WANDER_BIAS and not choices.is_empty():
+	elif randf() < _now(Tuning.WANDER_BIAS) and not choices.is_empty():
 		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(choices.pick_random().global_position), 4))
 	else:
 		target = fac.cell_pos(fac.random_cell())
@@ -448,12 +548,13 @@ func _new_wander() -> void:
 func start_escape() -> void:
 	speaker = null
 	aggression = 1.0
-	if state == S.STUN:
-		return # it will make for the exit when it comes round
-	timer = Tuning.ESCAPE_HEAD_START
-	if state not in [S.CHASE, S.KILL]:
-		state = S.SEARCH
-	_screech(8.0, 90.0, 0.7, true)
+	rage = 0.0
+	if state == S.KILL:
+		stun_next = true # once it has finished
+	elif state == S.STUN:
+		timer = maxf(timer, Tuning.ESCAPE_STUN)
+	else:
+		stun(Tuning.ESCAPE_STUN)
 
 # --- Movement ---
 
@@ -563,7 +664,7 @@ func _leap_along(onto: int) -> bool:
 
 ## Hunch to jump at whoever it is chasing, if they are straight ahead.
 func _try_pounce() -> void:
-	if leap_wait > 0.0 or surface != 0 or absf(wrapf(body.climb, -PI, PI)) > 0.1 or body.up > 0.05 or unseen > 0.35 or chasing < 0.6 or prey not in game.living():
+	if threat() < Tuning.THREAT_POUNCE or leap_wait > 0.0 or surface != 0 or absf(wrapf(body.climb, -PI, PI)) > 0.1 or body.up > 0.05 or unseen > 0.35 or chasing < 0.6 or prey not in game.living():
 		return
 	var to := prey.global_position - global_position
 	var d := Vector2i(signi(roundi(to.x)), 0) if absf(to.x) > absf(to.z) else Vector2i(0, signi(roundi(to.z)))
@@ -629,6 +730,15 @@ func _wall_gap(side: int) -> float:
 	var off := global_position - fac.cell_pos(fac.cell_of(global_position))
 	return maxf(0.3, gap - off.dot(Vector3(d.x, 0, d.y)))
 
+## In a tunnel or a doorway, or a step from one.
+func _narrow() -> bool:
+	var c := fac.cell_of(global_position)
+	for reach: float in [-0.9, 0.0, 1.5]:
+		var n := fac.cell_of(global_position - global_transform.basis.z * reach)
+		if fac.tunnels.has(n) or (n != c and fac.is_door(c, n)):
+			return true
+	return false
+
 ## Roll the body round to the chosen surface. Runs for everyone in co-op.
 func _cling(dt: float) -> void:
 	var goal: float = [0.0, PI, PI / 2, -PI / 2][surface]
@@ -644,6 +754,7 @@ func _cling(dt: float) -> void:
 		_wall = 0
 	var nose := -global_transform.basis.z * 0.5
 	body.pitch = lerpf(body.pitch, atan(fac.floor_at(global_position + nose) - fac.floor_at(global_position - nose)), minf(1.0, dt * 10.0))
+	body.squeeze = move_toward(body.squeeze, 1.0 if _narrow() else 0.0, dt * 5.0)
 	var gap := _wall_gap(_wall) if _wall else 0.0
 	body.wall_gap = lerpf(body.wall_gap, gap, minf(1.0, dt * 10.0))
 	body.ceiling = lerpf(body.ceiling, fac.ceiling_at(global_position), minf(1.0, dt * 12.0))
@@ -655,7 +766,7 @@ func move_to(p: Vector3, speed: float, dt: float) -> bool:
 	p.y = 0.0
 	heading = p
 	if rage > 0.0:
-		speed *= Tuning.RAGE_SPEED
+		speed *= _now(Tuning.RAGE_SPEED)
 	var a := fac.cell_of(global_position)
 	var b := fac.cell_of(p)
 	var goal := p
@@ -670,7 +781,7 @@ func move_to(p: Vector3, speed: float, dt: float) -> bool:
 		var barrier := fac.blast_door_at(a, next)
 		if barrier:
 			# Idle or searching, it turns back. With a purpose, it breaks through.
-			if state in [S.WANDER, S.SEARCH, S.STALK]:
+			if state in [S.WANDER, S.SEARCH, S.STALK] or (state in [S.INVESTIGATE, S.CHASE] and threat() < Tuning.THREAT_DOORS):
 				return true
 			goal = fac.cell_pos(a).lerp(fac.cell_pos(next), 0.3)
 			body.wants_up = true

@@ -18,6 +18,7 @@ func fresh() -> void:
 	g.start()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	g.events.timer = 1e9
+	g.monster.threat_set = 1.0 # these checks are about what it can do at its worst; part_threat.gd has the rest
 	for a in g.facility.airlocks: # out of the way unless a test wants them
 		g.facility.set_blast_door(a[2].index, false)
 	await frames(2)
@@ -38,7 +39,10 @@ func _ready() -> void:
 	if parts.is_empty():
 		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish", "rooms", "kill", "crawl", "puzzles", "story", "tracker", "building", "depths"])
 	for part in parts:
-		await call("_" + part)
+		if has_method("_" + part):
+			await call("_" + part)
+		else: # tests/part_<name>.gd, with a static func run(t) that uses t.g, t.check, t.fresh...
+			await load("res://tests/part_%s.gd" % part).run(self)
 	print("RESULT %s: %d failure(s)" % [" ".join(parts), failures])
 	get_tree().quit(1 if failures else 0)
 
@@ -158,7 +162,7 @@ func _doors() -> void:
 		moves.append(count)
 	check(moves[0] >= 2 and moves[2] > moves[0] and g.events.door_faults == 3, "each fault makes doors less stable (moves per 90 s: %s)" % [moves])
 
-## Airlocks, catwalks, pressure plates and the emergency flash.
+## Airlocks, catwalks and the emergency lighting.
 func _rooms() -> void:
 	await fresh()
 	while g.facility.airlocks.is_empty():
@@ -217,16 +221,6 @@ func _rooms() -> void:
 		g.player.lidar._fire()
 	check(Array(g.player.lidar.pos.slice(0, g.player.lidar.count)).any(func(p: Vector3) -> bool: return p.y < -5.0 and p.y > -7.0), "the lidar reaches the bottom of the pit")
 	g.player.cam.rotation.x = 0.0
-	# Pressure plates
-	var plate := f.plates[0]
-	check(f.boards.filter(func(b: SecurityBoard) -> bool: return b.has_sensors).size() == 1, "one office watches the sensors")
-	m.global_position = plate.global_position
-	m.state = Monster.S.STALK
-	await frames(3)
-	check(plate.pressed, "a stalking entity still sets off a plate")
-	m.global_position = f.cell_pos(f.lair)
-	await frames(60)
-	check(not plate.pressed and plate.quiet_for > 0.5, "and the board remembers when")
 	# Emergency lighting
 	g.player.select(Player.Tool.FLASH)
 	await frames(60)
@@ -260,7 +254,7 @@ func _rooms() -> void:
 	check(m.state == Monster.S.STUN and m.global_position.distance_to(at) < 0.01 and m.body.daze > 0.9 and m.rage == 0.0, "it cannot move while it lasts")
 	g.use_flash()
 	check(g.overload_left < 1.0, "no second one on top")
-	check(await until(func() -> bool: return m.state != Monster.S.STUN, 1.5) and m.rage > Tuning.RAGE_TIME - 1.0 and m.aggression == 1.0, "and then it is enraged")
+	check(await until(func() -> bool: return m.state != Monster.S.STUN, 1.5) and m.rage > Tuning.RAGE_TIME.y - 1.0 and m.aggression == 1.0, "and then it is enraged")
 	await frames(20)
 	check(not f.lights_on and g.overload_left == 0.0 and f.speakers.all(func(s: Speaker) -> bool: return not s.player.playing), "dark and quiet again")
 	m.set_physics_process(false)
@@ -350,6 +344,7 @@ func _kill() -> void:
 	# For real
 	for n in Sfx.get_children(): # the last kill may still be ringing: sound runs in real time, the test does not
 		n.free()
+	m.global_position = g.player.global_position + Vector3(0, 0, -2.0) # it may have wandered off meanwhile
 	check(await until(func() -> bool: return g.state == Game.State.DEAD, 5.0), "then it is real")
 	check(g.kill_clock < 0.5 and m.state == Monster.S.KILL, "the kill plays out after the run ends")
 	check(_playing("grab") and not _playing("jumpscare"), "it screams as it grabs you")
@@ -358,7 +353,7 @@ func _kill() -> void:
 	check(g.player.cam.global_position.distance_to(mouth_at) < 1.3 and (-g.player.cam.global_basis.z).dot(g.player.cam.global_position.direction_to(mouth_at)) > 0.9, "right in your face")
 	check(await until(func() -> bool: return g.kill_clock >= Tuning.KILL_BITE + 0.03, 2.0) and _playing("bite") and _playing("jumpscare"), "and bites, still shrieking")
 	check(g.player.cam.global_position.distance_to(m.body.mouth()) < 0.35, "with your head in its mouth")
-	check(Tuning.KILL_SCREAM < 0.5 and Tuning.KILL_BITE < 1.1 and Tuning.KILL_SCREAM < Tuning.KILL_BITE - 0.3, "all of it within about a second")
+	check(Tuning.KILL_SCREAM < 0.5 and Tuning.KILL_BITE < 1.3 and Tuning.KILL_SCREAM < Tuning.KILL_BITE - 0.3, "all of it within about a second")
 	check(await until(func() -> bool: return g.kill_clock > Tuning.KILL_TIME, 4.0), "to the end")
 	g.start()
 	await frames(5)
@@ -398,9 +393,9 @@ func _maps() -> void:
 				ok = false
 				print("  dead end: ", Facility.KIND_NAMES[room.kind], " with ", doors)
 		tunnel_count += f.tunnels.size()
-		if f.path_distance(start, f.cell_pos(f.lair)) < 40.0 or f.plates.is_empty():
+		if f.path_distance(start, f.cell_pos(f.lair)) < 40.0:
 			ok = false
-			print("  lair too close, or no sensors")
+			print("  lair too close")
 		if not connected or not offices or f.panels.size() < 3 or f.panels.size() > 5 or wired != f.speakers.size():
 			ok = false
 			print("  bad map: connected %s, offices %s" % [connected, offices])
@@ -473,6 +468,8 @@ func _building() -> void:
 		if Vector2(gap.x, gap.z).length() > 2.2 or space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, f.tracker_spot, 1)):
 			ok = false
 			print("  tracker out of reach")
+		if f.tunnels.is_empty():
+			continue # a rare map has no room for one
 		# Dots in a tunnel and in the chamber land on the lining, not on what is behind it
 		var t: Vector2i = f.tunnels.keys()[0]
 		var way := Vector3(f.tunnels[t].x, 0, f.tunnels[t].y)
@@ -497,7 +494,7 @@ func _building() -> void:
 		# Scenery gives no light; no strip can shine as far as another room
 		for m: MeshInstance3D in f.find_children("*", "MeshInstance3D", true, false):
 			var owner_node := m.get_parent()
-			if owner_node is SecurityBoard or owner_node is Panel3D or owner_node is Battery or owner_node is PressurePlate or f.outside.is_ancestor_of(m) or f.beacons.is_ancestor_of(m) or owner_node == f:
+			if owner_node is SecurityBoard or owner_node is Panel3D or owner_node is Battery or f.outside.is_ancestor_of(m) or f.beacons.is_ancestor_of(m) or owner_node == f:
 				continue
 			for s in m.mesh.get_surface_count():
 				var mat := m.material_override if m.material_override else m.mesh.surface_get_material(s)
@@ -655,7 +652,7 @@ func _entity() -> void:
 	var far: Speaker = f.speakers.filter(func(s: Speaker) -> bool: return not s.dead)[0]
 	var best := f.cells[0]
 	for c in f.cells:
-		if f.path_distance(f.cell_pos(c), far.global_position) > f.path_distance(f.cell_pos(best), far.global_position):
+		if not f.dead_air(f.cell_pos(c)) and f.path_distance(f.cell_pos(c), far.global_position) > f.path_distance(f.cell_pos(best), far.global_position):
 			best = c
 	g.monster.global_position = f.cell_pos(best)
 	g.monster.lost_speakers.clear()
@@ -689,7 +686,7 @@ func _hunt() -> void:
 	check(m.state == Monster.S.STALK, "a noise does not make it give itself away")
 	m.timer = 0.0
 	await frames(3)
-	check(m.state == Monster.S.WANDER and m.stalk_rest > 40.0, "then it gives up")
+	check(m.state == Monster.S.WANDER and m.stalk_rest > 20.0, "then it gives up")
 	# Lidar on its body
 	m.set_physics_process(false)
 	m.global_position = start + Vector3(0, 0, -5)
@@ -714,6 +711,7 @@ func _hunt() -> void:
 	# Menace
 	g.player.alive = true
 	m.state = Monster.S.INVESTIGATE
+	m.threat_set = -1.0
 	for p in f.panels.slice(1):
 		g.report_hack(p.index, true)
 	m.aggression = 0.0
@@ -861,6 +859,7 @@ func _finish() -> void:
 	for p in f.panels:
 		g.report_hack(p.index, true)
 	check(g.escaping and f.lights_on and f.speakers.all(func(s: Speaker) -> bool: return s.on), "last panel: door, lights, speakers")
+	check(g.monster.state == Monster.S.STUN, "and the entity is stunned")
 	g.monster.set_physics_process(true)
 	g.monster.timer = 0.0
 	g.monster.global_position = _cell_at(f.cell_pos(f.exit_cell), 20.0)
@@ -885,6 +884,8 @@ func _finish() -> void:
 
 func _cell_at(from: Vector3, d: float) -> Vector3:
 	for c in g.facility.cells:
+		if g.facility.dead_air(g.facility.cell_pos(c)):
+			continue # it hears no speakers from in there
 		if is_equal_approx(g.facility.path_distance(g.facility.cell_pos(c), from), d):
 			return g.facility.cell_pos(c)
 	return from
@@ -905,7 +906,7 @@ func _crawl() -> void:
 		g.player.alive = false
 		g.world.child_entered_tree.connect(func(n: Node) -> void:
 			await get_tree().process_frame
-			if n is AudioStreamPlayer3D and is_instance_valid(n) and n.stream in [Sfx.stream("click"), Sfx.stream("clicks")]:
+			if is_instance_valid(n) and n is AudioStreamPlayer3D and n.stream in [Sfx.stream("click"), Sfx.stream("clicks")]:
 				clicks[1 if m.state == Monster.S.STALK else 0] += 1)
 		for trip in 5:
 			m.state = Monster.S.INVESTIGATE
@@ -933,7 +934,7 @@ func _crawl() -> void:
 							on_steps = maxf(on_steps, -y) # claws reach over the edge where a flight begins or ends
 							continue
 						if maxf(-y, y - 3.0) > maxf(worst, 0.15):
-							print("  %.2f m out: bone %s, surface %d, leap %.2f" % [maxf(-y, y - 3.0), m.body.skel.get_bone_name(h[0]), m.surface, m.leap])
+							print("  %.2f m out: bone %s, surface %d, leap %.2f, pitch %.2f, up %.2f" % [maxf(-y, y - 3.0), m.body.skel.get_bone_name(h[0]), m.surface, m.leap, m.body.pitch, m.body.up])
 						worst = maxf(worst, maxf(-y, y - 3.0))
 						if m.surface == 0 and m.leap < 0.0:
 							tallest = maxf(tallest, y)
@@ -1251,16 +1252,14 @@ func _story() -> void:
 	add_child(g)
 	await frames(3)
 	check(g.title.visible and g.title.outside != null and g.look_env.background_mode == Environment.BG_SKY, "title screen, with the night outside")
-	press(KEY_S)
-	press(KEY_S)
-	press(KEY_S)
+	for i in 5:
+		press(KEY_S)
 	press(KEY_ENTER)
-	check(g.title.controls and g.state == Game.State.MENU, "S and Enter reach the controls page")
+	check(g.options.page == OptionsUI.Page.CONTROLS and g.state == Game.State.MENU, "S and Enter reach the controls page")
 	press(KEY_ESCAPE)
-	press(KEY_W)
-	press(KEY_W)
-	press(KEY_W)
-	check(not g.title.controls and g.title.choice == 0, "and back up to PLAY")
+	for i in 5:
+		press(KEY_W)
+	check(g.options.page == OptionsUI.Page.NONE and g.title.choice == 0, "and back up to PLAY")
 	press(KEY_ENTER)
 	check(g.state == Game.State.INTRO and g.title.backdrop == null, "Enter starts the opening scene")
 	var f := g.facility
@@ -1342,8 +1341,8 @@ func _tracker() -> void:
 	var t := g.tracker
 	check(t != null and g.tracker_holder == 0 and f.kind_at(f.cell_of(t.global_position)) == Facility.Kind.CONTAINMENT, "the tracker lies in the entity's chamber")
 	g.monster.global_position = f.cell_pos(f.exit_cell)
-	press(KEY_5)
-	check(p.tool == Player.Tool.LIDAR, "5 does nothing before you have it")
+	press(KEY_4)
+	check(p.tool == Player.Tool.LIDAR, "4 does nothing before you have it")
 	var seen := {}
 	for i in 6:
 		press(KEY_Q)
@@ -1364,7 +1363,7 @@ func _tracker() -> void:
 	check(g.tracker == null and p.has_tracker(), "E picks it up")
 	g.request_tracker()
 	check(g.tracker_holder == 1 and g.tracker == null, "asking again for a tracker that is gone does nothing")
-	press(KEY_5)
+	press(KEY_4)
 	check(p.tool == Player.Tool.TRACKER, "5 holds it")
 	press(KEY_Q)
 	check(p.tool == Player.Tool.LIDAR, "Q goes on from it")

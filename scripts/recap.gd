@@ -1,0 +1,323 @@
+class_name Recap
+extends Control
+## After a run: the lidar map. Everything that was scanned, seen from above, filling
+## in as it did at the time, with your route and the entity's. Only what somebody
+## scanned is drawn; the rest of the building stays unknown.
+
+const FADE := 1.4
+const PLAY_TIME := 16.0 ## seconds the whole run is squeezed into
+const HOLD := 9.0 ## and then it stands complete, before the routes run again
+const AFTER_DEATH := 3.2 ## seconds to read how it ended first
+const AFTER_WIN := 11.0
+const ENOUGH := 6 ## dots in a cell before it counts as mapped
+const YOU := Color(0.55, 1.0, 0.92)
+const RED := Color(1.0, 0.22, 0.14)
+const FRIENDS: Array[Color] = [Color(1.0, 0.78, 0.3), Color(0.45, 0.65, 1.0), Color(0.85, 0.5, 1.0), Color(0.6, 0.9, 0.4)]
+
+var game: Game
+var log: RunLog
+var clock := -1.0 ## since the end of the run; below 0 while there is nothing to show
+var delay := 0.0
+var won := false
+var length := 1.0 ## of the run, in seconds
+var mapped := {} ## cell -> when it was first properly scanned
+var share := 0.0
+var panels: Array[Dictionary] = [] ## {pos, smashed, dead}
+var movers := {} ## track id -> the dot running along it
+var exit := Vector3.ZERO
+var radius := 20.0
+var middle := Vector3.ZERO
+var stats: Array[Array] = []
+var view := SubViewport.new()
+var picture := TextureRect.new()
+var over := Control.new()
+var cam := Camera3D.new()
+var scene: Node3D
+var mat := ShaderMaterial.new()
+var line_mat := ShaderMaterial.new()
+
+func _ready() -> void:
+	mouse_filter = MOUSE_FILTER_IGNORE
+	visible = false
+	view.own_world_3d = true
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	view.msaa_3d = Viewport.MSAA_2X
+	add_child(view)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0.004, 0.007, 0.010)
+	view.add_child(env)
+	cam.fov = 38.0
+	cam.far = 900.0
+	view.add_child(cam)
+	for c: Control in [picture, over]:
+		add_child(c)
+		c.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		c.mouse_filter = MOUSE_FILTER_IGNORE
+	picture.texture = view.get_texture()
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_SCALE
+	over.draw.connect(_draw_over)
+	mat.shader = load("res://shaders/recap_dots.gdshader")
+	line_mat.shader = load("res://shaders/recap_lines.gdshader")
+
+func close() -> void:
+	clock = -1.0
+	visible = false
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	if scene:
+		scene.queue_free()
+		scene = null
+	log = null
+
+## The run is over: get the map ready, and show it once the ending has played.
+func prepare(from: RunLog, victory: bool) -> void:
+	close()
+	log = from
+	won = victory
+	clock = 0.0
+	delay = AFTER_WIN if won else AFTER_DEATH + (Tuning.KILL_TIME if game.kill_clock >= 0.0 and game.kill_clock < Tuning.KILL_TIME else 0.0)
+	length = maxf(1.0, game.run_time)
+	log.step(RunLog.IT, game.monster.global_position, game.run_time)
+	var fac := game.facility
+	exit = fac.cell_pos(fac.exit_cell) + Vector3(0, 0, 2)
+	panels = []
+	for p in fac.panels:
+		panels.append({"pos": p.global_position, "dead": p.dead, "smashed": p.smashed})
+	_survey(fac)
+	scene = Node3D.new()
+	view.add_child(scene)
+	_build_dots()
+	_build_lines(fac)
+	_write_stats(fac)
+	if not DisplayServer.get_name() == "headless":
+		view.size = get_window().size
+
+## Which cells were scanned well enough to know, and when.
+func _survey(fac: Facility) -> void:
+	mapped = {}
+	var seen := {}
+	for i in log.points.size():
+		if log.kinds[i] != RunLog.WALL:
+			continue
+		var c := fac.cell_of(log.points[i])
+		if not fac.room_of.has(c):
+			continue
+		seen[c] = seen.get(c, 0) + 1
+		if seen[c] == ENOUGH:
+			mapped[c] = log.times[i]
+	share = float(mapped.size()) / maxi(1, fac.cells.size())
+	var box := AABB(fac.cell_pos(fac.exit_cell), Vector3.ZERO)
+	for c: Vector2i in mapped:
+		box = box.expand(fac.cell_pos(c))
+	for id: int in log.tracks:
+		for p: Vector3 in log.tracks[id][0]:
+			if p.z < Facility.GH * Facility.CELL + 1.0:
+				box = box.expand(p)
+	middle = box.get_center() * Vector3(1, 0, 1)
+	radius = maxf(13.0, Vector2(box.size.x, box.size.z).length() / 2 + 3.0)
+
+func _build_dots() -> void:
+	if log.points.is_empty():
+		return
+	var uv := PackedVector2Array()
+	uv.resize(log.points.size())
+	for i in uv.size():
+		uv[i] = Vector2(log.times[i], log.kinds[i])
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = log.points
+	a[Mesh.ARRAY_TEX_UV] = uv
+	_show_mesh(a, Mesh.PRIMITIVE_POINTS, mat)
+
+func _show_mesh(a: Array, kind: Mesh.PrimitiveType, look: Material) -> void:
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(kind, a)
+	var node := MeshInstance3D.new()
+	node.mesh = m
+	node.material_override = look
+	node.custom_aabb = AABB(Vector3(-100, -20, -100), Vector3(400, 60, 400))
+	scene.add_child(node)
+
+## Floors and walls of the cells that were scanned, and everybody's route.
+func _build_lines(fac: Facility) -> void:
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var col := PackedColorArray()
+	var quad := func(a: Vector3, b: Vector3, side: Vector3, t0: float, t1: float, ink: Color) -> void:
+		for q: Array in [[a - side, t0], [b - side, t1], [b + side, t1], [a - side, t0], [b + side, t1], [a + side, t0]]:
+			v.append(q[0])
+			uv.append(Vector2(q[1], 0))
+			col.append(ink)
+	for c: Vector2i in mapped:
+		var p := fac.cell_pos(c)
+		var y := fac.floor_at(p) - 0.03
+		var t: float = mapped[c]
+		var ink := Color(0.05, 0.085, 0.10)
+		match fac.kind_at(c):
+			Facility.Kind.SECURITY: ink = Color(0.03, 0.10, 0.17)
+			Facility.Kind.CONTAINMENT: ink = Color(0.16, 0.03, 0.025)
+			Facility.Kind.FLOODED: ink = Color(0.02, 0.06, 0.16)
+		quad.call(p + Vector3(-1.96, y, 0), p + Vector3(1.96, y, 0), Vector3(0, 0, 1.96), t, t, ink)
+		for d in fac.wall_dirs(c):
+			var out := Vector3(d.x, 0, d.y)
+			var along := out.cross(Vector3.UP)
+			var at := p + out * 1.95 + Vector3.UP * (y + 0.05)
+			quad.call(at - along * 2, at + along * 2, out * 0.07, t, t, Color(0.22, 0.36, 0.40))
+	movers = {}
+	for id: int in log.tracks:
+		var pts: PackedVector3Array = log.tracks[id][0]
+		var when: PackedFloat32Array = log.tracks[id][1]
+		var ink := colour(id)
+		var wide := 0.10 if id == RunLog.IT else 0.17
+		var up := Vector3.UP * (0.35 if id == RunLog.IT else 0.45)
+		for i in range(1, pts.size()):
+			var way := pts[i] - pts[i - 1]
+			if way.length() > 6.0 or way.length() < 0.01:
+				continue # carried off, or standing
+			var side := way.cross(Vector3.UP).normalized() * wide
+			quad.call(pts[i - 1] + up, pts[i] + up, side, when[i - 1], when[i], ink * Color(0.6, 0.6, 0.6) if id == RunLog.IT else ink)
+		var ball := SphereMesh.new()
+		ball.radius = 0.75 if id == RunLog.IT else 0.6
+		ball.height = ball.radius * 2.0
+		ball.material = Looks.glow(ink)
+		var dot := MeshInstance3D.new()
+		dot.mesh = ball
+		scene.add_child(dot)
+		movers[id] = dot
+	if v.is_empty():
+		return
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = v
+	a[Mesh.ARRAY_TEX_UV] = uv
+	a[Mesh.ARRAY_COLOR] = col
+	_show_mesh(a, Mesh.PRIMITIVE_TRIANGLES, line_mat)
+
+func colour(id: int) -> Color:
+	if id == RunLog.IT:
+		return RED
+	if game.player == null or id == game.player.peer_id:
+		return YOU
+	var p: Player = game.players.get(id)
+	return FRIENDS[(p.number if p else 0) % FRIENDS.size()]
+
+func _write_stats(fac: Facility) -> void:
+	var secs := int(game.run_time)
+	var hacked := panels.filter(func(p: Dictionary) -> bool: return p.dead and not p.smashed).size()
+	var smashed := panels.filter(func(p: Dictionary) -> bool: return p.smashed).size()
+	stats = [
+		["TIME INSIDE", "%d:%02d" % [secs / 60, secs % 60]],
+		["LIDAR READINGS", _grouped(log.beams)],
+		["BUILDING MAPPED", "%d%%" % roundi(share * 100.0)],
+		["PANELS", "%d of %d down" % [hacked + smashed, panels.size()]],
+	]
+	if smashed > 0:
+		stats.append(["", "%d of them by the entity" % smashed])
+	if log.closest < INF:
+		stats.append(["NEAREST IT CAME TO YOU", "it had you" if log.ends.any(func(e: Dictionary) -> bool: return e.id == game.player.peer_id and not e.out) else "%.1f m" % log.closest])
+
+func _grouped(n: int) -> String:
+	var s := str(n)
+	for at in range(s.length() - 3, 0, -3):
+		s = s.insert(at, " ")
+	return s
+
+## Seconds of the run that have been played back so far, and for the routes alone.
+func _played() -> Vector2:
+	var t := maxf(0.0, clock - delay - FADE * 0.5)
+	var lap := fmod(t, PLAY_TIME + HOLD)
+	var now := length * clampf(lap / PLAY_TIME, 0.0, 1.0)
+	if lap >= PLAY_TIME:
+		now = length + 0.1 # past the very last footprint
+	return Vector2(length + 0.1 if t > PLAY_TIME else now, now)
+
+func _process(dt: float) -> void:
+	if clock < 0.0:
+		return
+	clock += dt
+	if clock < delay:
+		return
+	if not visible:
+		visible = true
+		view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	modulate.a = clampf((clock - delay) / FADE, 0.0, 1.0)
+	var px := get_window().size
+	if view.size != px and px.x > 8:
+		view.size = px
+	var turn := 0.5 + (clock - delay) * 0.07
+	var from := Vector3(sin(turn) * cos(0.92), sin(0.92), cos(turn) * cos(0.92))
+	var far := radius / sin(deg_to_rad(cam.fov / 2)) * 0.95
+	cam.position = middle + from * far
+	cam.look_at(middle)
+	cam.h_offset = -radius * 0.30 # leave room for the figures on the left
+	var t := _played()
+	for m: ShaderMaterial in [mat, line_mat]:
+		m.set_shader_parameter("clock", t.x)
+		m.set_shader_parameter("pace", length / PLAY_TIME)
+	mat.set_shader_parameter("tall", float(view.size.y))
+	for id: int in movers:
+		movers[id].position = where(id, t.y) + Vector3.UP * 0.5
+	over.queue_redraw()
+
+func where(id: int, time: float) -> Vector3:
+	var pts: PackedVector3Array = log.tracks[id][0]
+	var when: PackedFloat32Array = log.tracks[id][1]
+	var i := when.bsearch(time)
+	if i <= 0:
+		return pts[0]
+	if i >= pts.size():
+		return pts[-1]
+	if pts[i].distance_to(pts[i - 1]) > 6.0:
+		return pts[i - 1]
+	return pts[i - 1].lerp(pts[i], inverse_lerp(when[i - 1], when[i], time) if when[i] > when[i - 1] else 1.0)
+
+func _mark(p: Vector3, col: Color, label: String, cross := false) -> void:
+	var s := cam.unproject_position(p) * over.size / Vector2(view.size)
+	if cross:
+		for d: Vector2 in [Vector2(7, 7), Vector2(7, -7)]:
+			over.draw_line(s - d, s + d, Color.BLACK, 6.0)
+			over.draw_line(s - d, s + d, col, 2.5)
+	else:
+		over.draw_circle(s, 6, Color.BLACK)
+		over.draw_circle(s, 4, col)
+	var font := get_theme_default_font()
+	over.draw_string_outline(font, s + Vector2(11, 21 if cross else 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, 8, Color.BLACK)
+	over.draw_string(font, s + Vector2(11, 21 if cross else 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, col)
+
+func _draw_over() -> void:
+	if log == null or clock < delay:
+		return
+	var font := get_theme_default_font()
+	var now := _played()
+	_mark(exit, Color(0.55, 1.0, 0.65), "EXIT")
+	if clock - delay > PLAY_TIME + FADE: # only once the run has been played through
+		for p in panels:
+			_mark(p.pos, Color(0.55, 0.55, 0.55) if p.smashed else (Color(0.4, 1.0, 0.75) if p.dead else RED), "smashed" if p.smashed else ("hacked" if p.dead else "panel, still up"))
+	for e in log.ends:
+		if now.x >= e.time and not e.out:
+			var p: Player = game.players.get(e.id)
+			_mark(e.pos + Vector3.UP * 0.5, RED, "it caught you" if e.id == game.player.peer_id else "it caught player %d" % (p.number if p else 0), true)
+	var at := Vector2(maxf(36.0, over.size.x * 0.045), over.size.y * 0.13)
+	over.draw_string(font, at, "YOU GOT OUT" if won and game.player.escaped else ("SOMEBODY GOT OUT" if won else "IT FOUND YOU" if not game.co_op() else "IT FOUND ALL OF YOU"), HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color.WHITE if won else Color(0.9, 0.16, 0.12))
+	over.draw_string(font, at + Vector2(0, 24), "What the lidar saw" if not game.co_op() else "What your lidars saw", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color(0.55, 0.62, 0.66))
+	at.y += 66
+	for s in stats:
+		if s[0] != "":
+			over.draw_string(font, at, s[0], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.48, 0.55, 0.58))
+			at.y += 24
+		over.draw_string(font, at, s[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 21 if s[0] != "" else 15, Color(0.9, 0.94, 0.95))
+		at.y += 31
+	at.y += 6
+	for id: int in log.tracks:
+		var p: Player = game.players.get(id)
+		over.draw_line(at + Vector2(0, -5), at + Vector2(22, -5), colour(id), 4.0)
+		over.draw_string(font, at + Vector2(32, 0), "the entity" if id == RunLog.IT else ("you" if id == game.player.peer_id else "player %d" % (p.number if p else 0)), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.76, 0.78))
+		at.y += 21
+	var secs := int(now.y)
+	var bar := Rect2(Vector2(at.x, over.size.y - 74), Vector2(230, 3))
+	over.draw_rect(bar, Color(0.16, 0.19, 0.2))
+	over.draw_rect(Rect2(bar.position, Vector2(bar.size.x * minf(1.0, now.y / length), 3)), YOU)
+	over.draw_string(font, bar.position + Vector2(240, 6), "%d:%02d" % [secs / 60, secs % 60], HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.7, 0.76, 0.78))
+	over.draw_string(font, Vector2(at.x, over.size.y - 34), game.hud._again(), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(0.7, 0.7, 0.7))

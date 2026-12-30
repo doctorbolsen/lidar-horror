@@ -4,13 +4,6 @@ var game: Game
 var end_time := 0.0
 var font: Font
 
-const CONTROLS := [
-	"WASD  move          Shift  sprint (loud)          Ctrl / C  crouch (silent)",
-	"1  lidar     2  radar     3  pinger (co-op)     4  emergency lighting     5  tracker (if found)     Q  swap",
-	"Hold left mouse  use tool          Hold R  crank the lidar or the lighting (noisy)          Mouse wheel  beam spread",
-	"E  interact (hold to crank blast doors)          Esc  pause          F1  god mode (testing)",
-]
-
 func _ready() -> void:
 	font = get_theme_default_font()
 
@@ -29,11 +22,6 @@ func _bar(p: Vector2, label: String, v: float, col: Color) -> void:
 
 func _draw() -> void:
 	match game.state:
-		Game.State.MENU:
-			if game.title.controls:
-				_text("CONTROLS", size.y * 0.27, 40, Color.WHITE)
-				_controls(size.y * 0.42)
-				_text("Esc to go back", size.y * 0.8, 18, Color(0.7, 0.7, 0.7))
 		Game.State.INTRO:
 			_draw_opening()
 		Game.State.LOBBY:
@@ -49,18 +37,15 @@ func _draw() -> void:
 		Game.State.PLAY:
 			if not game.player.alive or game.player.escaped:
 				_draw_spectator()
-			else:
+			elif not game.paused or game.kill_clock >= 0.0:
 				_draw_play()
-			if game.paused:
-				draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.85))
-				_text("PAUSED" if not game.co_op() else "MENU (the game is still running)", size.y * 0.27, 40, Color.WHITE)
-				_controls(size.y * 0.42)
-				_text("Esc to resume     X to leave", size.y * 0.8, 18, Color(0.7, 0.7, 0.7))
 		Game.State.DEAD:
 			draw_rect(Rect2(Vector2.ZERO, size), _death_black())
 			if end_time > (Tuning.KILL_TIME if _dying() else 1.6):
 				_text("IT FOUND YOU" if not game.co_op() else "IT FOUND ALL OF YOU", size.y * 0.42, 48, Color(0.8, 0.1, 0.08))
 				_text(_again(), size.y * 0.58, 18, Color(0.7, 0.7, 0.7))
+		Game.State.WON when game.tutorial:
+			pass # the lesson has its own ending
 		Game.State.WON:
 			var soft := clampf((end_time - 3.0) / 1.5, 0.0, 1.0)
 			_text("YOU GOT OUT", size.y * 0.72, 48, Color(1, 1, 1, soft))
@@ -102,15 +87,15 @@ func _draw_spectator() -> void:
 	if game.dead_for < Tuning.KILL_TIME + 0.6 and not game.player.escaped:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 1.0 if game.dead_for > Tuning.KILL_BITE + 0.14 else 0.0))
 		return
+	if who == null: # somebody is always being watched, but for the first moment
+		return
 	_text("YOU ESCAPED" if game.player.escaped else "YOU ARE DEAD", size.y * 0.1, 26, Color(0.8, 0.8, 0.8))
-	if who:
-		_text("Watching player %d" % who.number, size.y * 0.15, 16, Color(0.6, 0.6, 0.6))
+	var caught := not who.alive or who.escaped
+	_text(("PLAYER %d GOT OUT" if who.escaped else "PLAYER %d IS DEAD") % who.number if caught else "Watching player %d" % who.number, size.y * 0.15, 18, Color(0.9, 0.3, 0.25) if caught and not who.escaped else Color(0.75, 0.9, 0.88))
+	if game.living().size() > 1:
+		_text("Click or {tool_swap}: next player".format(Settings.names()), size.y * 0.94, 14, Color(0.6, 0.6, 0.6))
 	if game.message_left > 0.0:
 		_text(game.message, size.y * 0.2, 22, Color(1, 1, 1, minf(1.0, game.message_left)))
-
-func _controls(y: float) -> void:
-	for i in CONTROLS.size():
-		_text(CONTROLS[i], y + i * 32, 17, Color(0.75, 0.75, 0.75))
 
 func _draw_play() -> void:
 	var p := game.player
@@ -133,13 +118,13 @@ func _draw_play() -> void:
 		draw_string(font, base, "switching...", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.6, 0.6, 0.6))
 	elif p.tool == Player.Tool.LIDAR:
 		draw_string(font, base + Vector2(0, -30), "LIDAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color.WHITE)
-		_bar(base, "charge" if p.lidar.charge > 0.0 else "charge: hold R to crank", p.lidar.charge, Color.WHITE)
+		_bar(base, "charge" if p.lidar.charge > 0.0 else "charge: hold %s to crank" % Settings.key("crank"), p.lidar.charge, Color.WHITE)
 		var hot := p.lidar.heat > Tuning.LIDAR_CORRUPT_HEAT
 		_bar(base + Vector2(0, 32), "OVERHEATING: SCAN DATA CORRUPTING" if p.lidar.glitching else "heat", p.lidar.heat, Color(1, 0.35, 0.2) if hot else Color(0.7, 0.55, 0.3))
 	elif p.tool == Player.Tool.FLASH:
 		var amber := Color(1.0, 0.65, 0.25)
-		draw_string(font, base + Vector2(0, -30), "EMERGENCY LIGHTING", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, amber)
-		var reads := "ready: overload the building" if p.flash_charge >= 1.0 else "spent: hold R to crank"
+		draw_string(font, base + Vector2(0, -30), "EMERGENCY BYPASS BOARD", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, amber)
+		var reads := "ready: overload the building" if p.flash_charge >= 1.0 else "spent: hold %s to crank" % Settings.key("crank")
 		if game.escaping:
 			reads = "no use: the alarm has the circuit"
 		elif game.overload_left > 0.0:
@@ -165,9 +150,13 @@ func _draw_play() -> void:
 			draw_line(o, o + Vector2(cos(a), sin(a)) * 32, Color(1, 0.4, 0.3), 2.0)
 	var right := Vector2(size.x - 200, size.y - 60)
 	_bar(right, "noise", p.loudness / 25.0, Color(1, 0.4, 0.3) if p.loudness > 11.0 else Color(0.8, 0.8, 0.5))
-	_bar(right + Vector2(0, 32), "stamina", p.stamina, Color(0.5, 0.3, 0.3) if p.winded else Color(0.5, 0.7, 0.9))
+	if game.escaping:
+		var beat := 0.85 + 0.15 * sin(Time.get_ticks_msec() * 0.001 * TAU / Tuning.ADRENALINE_PULSE)
+		_bar(right + Vector2(0, 32), "ADRENALINE: you cannot tire", 1.0, Color(1.0 * beat, 0.3 * beat, 0.2 * beat))
+	else:
+		_bar(right + Vector2(0, 32), "stamina", p.stamina, Color(0.5, 0.3, 0.3) if p.winded else Color(0.5, 0.7, 0.9))
 	draw_string(font, Vector2(30, 40), "ESCAPE" if game.escaping else "Panels left: %d" % game.panels_left, HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(0.7, 0.7, 0.7))
-	if game.message_left > 0.0:
+	if game.message_left > 0.0 and not game.tips.holding():
 		_text(game.message, size.y * 0.2, 22, Color(1, 1, 1, minf(1.0, game.message_left)))
 	if not p.busy:
 		var target := p.find_interactable()

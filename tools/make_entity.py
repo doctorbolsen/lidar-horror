@@ -7,7 +7,11 @@ Y is up, it faces -Z, and 1 unit is 1 metre.
 
 Vertex data for shaders/flesh.gdshader:
   UV = rest position x, y     UV2 = rest position z, 0
-  COLOR = (openness of the surface, rot, bare bone, 1)
+  COLOR = (openness of the surface, rot, bare bone, 1 on the skin and 0 inside the head)
+
+The head is made of separate pieces that fit together: the back of the skull, two
+halves of the face and two of the jaw. Shut, only a thin seam shows. They swing apart
+like petals (bones faceR, faceL, jawR, jawL), and there are teeth all the way in.
 """
 import json
 import os
@@ -22,8 +26,14 @@ BONES = [
     ("chest", "spine", (0, 1.72, .09)), ("neck", "chest", (0, 2.08, -.08)),
     ("head", "neck", (0, 2.27, -.24)), ("jaw", "head", (0, 2.265, -.265)),
 ]
+H = np.array([0, 2.385, -.285])  # the middle of the skull
+HINGE = H[2] + .050  # the face comes away in front of here
+SEAM = .0012
+MAW = (0, -.012, -.022), (.052, .044, .098)  # the hollow behind the face, from H
 for s, n in ((1, "R"), (-1, "L")):
     BONES += [
+        ("face" + n, "head", (s * .058, H[1] - .02, HINGE)),
+        ("jaw" + n, "jaw", (s * .060, H[1] - .10, H[2] + .005)),
         ("uparm" + n, "chest", (s * .265, 2.03, -.02)),
         ("forearm" + n, "uparm" + n, (s * .53, 1.49, .02)),
         ("hand" + n, "forearm" + n, (s * .755, .96, -.05)),
@@ -39,21 +49,22 @@ for s, n in ((1, "R"), (-1, "L")):
 NAMES = [b[0] for b in BONES]
 POS = {b[0]: np.array(b[2], float) for b in BONES}
 
-prims = []  # (kind, bone, blend, args, rot, bone_colour)
+prims = []  # (kind, bone, blend, args, rot, bone_colour, layer)
 cuts = []
+layer = "body"  # which piece the parts being added belong to
 
 
 def cone(bone, a, b, r1, r2, k=.03, rot=0., bare=0.):
-    prims.append(("cone", NAMES.index(bone), k, (np.array(a, float), np.array(b, float), r1, r2), rot, bare))
+    prims.append(("cone", NAMES.index(bone), k, (np.array(a, float), np.array(b, float), r1, r2), rot, bare, layer))
 
 
 def ball(bone, c, r, k=.03, rot=0., pitch=0., roll=0.):
     r = (r, r, r) if np.isscalar(r) else r
-    prims.append(("ball", NAMES.index(bone), k, (np.array(c, float), np.array(r, float), rotation(pitch, roll)), rot, 0.))
+    prims.append(("ball", NAMES.index(bone), k, (np.array(c, float), np.array(r, float), rotation(pitch, roll)), rot, 0., layer))
 
 
 def cut(c, r, k=.02, pitch=0., roll=0.):
-    cuts.append((k, (np.array(c, float), np.array(r, float), rotation(pitch, roll))))
+    cuts.append((k, (np.array(c, float), np.array(r, float), rotation(pitch, roll)), layer))
 
 
 def rotation(pitch, roll):
@@ -65,6 +76,19 @@ def curve(bone, pts, r1, r2, k, rot=0., bare=0.):
     n = len(pts) - 1
     for i in range(n):
         cone(bone, pts[i], pts[i + 1], r1 + (r2 - r1) * i / n, r1 + (r2 - r1) * (i + 1) / n, k, rot, bare)
+
+
+def on(name):
+    global layer
+    layer = name
+
+
+def fang(bone, root, tip, r, hook=(0, 0, 0)):
+    """A tooth, bent on its way from root to tip."""
+    root, tip = np.array(root, float), np.array(tip, float)
+    mid = (root + tip) / 2 + np.array(hook, float)
+    cone(bone, root, mid, r, r * .58, .002, 0, 1.)
+    cone(bone, mid, tip, r * .58, .0008, .002, 0, 1.)
 
 
 def sculpt():
@@ -152,43 +176,78 @@ def sculpt():
             curve("foot" + n, [a, b, b + (0, -.024, -.035)], .0125, .006, .006, .9)
     # Neck: too long, bent forward
     curve("neck", [(0, 2.05, .0), (0, 2.14, -.075), (0, 2.22, -.165), (0, 2.29, -.225)], .050, .042, .03)
-    # Skull: long, high, no brow and no nose to speak of
-    H = np.array([0, 2.385, -.285])
-    ball("head", H + (0, .012, .01), (.084, .140, .135), .03)
-    ball("head", H + (0, .045, .075), (.072, .090, .120), .04)
-    cone("head", H + (0, -.02, -.085), H + (0, -.078, -.112), .055, .037, .035)  # face
+    # Skull: low and flat, swept back over the neck. No forehead, no nose to speak of
+    on("skull")
+    ball("head", H + (0, -.022, .000), (.082, .074, .130), .03)
+    ball("head", H + (0, -.004, .095), (.068, .058, .115), .05, pitch=-.16)
+    for i in range(5):  # a ridge along the top, like the end of the spine
+        ball("head", H + (0, .052 - .004 * i, .02 + .038 * i), (.010, .012, .016), .022)
+    cone("head", H + (0, -.03, -.085), H + (0, -.078, -.112), .055, .037, .035)  # face
     for s in (1, -1):
         cone("head", H + (s * .070, -.045, -.045), H + (s * .036, -.062, -.118), .012, .010, .028)  # cheekbone
-        cone("head", H + (s * .072, .015, -.07), H + (s * .022, .022, -.128), .010, .009, .026)  # brow
-        cut(H + (s * .034, -.010, -.150), (.022, .026, .020), .035)  # skin sunk where eyes should be
-        cut(H + (s * .088, -.05, .0), (.016, .05, .05), .03)  # sunken temples
+        cone("head", H + (s * .076, .008, -.045), H + (s * .020, .012, -.124), .011, .010, .026)  # brow
+        cone("head", H + (s * .074, .006, -.045), H + (s * .052, .010, .10), .009, .007, .03)  # and on round the side
+        cut(H + (s * .034, -.018, -.150), (.023, .024, .022), .030)  # skin sunk where eyes should be
+        cut(H + (s * .092, -.045, .01), (.018, .040, .06), .03)  # sunken temples
+    cut(H + (0, -.150, -.085), (.044, .070, .075), .014)  # throat
+    for s, n in ((1, "R"), (-1, "L")):
         # Cheek sinew, stretched between the skull and the hanging jaw
-        for i, (z, r) in enumerate(((-.035, .0062), (-.055, .0045), (-.072, .0036), (-.088, .0028))):
-            cone("head" if i % 2 else "jaw", H + (s * (.056 - i * .003), -.075, z), H + (s * (.050 - i * .004), -.205 - .012 * i, z + .012), r, r * .8, .007, .55)
+        on("cheek" + n)
+        for i, (z, r) in enumerate(((-.035, .0050), (-.055, .0034), (-.072, .0028), (-.088, .0020))):
+            cone("face" + n, H + (s * (.056 - i * .003), -.070, z), H + (s * (.050 - i * .004), -.205 - .012 * i, z + .012), r, r * .8, .007, .55)
         # Teeth: long, uneven, hooked inwards, with a second row behind the first
         for row, (count, size, back) in enumerate(((6, 1., 0.), (4, .55, .020))):
             for i in range(count):
-                a = .13 + i * 1.66 / count + row * .13
+                on("face" + n)
+                a = .16 + i * 1.66 / count + row * .13
                 wide, deep = .047 - back * .9, .064 - back
                 x, z = s * wide * np.sin(a), -.075 - deep * np.cos(a)
                 l = (.060, .088, .056, .070, .046, .034)[i] * size * (1.08 if s > 0 else .94)
                 mid = H + (x * 1.02, -.088 - l * .55, z * 1.01)
-                cone("head", H + (x, -.080, z), mid, .0082 * size ** .5, .0046 * size ** .5, .002, 0, 1.)
-                cone("head", mid, H + (x * .86, -.088 - l, z * .93), .0046 * size ** .5, .0010, .002, 0, 1.)
+                cone("face" + n, H + (x, -.076, z), mid, .0082 * size ** .5, .0046 * size ** .5, .002, 0, 1.)
+                cone("face" + n, mid, H + (x * .86, -.088 - l, z * .93), .0046 * size ** .5, .0010, .002, 0, 1.)
+                on("jaw" + n)
                 a += .83 / count  # the lower ones sit in the gaps
                 x, z = s * (wide - .003) * np.sin(a), -.060 - (deep - .002) * np.cos(a)
                 l = (.074, .050, .078, .052, .040, .028)[i] * size * (.92 if s > 0 else 1.1)
                 foot = -.238 + .035 * i / 7
                 mid = H + (x * 1.02, foot + l * .55, z * 1.01)
-                cone("jaw", H + (x, foot - .006, z), mid, .0080 * size ** .5, .0044 * size ** .5, .002, 0, 1.)
-                cone("jaw", mid, H + (x * .86, foot + l, z * .94), .0044 * size ** .5, .0010, .002, 0, 1.)
-    cut(H + (0, -.150, -.085), (.044, .070, .075), .014)  # throat
-    # Jaw, hanging far too low
-    J = H + (0, -.248, -.062)
-    for s in (1, -1):
-        curve("jaw", [H + (s * .066, -.085, .005), H + (s * .060, -.165, -.004), J + (s * .043, .012, -.015), J + (s * .024, -.004, -.052), J + (0, -.006, -.062)], .015, .013, .012)
-    ball("jaw", J + (0, .002, -.012), (.040, .011, .050), .02, .5)
-    curve("jaw", [(0, 2.205, -.175), J + (0, -.004, .0), J + (0, -.002, -.045)], .022, .012, .025, .3)
+                cone("jaw" + n, H + (x, foot - .006, z), mid, .0080 * size ** .5, .0044 * size ** .5, .002, 0, 1.)
+                cone("jaw" + n, mid, H + (x * .86, foot + l, z * .94), .0044 * size ** .5, .0010, .002, 0, 1.)
+        # Inside the face: ring upon ring of them round each half, all pointing in
+        on("face" + n)
+        c, r = np.array(MAW[0]), np.array(MAW[1])
+        for row, (count, deep, size) in enumerate(((13, .10, 1.), (11, .42, .85), (8, .72, .65))):
+            for i in range(count):
+                a = -2.45 + 4.9 * (i + .5 * (row % 2) + (.0 if s > 0 else .35)) / count  # not at the back, where the throat is
+                rim = np.sqrt(1 - deep ** 2)
+                root = c + (s * deep * r[0], rim * r[1] * np.sin(a), -rim * r[2] * np.cos(a))
+                middle = c + (s * deep * r[0] * .5, 0, 0)
+                l = (.050, .036, .058, .042)[(i * 3 + row) % 4] * size
+                way = (middle - root) * (1.9, 1.3, .8) + .012 * np.sin((i * 2.4 + row, i * 4.1 + s, i * 3.3))  # none of them quite straight
+                way /= np.linalg.norm(way)
+                fang("face" + n, H + root - way * .004, H + root + way * l, .0074 * size ** .5, (-s * .003, 0, 0))
+        # Jaw, hanging far too low
+        on("jaw" + n)
+        J = H + (0, -.248, -.062)
+        curve("jaw" + n, [H + (s * .066, -.085, .005), H + (s * .060, -.165, -.004), J + (s * .043, .012, -.015), J + (s * .024, -.004, -.052), J + (0, -.006, -.062)], .015, .013, .012)
+        ball("jaw" + n, J + (0, .002, -.012), (.040, .011, .050), .02, .5)
+    on("tongue")
+    curve("jaw", [(0, 2.205, -.175), J + (0, .004, .004), J + (.004, .020, -.030), J + (-.003, .030, -.052)], .021, .007, .02, .3)
+    # The throat: more rings, further down
+    on("core")
+    for row, (z, wide, count) in enumerate(((HINGE + .002, .92, 13), (HINGE + .024, .66, 10))):
+        for i in range(count):
+            a = 2 * np.pi * (i + .5 * row) / count
+            root = np.array([MAW[1][0] * wide * np.cos(a), H[1] + MAW[0][1] + MAW[1][1] * wide * np.sin(a), z])
+            tip = np.array([root[0] * .42, H[1] + MAW[0][1] + (root[1] - H[1] - MAW[0][1]) * .42, z - .022])
+            fang("head", root + (root - tip) * .2, tip, .0066)
+    cut(H + MAW[0] + (0, 0, .0), MAW[1], .006)
+    cut(H + (0, -.020, .100), (.026, .026, .075), .012, pitch=.35)
+    # Strings of spit and sinew from one half of the face to the other
+    on("strand")
+    for y, z, r in ((.020, -.075, .0022), (.004, -.10, .0016), (-.022, -.055, .0026), (-.030, -.095, .0018), (.012, -.02, .0028), (-.012, -.118, .0014)):
+        curve("head", [H + (-.050, y, z), H + (-.02, y - .012, z + .006), H + (.022, y - .010, z), H + (.050, y + .006, z + .004)], r * 1.0, r * .8, .004, .1)
 
 
 # --- Distance field ---
@@ -222,7 +281,15 @@ def reach(q):
     return lo - r - q[2], hi + r + q[2]
 
 
-def field(p, details=False):
+# piece -> the layers it is made of. "whole" is the head as if it had never been opened.
+PIECES = {"core": ("body", "skull", "core"), "whole": ("body", "skull"), "tongue": ("tongue",), "strand": ("strand",)}
+for n in "RL":
+    PIECES["face" + n] = ("body", "skull", "face" + n)
+    PIECES["jaw" + n] = ("jaw" + n,)
+    PIECES["cheek" + n] = ("cheek" + n,)
+
+
+def field(p, details=False, piece="core"):
     """Distance to the surface. With details, also bone distances, rot and bare bone."""
     out = np.full(len(p), 9., np.float64)
     teeth = np.full(len(p), 9.)
@@ -230,6 +297,8 @@ def field(p, details=False):
     rot_sum, rot_w = np.zeros(len(p)), np.full(len(p), 1e-9)
     lo, hi = p.min(0), p.max(0)
     for q in prims:
+        if q[6] not in PIECES[piece]:
+            continue
         a, b = reach(q)
         if not details and (np.any(a > hi + .02) or np.any(b < lo - .02)):
             continue
@@ -243,8 +312,17 @@ def field(p, details=False):
             w = np.exp(-np.maximum(d, -.01) / .008)
             rot_sum += w * q[4]
             rot_w += w
-    for k, a in cuts:
-        out = -smin(-out, ellipsoid(p, a), k)
+    for k, a, of in cuts:
+        if of in ("body", "skull") or (of == "core" and piece in ("core", "faceR", "faceL")):
+            out = -smin(-out, ellipsoid(p, a), k)
+    side = {"R": 1, "L": -1}.get(piece[-1])
+    if piece == "core":
+        high = np.maximum(p[:, 1] - H[1] + .15, 0) * 9  # only the head is cut away, not what is below it
+        out = np.maximum(out, np.minimum(HINGE - p[:, 2], high))
+    elif piece.startswith("face"):
+        out = np.maximum(out, np.maximum(SEAM - side * p[:, 0], p[:, 2] - HINGE))
+    elif piece.startswith("jaw"):
+        out = np.maximum(out, SEAM - side * p[:, 0])
     flesh = out
     out = np.minimum(out, teeth)
     if details:
@@ -252,11 +330,11 @@ def field(p, details=False):
     return out
 
 
-def sample(p, details=False):
+def sample(p, details=False, piece="core"):
     """field() over many points, shared between CPU cores in nearby clumps."""
     order = np.argsort(p[:, 1], kind="stable") if len(p) else np.arange(0)
     chunks = [order[i:i + 6000] for i in range(0, len(p), 6000)]
-    got = pool.starmap(field, [(p[c], details) for c in chunks])
+    got = pool.starmap(field, [(p[c], details, piece) for c in chunks])
     if not details:
         got = [(g,) for g in got]
     out = []
@@ -270,7 +348,7 @@ def sample(p, details=False):
 
 # --- Mesh ---
 
-def surface(lo, hi, h, keep):
+def surface(lo, hi, h, keep, piece="core"):
     """Naive surface nets over a box. keep(points) picks which part to output."""
     axes = [np.arange(a, b, h) for a, b in zip(lo, hi)]
     n = [len(a) for a in axes]
@@ -278,7 +356,7 @@ def surface(lo, hi, h, keep):
     grids = [np.stack(np.meshgrid(axes[0][i:i + 12], axes[1][j:j + 12], axes[2], indexing="ij"), -1) for i, j in blocks]
     val = np.empty(n)
     # Small blocks, so far-away parts are skipped
-    for (i, j), g, d in zip(blocks, grids, pool.map(field, [g.reshape(-1, 3) for g in grids])):
+    for (i, j), g, d in zip(blocks, grids, pool.starmap(field, [(g.reshape(-1, 3), False, piece) for g in grids])):
         val[i:i + 12, j:j + 12] = d.reshape(g.shape[:3])
     inside = val < 0
     total = np.zeros([k - 1 for k in n] + [3])
@@ -340,45 +418,88 @@ def past_wrist(p, slack=0.):
 
 
 def build():
-    parts = [
-        surface((-.90, -.02, -.34), (.90, 2.32, .30), .0120, lambda p: ~past_neck(p, .0) & ~past_wrist(p, .0)),
-        surface((-.13, 2.04, -.50), (.13, 2.56, .0), .0042, lambda p: past_neck(p, .012)),
-        surface((.56, .44, -.26), (1.02, 1.12, .13), .0052, lambda p: past_wrist(p, .012)),
-        surface((-1.02, .44, -.26), (-.56, 1.12, .13), .0052, lambda p: past_wrist(p, .012)),
-    ]
-    verts, tris, at = [], [], 0
-    for v, t in parts:
-        verts.append(v)
-        tris.append(t + at)
-        at += len(v)
-    return np.concatenate(verts), np.concatenate(tris)
+    """Every piece: (which, vertices, triangles)."""
+    whole = lambda p: np.ones(len(p), bool)
+    parts = [("core", *surface(*box)) for box in (
+        ((-.90, -.02, -.34), (.90, 2.32, .30), .0120, lambda p: ~past_neck(p, .0) & ~past_wrist(p, .0)),
+        ((-.13, 2.04, -.50), (.13, 2.56, .06), .0042, lambda p: past_neck(p, .012)),
+        ((.56, .44, -.26), (1.02, 1.12, .13), .0052, lambda p: past_wrist(p, .012)),
+        ((-1.02, .44, -.26), (-.56, 1.12, .13), .0052, lambda p: past_wrist(p, .012)),
+    )]
+    for name in PIECES:
+        if name not in ("core", "whole"):
+            h = .0034 if name[:4] in ("face", "jawR", "jawL") else .0022 if name == "strand" else .003
+            parts.append((name, *surface((-.12, 2.06, -.47), (.12, 2.47, -.10), h, whole, name)))
+    return parts
 
 
-def main():
-    v, tris = build()
-    for _ in range(2):  # settle onto the true surface
-        e = .002
-        g = np.stack([sample(v + d) - sample(v - d) for d in np.eye(3) * e], 1)
+def blend(a, b, share):
+    """Skin weights that go from bone a to bone b."""
+    n = len(share)
+    joints = np.tile([NAMES.index(a), NAMES.index(b), 0, 0], (n, 1))
+    return joints, np.stack([1 - share, share, share * 0, share * 0], 1)
+
+
+def ramp(x, a, b):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def finish(piece, v):
+    """Settle a piece onto its true surface, colour it and tie it to the bones."""
+    at = lambda p, *more: sample(p, *more, piece=piece)
+    for _ in range(2):
+        e = .002 if piece == "core" else .0012
+        g = np.stack([at(v + d) - at(v - d) for d in np.eye(3) * e], 1)
         normal = g / np.maximum(np.linalg.norm(g, axis=1, keepdims=True), 1e-9)
-        v = v - normal * np.clip(sample(v), -.003, .003)[:, None]
-    _, bones, rot, bare = sample(v, True)
+        v = v - normal * np.clip(at(v), -.003, .003)[:, None]
+    _, bones, rot, bare = at(v, True)
     openness = np.ones(len(v))
     for step in (.012, .03, .07):
-        openness *= .45 + .55 * np.clip(sample(v + normal * step) / step, 0, 1)
-    H = np.array([0, 2.385, -.285])
+        openness *= .45 + .55 * np.clip(at(v + normal * step) / step, 0, 1)
     near = np.clip(1.5 - np.linalg.norm(v - (H + (0, -.15, -.07)), axis=1) / .078, 0, 1) * np.clip(1.4 - openness * 1.4, 0, 1)
     rot = np.maximum(rot, near * 1.5)
     throat = np.linalg.norm((v - (H + (0, -.150, -.080))) / (.050, .085, .080), axis=1)
-    rot = np.maximum(rot, np.clip((1.25 - throat) * 6, 0, 1) * (v[:, 2] < 1))
-    colour = np.stack([openness, np.clip(rot, 0, 1), bare, np.ones(len(v))], 1)
-    # Skin weights: the nearest bones win, blended over a few centimetres
-    order = np.argsort(bones, 1)[:, :4]
-    d = np.take_along_axis(bones, order, 1)
-    soft = np.where(np.linalg.norm(v - (0, 1.8, 0), axis=1) < .75, .02, .009)[:, None]
-    w = np.exp(-(d - d[:, :1]) / soft)
-    w[w < .02] = 0
-    w /= w.sum(1, keepdims=True)
-    main_bone = order[:, 0]
+    rot = np.maximum(rot, np.clip((1.25 - throat) * 6, 0, 1))
+    # Whatever lies under the skin of the shut head is raw
+    raw = np.zeros(len(v))
+    if piece == "strand":
+        raw[:] = 1
+    elif piece == "tongue":
+        raw[:] = .3
+    elif piece == "core" or piece.startswith("face"):
+        raw = ramp(-sample(v, piece="whole"), .003, .008) * (v[:, 1] > H[1] - .10)
+    rot = rot * (1 - raw)
+    colour = np.stack([openness, np.clip(rot, 0, 1), bare, 1 - raw], 1)
+    if piece == "core":  # the nearest bones win, blended over a few centimetres
+        order = np.argsort(bones, 1)[:, :4]
+        d = np.take_along_axis(bones, order, 1)
+        soft = np.where(np.linalg.norm(v - (0, 1.8, 0), axis=1) < .75, .02, .009)[:, None]
+        w = np.exp(-(d - d[:, :1]) / soft)
+        w[w < .02] = 0
+        w /= w.sum(1, keepdims=True)
+    elif piece.startswith("face"):  # nothing moves where it joins the rest, so the skin never tears there
+        order, w = blend("head", piece, ramp(HINGE - v[:, 2], .0, .045))
+    elif piece.startswith("jaw"):
+        order, w = blend("jaw", piece, np.ones(len(v)))
+    elif piece.startswith("cheek"):
+        order, w = blend("jaw" + piece[-1], "face" + piece[-1], ramp(v[:, 1] - H[1], -.20, -.075))
+    elif piece == "strand":
+        order, w = blend("faceL", "faceR", np.clip(v[:, 0] / .096 + .5, 0, 1))
+    else:
+        order, w = blend("jaw", "head", ramp(v[:, 1] - H[1], -.225, -.17))
+    return v, normal, colour, order, w
+
+
+def main():
+    done, faces, at = [], [], 0
+    for piece, v, tris in build():
+        done.append(finish(piece, v))
+        faces.append(tris + at)
+        at += len(v)
+    v, normal, colour, order, w = (np.concatenate(a) for a in zip(*done))
+    tris = np.concatenate(faces)
+    main_bone = np.take_along_axis(order, w.argmax(1)[:, None], 1)[:, 0]
     # Simple hulls for the lidar to hit: extreme points of each bone's share
     hulls = {}
     ray = np.random.default_rng(1).normal(size=(60, 3))

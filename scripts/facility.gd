@@ -18,10 +18,12 @@ const DIRS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vec
 enum Kind { SECURITY, STORAGE, SERVERS, LAB, PLANT, SHAFT, CONTAINMENT, COOLANT, GENERATOR, LOBBY, OBSERVATION, FLOODED, ANECHOIC }
 ## Short names, as printed on the office floor plans.
 const KIND_NAMES: Array[String] = ["SEC", "STO", "SRV", "LAB", "PLT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY", "OBS", "FLOODED", "ECHO TEST"]
+## Painted beside the doors, in full.
+const SIGNS: Array[String] = ["SECURITY", "STORAGE", "SERVERS", "LABORATORY", "PLANT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY", "OBSERVATION", "SUMP", "ACOUSTICS"]
 const WALK_W := 1.6 ## catwalk width
 const PIT := 6.0 ## how far down a shaft goes
 const ROOF := 7.0 ## height of the generator hall
-const HATCH_OPEN := -1.72
+const HATCH_OPEN := -1.6
 const TUNNEL_W := 1.44
 const TUNNEL_H := 1.95
 const STRIP_REACH := 1.7 ## how far the light strips shine
@@ -77,7 +79,6 @@ var beacons := Node3D.new() ## every red light hangs under this
 var fills: Array[OmniLight3D] = []
 var lamps: Array[SpotLight3D] = []
 var zone_lights := {} ## zone -> its lamps
-var plates: Array[PressurePlate] = []
 var airlocks: Array[Array] = [] ## [chamber cell, BlastDoor, BlastDoor]
 var lair := Vector2i.ZERO ## where the entity starts
 var tracker_spot := Vector3.ZERO ## where the tracker lies in the entity's chamber
@@ -89,24 +90,33 @@ var surging := false ## the emergency lighting is being overloaded
 var grate_mat := ShaderMaterial.new()
 var lights_on := false
 var alarm := false
+var tutorial := false ## build the fixed tutorial map instead (see TutorialMap)
 
 func build() -> void:
-	while not _layout():
-		pass
-	_choose_airlocks()
-	_choose_blast_doors()
-	_choose_tunnels()
+	if tutorial:
+		TutorialMap.lay(self)
+	else:
+		while not _layout():
+			pass
+		_choose_airlocks()
+		_choose_blast_doors()
+		_choose_tunnels()
 	_build_astar()
+	var after := randi() # some engine nodes draw random numbers too, but only with a real screen
 	_build_geometry()
+	seed(after)
 	_build_tunnels()
-	_populate()
+	if tutorial:
+		TutorialMap.fill(self)
+	else:
+		_populate()
 	_furnish()
-	_dress_lair()
+	if not tutorial:
+		_dress_lair()
 	_dress_coolant()
 	_dress_flood()
 	_dress_anechoic()
 	_dress_halls()
-	_place_plates()
 	_place_red_lights()
 	mirror.facility = self
 	add_child(mirror)
@@ -142,7 +152,7 @@ func climbable(c: Vector2i, d: Vector2i) -> float:
 	return CELL / 2 - WALL_T / 2 - out if out < 0.45 else 0.0
 
 func has_ceiling(c: Vector2i) -> bool:
-	return not tunnels.has(c) and kind_at(c) not in [Kind.GENERATOR, Kind.FLOODED] and c != breach
+	return not tunnels.has(c) and kind_at(c) not in [Kind.GENERATOR, Kind.FLOODED, Kind.COOLANT] and c != breach
 
 ## Height of whatever is overhead: lower under a doorway.
 func ceiling_at(p: Vector3) -> float:
@@ -849,7 +859,8 @@ func _build_geometry() -> void:
 				_door_frame(cell_pos(c) + Vector3(d.x, 0, d.y) * CELL / 2, d)
 	_shafts()
 	_basement()
-	_generator_hall()
+	if not tutorial:
+		_generator_hall()
 	_exit_hatch()
 
 ## Kind of room around a cell, counting its open air. -1 hallway, -2 nothing.
@@ -895,10 +906,22 @@ func _slab(body: Node3D, x0: float, x1: float, z0: float, z1: float, y: float, m
 
 ## A steel lining around a doorway.
 func _door_frame(p: Vector3, d: Vector2i) -> void:
-	var f := Furniture.make("frame")
-	add_child(f)
-	f.position = p
-	f.rotation.y = PI / 2 if d.x != 0 else 0.0
+	for kind: String in ["frame", "lintel"]:
+		var f := Furniture.make(kind)
+		_shadowless(f) # the wall it lines throws the same one
+		add_child(f)
+		f.position = p
+		f.rotation.y = PI / 2 if d.x != 0 else 0.0
+	# The room's name, up the pier beside the door, on the hallway side
+	for s: float in [-1.0, 1.0]:
+		var out := Vector3(d.x, 0, d.y) * s
+		var beyond := kind_at(cell_of(p - out))
+		if kind_at(cell_of(p + out)) >= 0 or beyond < 0:
+			continue
+		var sign_on := Heavy.words(SIGNS[beyond], 0.2, Color(0.02, 0.02, 0.022), 0.35)
+		add_child(sign_on)
+		sign_on.position = p + out * 0.254 + out.cross(Vector3.UP) * 1.32 + Vector3.UP * 1.45
+		sign_on.basis = Basis(Vector3.UP, atan2(out.x, out.z)) * Basis(Vector3.BACK, PI / 2)
 
 func _shafts() -> void:
 	grate_mat.shader = load("res://shaders/grate.gdshader")
@@ -1036,7 +1059,27 @@ func _generator_hall() -> void:
 		_turned_box(hall, Vector3(0, ROOF - 0.35, -8.0 + i * 4.0), Vector3(20, 0.5, 0.3), Basis(), prop_mat)
 	var machine := Furniture.make("generator")
 	hall.add_child(machine)
+	machine.add_to_group("generator")
 	machine.position = Vector3(0, 0, -6.1)
+	var number := Heavy.big("02", 0.85, Color(0.42, 0.40, 0.36), 0.6)
+	machine.add_child(number)
+	number.position = Vector3(0, 1.75, 3.035)
+	var overhead := Kit.new() # a crane nobody will move again, and mains up both sides of the stem
+	for z: float in [-0.55, 0.55]:
+		overhead.box(Vector3(0, 6.2, 3.0 + z), Vector3(7.7, 0.55, 0.22), Heavy.steel(), false, Basis(), 0.02)
+	overhead.box(Vector3(1.4, 6.6, 3.0), Vector3(1.3, 0.4, 1.5), Heavy.iron(), false, Basis(), 0.03)
+	for x: float in [1.25, 1.55]:
+		overhead.pipe(Vector3(x, 6.3, 3.0), Vector3(x, 4.1, 3.0), 0.025, Heavy.iron())
+	overhead.box(Vector3(1.4, 3.95, 3.0), Vector3(0.5, 0.45, 0.22), Heavy.steel(), false, Basis(), 0.04)
+	overhead.ring(Vector3(1.4, 3.55, 3.0), 0.2, 0.06, Heavy.iron(), Basis(Vector3.RIGHT, PI / 2), 16)
+	for x: float in [-3.55, 3.55]:
+		for i in 3:
+			overhead.pipe(Vector3(x, -5.6, 4.6 + i * 0.5), Vector3(x, 6.9, 4.6 + i * 0.5), 0.14, Heavy.lagging() if i == 1 else Heavy.steel())
+	var rig := StaticBody3D.new()
+	hall.add_child(rig)
+	var built := overhead.mesh()
+	Kit.fit(rig, built, overhead.solids)
+	Kit.scannable(rig, Kit.outline(built))
 	machine.add_to_group("radar_contact") # its hum drowns out a heartbeat
 	for at: Array in [[1.6, -2.0, 1.0], [-1.5, -6.0, 0.62]]:
 		var hum := Sfx.loop_at("hum", machine, at[1], 30.0)
@@ -1049,7 +1092,7 @@ func _turned_box(body: Node3D, p: Vector3, size: Vector3, turn: Basis, mat: Mate
 	for i: int in [-1, -2]:
 		(body.get_child(i) as Node3D).basis = turn
 
-## The way out: a vault hatch in a steel bulkhead, and the world behind it.
+## The way out: a slab of steel in a concrete bulkhead, and the world behind it.
 func _exit_hatch() -> void:
 	var e := cell_pos(exit_cell) + Vector3(0, 0, CELL / 2)
 	outside = Outside.new()
@@ -1183,7 +1226,7 @@ func _mount(node: Node3D, c: Vector2i, height: float, side := 0.0, wall := -1, k
 	var d: Vector2i = walls[maxi(wall, 0)] if not walls.is_empty() else Vector2i.UP
 	var out := Vector3(d.x, 0, d.y)
 	used.get_or_add(c, []).append(d)
-	depth[[c, d]] = maxf(depth.get([c, d], 0.0), Furniture.FLAT.get(kind, 9.0))
+	depth[[c, d]] = maxf(depth.get([c, d], 0.0), Furniture.FLAT.get(kind, Heavy.FLAT.get(kind, 9.0)))
 	add_child(node)
 	node.position = cell_pos(c) + out * (CELL / 2 - WALL_T / 2 - 0.12) + Vector3.UP * height + out.cross(Vector3.UP) * side
 	node.rotation.y = atan2(-out.x, -out.z)
@@ -1253,7 +1296,6 @@ func _security_office(room: Room, index: int) -> void:
 		for d in blast_doors:
 			if d.airlock < 0 and d.index % Tuning.DOOR_BOARDS == index:
 				board.doors.append(d)
-	board.has_sensors = index == 2 # the office without door control
 	boards.append(board)
 	for i in range(1, spots.size()):
 		_stand(["lockers", "cabinet", "screens", "cooler"].pick_random(), spots[i])
@@ -1261,7 +1303,9 @@ func _security_office(room: Room, index: int) -> void:
 	_floor_strips(room, Color(0.12, 0.35, 1.0), Tuning.OFFICE_LIT, 0.9)
 
 ## Strips of light along the foot of the walls. In the offices most are dead.
-func _floor_strips(room: Room, color: Color, share: float, energy: float) -> void:
+## A single area light in view slows the whole picture down, so the coolant bay,
+## which has plenty else to draw, gets `cheap` ones.
+func _floor_strips(room: Room, color: Color, share: float, energy: float, cheap := false) -> void:
 	var dead := StandardMaterial3D.new()
 	dead.albedo_color = Color(0.05, 0.06, 0.07)
 	var working := 0
@@ -1289,6 +1333,21 @@ func _floor_strips(room: Room, color: Color, share: float, energy: float) -> voi
 				if not works:
 					continue
 				working += 1
+				if cheap: # shines straight out from the wall, and has no reflection to give it away
+					var fan := SpotLight3D.new()
+					fan.light_color = color
+					fan.light_energy = energy
+					fan.light_specular = 0.0
+					fan.spot_range = STRIP_REACH
+					fan.spot_angle = 80.0
+					fan.spot_angle_attenuation = 0.4
+					fan.distance_fade_enabled = true
+					fan.distance_fade_begin = 22.0
+					fan.distance_fade_length = 6.0
+					add_child(fan)
+					fan.position = foot - out * 0.03
+					fan.basis = Basis.looking_at(-out)
+					continue
 				# A lamp shaped like the strip, shining only away from its wall. (A
 				# round one made an egg on the floor.) Shadows this close to a wall
 				# let light round its back, so where the strip meets a side wall the
@@ -1307,8 +1366,8 @@ func _floor_strips(room: Room, color: Color, share: float, energy: float) -> voi
 				l.area_attenuation = 0.8
 				l.shadow_enabled = true
 				l.distance_fade_enabled = true
-				l.distance_fade_begin = 22.0
-				l.distance_fade_length = 6.0
+				l.distance_fade_begin = 14.0
+				l.distance_fade_length = 5.0
 				l.distance_fade_shadow = 40.0
 				add_child(l)
 				l.position = foot - out * 0.03 + line * (from + to) / 2
@@ -1359,7 +1418,7 @@ func _furnish() -> void:
 ## Hallway walls are never just flat: ribs, bays, ducts, pipes, black windows,
 ## and the odd thing left standing. The middle of a hall always stays clear.
 func _dress_halls() -> void:
-	var looks := ["pilaster", "pilaster", "pilaster", "niche", "niche", "niche", "ducts", "ducts", "pipes", "pipes", "window", "window", "handrail", "handrail", "fusebox", "seats", "gurney", "trolley", "extinguisher", "cooler", "bin"]
+	var looks := ["rib", "rib", "rib", "rib", "slab", "tray", "tray", "tray", "unit", "unit", "scar", "scar", "pilaster", "pilaster", "niche", "niche", "ducts", "ducts", "pipes", "pipes", "window", "window", "handrail", "handrail", "fusebox", "seats", "gurney", "trolley", "extinguisher", "cooler", "bin"]
 	for c in cells:
 		if room_of[c] >= 0 or tunnels.has(c) or airlocks.any(func(a: Array) -> bool: return a[0] == c):
 			continue
@@ -1368,47 +1427,79 @@ func _dress_halls() -> void:
 			if used.has(c) and used[c].has(walls[i]):
 				continue
 			# Plain near the exit, where you start blind
-			_stand("handrail" if c.y > GH - 8 else looks.pick_random(), c, i, randi() % 2)
+			var kind: String = ["handrail", "handrail", "slab"].pick_random() if c.y > GH - 8 else looks.pick_random()
+			_stand(kind, c, i, randi() % 2)
+			if kind == "slab":
+				_sector(c, walls[i])
+		if c.y < GH - 4 and randf() < 0.07: # somebody was dragged away
+			_flat(cell_pos(c) + Vector3(randf_range(-0.5, 0.5), 0.004, randf_range(-0.5, 0.5)), 1.0, Heavy.smear(), false)
+			var ran: Vector2i = ways(c).pick_random() - c
+			var mark := get_child(-1) as Node3D
+			mark.rotation.y = atan2(ran.x, ran.y) + randf_range(-0.2, 0.2)
+			mark.scale = Vector3(0.6, 1, 1.9)
 	for c in cells: # ceiling lamps, long dead
 		if not tunnels.has(c) and not is_catwalk(kind_at(c)) and kind_at(c) not in [Kind.CONTAINMENT, Kind.ANECHOIC]:
-			var lamp := Furniture.make("ceiling")
+			# Most still hang straight. Near the exit they all do.
+			var lamp := Furniture.make("ceiling" if c.y > GH - 4 or randf() < 0.6 else ["lamp_down", "lamp_gone"].pick_random())
+			_shadowless(lamp) # flat against the ceiling: nothing is lit from above it
 			add_child(lamp)
 			lamp.position = cell_pos(c)
 			lamp.rotation.y = PI / 2 if (c.x + c.y) % 2 else 0.0
 
-## Liquid nitrogen: frosted tanks, ice on the walls, freezing mist to the knee.
+## Shadows are what the red lights cost most. Small and hidden things go without.
+func _shadowless(piece: Node3D) -> void:
+	(piece.get_child(0) as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## Which part of the building this is, taller than you are.
+func _sector(c: Vector2i, d: Vector2i) -> void:
+	var out := Vector3(d.x, 0, d.y)
+	var name_of := "%s%d" % ["ABCE"[mini(3, c.x / 7)], c.y / 7 + 1]
+	for line: Array in [[name_of, 1.25, 1.62], ["SECTOR", 0.17, 2.55], ["NO UNACCOMPANIED STAFF", 0.09, 0.72]]:
+		var w := Heavy.words(line[0], line[1]) if line[1] < 1.0 else Heavy.big(line[0], line[1])
+		add_child(w)
+		w.position = cell_pos(c) + out * (CELL / 2 - WALL_T / 2 - 0.125) + Vector3.UP * line[2]
+		w.rotation.y = atan2(-out.x, -out.z)
+
+## Liquid nitrogen: tanks in concrete cradles, frozen valves, pipes across the
+## roof, and freezing mist to the knee.
 func _dress_coolant() -> void:
 	for room in rooms:
 		if room.kind != Kind.COOLANT:
 			continue
-		_floor_strips(room, Color(0.0, 0.85, 1.0), 0.75, 1.5)
+		_floor_strips(room, Color(0.0, 0.85, 1.0), 0.4, 2.0, true)
+		_coolant_mains(room)
 		for x in range(1, room.rect.size.x):
 			for y in range(1, room.rect.size.y):
-				var tank := _centre("cryo", room.rect.position + Vector2i(x, y), randi() % 3)
-				var shell: ArrayMesh = (tank.get_child(0) as MeshInstance3D).mesh
-				for i in shell.get_surface_count():
-					if Looks.is_displaced(shell.surface_get_material(i)):
-						var arrays := shell.surface_get_arrays(i)
-						_drape(arrays, tank.transform, Transform3D(tank.basis) * (arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array), Looks.frost())
-				var under := OmniLight3D.new() # a ring lamp under each tank
+				var o := room.rect.position + Vector2i(x, y)
+				_centre("cryo", o, randi() % 3)
+				if (x + y) % 2: # a leak lit from below; the others are dark
+					continue
+				var under := OmniLight3D.new()
 				under.light_color = Color(0.05, 0.8, 1.0)
 				under.light_energy = 1.3
+				under.light_volumetric_fog_energy = 0.35
 				under.omni_range = 3.0 # it casts no shadows, so it must not reach the walls
 				under.light_specular = 0.0
 				under.distance_fade_enabled = true
 				under.distance_fade_begin = 24.0
 				add_child(under)
-				under.position = _corner_pos(room.rect.position + Vector2i(x, y)) + Vector3(0.75, 0.22, 0.75)
+				under.position = _corner_pos(o) + Vector3(0.95, 0.22, 0.95)
+				var jet := FogVolume.new() # vapour rolling off a valve
+				jet.shape = RenderingServer.FOG_VOLUME_SHAPE_CONE
+				jet.size = Vector3(0.6, 1.3, 0.6)
+				var steam := FogMaterial.new()
+				steam.density = 0.9
+				steam.albedo = Color(0.8, 0.94, 1.0)
+				steam.edge_fade = 0.8
+				jet.material = steam
+				add_child(jet)
+				jet.position = _corner_pos(o) + Vector3(0.6, 1.5, 0.6)
 		for x in room.rect.size.x:
 			for y in room.rect.size.y:
 				var c := room.rect.position + Vector2i(x, y)
-				var walls := wall_dirs(c)
-				for i in walls.size():
-					var out := Vector3(walls[i].x, 0, walls[i].y)
-					if randf() < 0.6: # ice creeping up from the floor
-						_skin(cell_pos(c) + out * (CELL / 2 - WALL_T / 2 - 0.012) + Vector3.UP * 0.75, -out, Vector2(CELL - WALL_T, 1.5), Looks.frost())
-					if randf() < 0.45:
-						_stand("gas", c, i)
+				for i in wall_dirs(c).size():
+					if randf() < 0.7:
+						_stand(["gas", "unit", "tray", "rib"].pick_random(), c, i)
 		var middle := (cell_pos(room.rect.position) + cell_pos(room.rect.end - Vector2i.ONE)) / 2
 		# Short of the walls: fog is drawn in blocks thicker than a wall, so lit mist
 		# right against one glows through it.
@@ -1436,6 +1527,37 @@ func _dress_coolant() -> void:
 		cloud.position = middle + Vector3.UP * 0.375
 		cloud.add_to_group("mist")
 		Sfx.loop_at("hiss", cloud, -12.0, 14.0).play()
+
+## Everything in the coolant bay that runs from one end to the other: roof beams
+## with a hoist, the mains under them, and drains in the floor.
+func _coolant_mains(room: Room) -> void:
+	var k := Kit.new()
+	var lo := Vector3(room.rect.position.x, 0, room.rect.position.y) * CELL + Vector3(1, 0, 1) * WALL_T / 2
+	var hi := Vector3(room.rect.end.x, 0, room.rect.end.y) * CELL - Vector3(1, 0, 1) * WALL_T / 2
+	var middle := (lo.z + hi.z) / 2
+	for x in range(1, room.rect.size.x):
+		var at := (room.rect.position.x + x) * CELL
+		for y: float in [2.66, 2.94]:
+			k.box(Vector3(at + 0.55, y, middle), Vector3(0.26, 0.05, hi.z - lo.z), Heavy.iron(), false, Basis(), 0.0)
+		k.box(Vector3(at + 0.55, 2.8, middle), Vector3(0.05, 0.28, hi.z - lo.z), Heavy.iron(), false, Basis(), 0.0)
+		for s: float in [-0.17, 0.17]:
+			k.box(Vector3(at + s, 0.006, middle), Vector3(0.05, 0.02, hi.z - lo.z), Heavy.steel(), false, Basis(), 0.0)
+		for i in int((hi.z - lo.z) / 0.25) - 1:
+			k.box(Vector3(at, 0.004, lo.z + 0.25 + i * 0.25), Vector3(0.3, 0.014, 0.05), Heavy.iron(), false, Basis(), 0.0)
+		var hook := Vector3(at + 0.55, 0, lo.z + randf_range(1.2, 2.4)) # left where it was
+		k.box(hook + Vector3.UP * 2.5, Vector3(0.3, 0.26, 0.42), Heavy.steel(), false, Basis(), 0.03)
+		k.pipe(hook + Vector3.UP * 2.4, hook + Vector3.UP * 1.95, 0.018, Heavy.iron())
+		k.ring(hook + Vector3.UP * 1.88, 0.08, 0.02, Heavy.iron(), Basis(Vector3.RIGHT, PI / 2), 14)
+	for y in range(1, room.rect.size.y):
+		var at := (room.rect.position.y + y) * CELL
+		for i in 3: # two lagged, and one frozen
+			var a := Vector3(lo.x, 2.60 + i * 0.02, at + (i - 1) * 0.30)
+			var b := Vector3(hi.x, a.y, a.z)
+			var r: float = [0.12, 0.14, 0.09][i]
+			k.pipe(a, b, r, Heavy.cold() if i == 1 else Heavy.lagging())
+			for j in int((b.x - a.x) / 2.0):
+				k.cyl(Vector3(a.x + 1.0 + j * 2.0 + i * 0.2, a.y, a.z), r + 0.05, 0.06, Heavy.iron(), false, Heavy.SIDE, -1.0, 14)
+	_put(k, Vector3.ZERO)
 
 ## What floats, what drips, and the reason to go in: batteries on high shelves.
 func _dress_flood() -> void:
@@ -1791,21 +1913,6 @@ func _deck(steel: Material) -> void:
 			k.shard(at, at + Vector3(cos(a), 0.05, sin(a)) * size, at + Vector3(cos(a + 0.9), 0.02, sin(a + 0.9)) * size * randf_range(0.6, 1.3), glass)
 	_put(k, Vector3.ZERO)
 
-func _place_plates() -> void:
-	var options: Array[int] = []
-	for i in rooms.size():
-		if rooms[i].kind not in [Kind.SECURITY, Kind.CONTAINMENT, Kind.SHAFT, Kind.GENERATOR, Kind.OBSERVATION, Kind.FLOODED]:
-			options.append(i)
-	options.shuffle()
-	for i in options.slice(0, Tuning.SENSOR_ROOMS):
-		for c in cells:
-			if room_of[c] == i:
-				var plate := PressurePlate.new()
-				plate.room = i
-				add_child(plate)
-				plate.position = cell_pos(c)
-				plates.append(plate)
-
 # --- Lights and lockdown ---
 
 func _place_red_lights() -> void:
@@ -1815,6 +1922,15 @@ func _place_red_lights() -> void:
 		if (c.x % 2 == 0 and c.y % 2 == 0) or c == exit_cell:
 			_red_light(cell_pos(c) + Vector3.UP * _lamp_height(c))
 	_red_light(cell_pos(exit_cell) + Vector3(0, 2.5, CELL))
+	var machine := get_tree().get_first_node_in_group("generator") as Node3D
+	for y: float in ([-3.4, 5.6] if machine else []): # the generator stands black against a glow from the pit and the roof
+		var glow := OmniLight3D.new()
+		glow.light_color = Color(1.0, 0.09, 0.04)
+		glow.light_energy = 2.4
+		glow.omni_range = 7.5
+		glow.light_volumetric_fog_energy = 2.0
+		beacons.add_child(glow)
+		glow.position = to_local(machine.global_transform * Vector3(0, y, 3.9 if y < 0.0 else -2.6))
 	for c in cells: # every room and stretch of hall has at least one
 		if not zone_lights.has(zone_of(c)):
 			_red_light(cell_pos(c) + Vector3.UP * _lamp_height(c))
@@ -1826,7 +1942,7 @@ func _lamp_height(c: Vector2i) -> float:
 
 ## A weak glow plus a caged spotlight that throws soft-edged shadows.
 func _red_light(p: Vector3) -> void:
-	var red := Color(1.0, 0.15, 0.08)
+	var red := Color(1.0, 0.105, 0.05)
 	var group := Node3D.new()
 	beacons.add_child(group)
 	var zone := zone_of(cell_of(p))
@@ -1841,16 +1957,16 @@ func _red_light(p: Vector3) -> void:
 	var lamp := SpotLight3D.new()
 	lamp.light_color = red
 	lamp.light_energy = 6.5
-	lamp.light_volumetric_fog_energy = 1.4
+	lamp.light_volumetric_fog_energy = 2.0
 	lamp.light_size = 0.25
 	lamp.spot_range = 11.0
 	lamp.spot_angle = 60.0
 	lamp.shadow_enabled = true
 	# Only nearby lamps pay for shadows; far ones fade out entirely.
 	lamp.distance_fade_enabled = true
-	lamp.distance_fade_begin = 26.0
+	lamp.distance_fade_begin = 23.0
 	lamp.distance_fade_length = 8.0
-	lamp.distance_fade_shadow = 18.0
+	lamp.distance_fade_shadow = 14.0
 	group.add_child(lamp)
 	lamp.position = p
 	lamp.rotation = Vector3(deg_to_rad(-42), lamps.size() * 2.4, 0)
@@ -1903,18 +2019,19 @@ func open_exit() -> void:
 	outside.visible = true
 	alarm = true
 	set_red_lights(true)
-	# Spin the wheel, draw the bolts, then swing the hatch out into the tunnel.
+	# Spin the wheel, draw the rams, then swing the hatch out into the tunnel.
 	var t := create_tween()
 	t.tween_property(hatch_wheel, "rotation:z", TAU * 1.5, 0.9).set_trans(Tween.TRANS_QUAD)
 	t.parallel().tween_property(hatch_bolts, "scale", Vector3(0.86, 0.86, 1.0), 0.5).set_delay(0.4)
 	t.tween_property(door, "rotation:y", HATCH_OPEN, 2.0).set_trans(Tween.TRANS_QUAD)
 
 func _process(dt: float) -> void:
-	if alarm: # beacons sweep the halls and pulse
-		var pulse := 0.8 + 0.3 * sin(Time.get_ticks_msec() * 0.004)
+	if alarm: # beacons sweep, and a slow swell of red rolls through the building to the exit
+		var now := Time.get_ticks_msec() * 0.0021
 		for i in lamps.size():
-			lamps[i].rotation.y += dt * 1.1
-			fills[i].light_energy = 0.8 * pulse
+			lamps[i].rotation.y += dt * 0.7
+			var swell := 0.5 + 0.5 * sin(now - fills[i].position.z * 0.11)
+			fills[i].light_energy = 0.22 + 0.62 * swell * swell
 
 # --- Broken secondary systems ---
 

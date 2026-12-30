@@ -54,8 +54,7 @@ x = t(0.5); save("glitch", np.sign(sine(60 + 900 * (np.floor(x * 30) * 0.618 % 1
 x = t(1.6); save("buzzer", np.tanh(3 * saw(140, x) + 2 * saw(147, x)) * ((x * 4) % 1 < 0.7), 0.95)
 x = t(1.8); save("power_down", sweep(420 * np.exp(-x * 2.2) + 30) * np.exp(-x * 1.2) + 0.3 * band(noise(x), 1500, 6000) * np.exp(-x * 9))
 x = t(0.9); save("smash", band(noise(x), 100, 5000) * np.exp(-x * 9) + sine(310, x) * np.exp(-x * 8) * 0.5 + sine(457, x) * np.exp(-x * 6) * 0.4 + sine(55, x) * np.exp(-x * 10), 0.95)
-x = t(1.6); f = 700 + 500 * np.sin(np.pi * x / 1.6) + 60 * sine(31, x)
-save("screech", np.tanh(3 * (sweep(f) + 0.7 * sweep(f * 1.51) + 0.6 * band(noise(x), 800, 5000))) * np.minimum(1, x * 25) * np.exp(-x * 1.3), 0.95)
+noise(t(1.6))  # its voice has moved to the end of this file; this keeps every later sound as it was
 x = t(3.5); save("radio", band(noise(x), 400, 4000) * (0.5 + 0.5 * (sine(2.3, x) > -0.3)) + 0.4 * sine(1000 + 300 * sine(0.7, x), x) * (sine(1.1, x) > 0.5), 0.9)
 x = t(0.4); save("heart", sine(52, x) * (np.exp(-x * 22) + 0.7 * np.exp(-np.abs(x - 0.18) * 30) * (x > 0.18)), 0.9)
 x = t(2); save("spray", band(noise(x), 700, 6000), 0.5, True)
@@ -79,20 +78,11 @@ def ring(x, seconds=1.6, dark=1800):
     return 0.5 * dry / (np.abs(dry).max() + 1e-9) + 0.7 * wet / (np.abs(wet).max() + 1e-9)
 
 
-def throat(x, f, grit=70):
-    """A torn, rattling voice: detuned pitches chopped up by a rough flutter."""
-    flutter = 0.55 + 0.45 * np.sign(sine(grit + 25 * sine(3.1, x), x))
-    voice = sweep(f) + 0.8 * sweep(f * 1.06) + 0.7 * sweep(f * 1.49) + 0.6 * sweep(f * 0.5)
-    return voice * flutter + 0.9 * band(noise(x), 700, 6500) * flutter
-
-
 for i in range(6): noise(t(1.5))  # the screams moved to the end of this file; this keeps every later sound as it was
-x = t(1.3); cracks = sum(np.exp(-np.abs(x - d) * 130) * (x >= d) * g for d, g in ((0, 1), (.07, .7), (.12, .9), (.31, .6), (.36, .8), (.62, .5)))
-save("bite", np.tanh(3 * (band(noise(x), 300, 5000) * cracks + 0.8 * sine(58, x) * np.exp(-x * 9) + 0.35 * band(noise(x), 150, 900) * np.exp(-x * 2.6) * (0.6 + 0.4 * sine(11, x)))), 0.95)
+for i in range(2): noise(t(1.3))
 x = t(0.22); save("snap", band(noise(x), 900, 5500) * (np.exp(-x * 90) + 0.6 * np.exp(-np.abs(x - .045) * 200) * (x > .045)) + 0.5 * sine(130, x) * np.exp(-x * 40), 0.9)
 x = t(1.6); save("breath", band(noise(x), 350, 2600) * (np.clip(np.sin(np.pi * x / 0.7), 0, 1) ** 2 * (x < 0.7) + 0.7 * np.clip(np.sin(np.pi * (x - 0.8) / 0.75), 0, 1) ** 2 * (x > 0.8)), 0.6, True)
-for i, (base, lean, long) in enumerate(((900, -500, .45), (520, 600, .6), (1300, -900, .3)), 1):
-    x = t(long); save(f"far_screech{i}", ring(np.tanh(3 * throat(x, base + lean * x / long + 60 * sine(29, x), 45)) * np.sin(np.pi * x / long) ** .5, 2.2, 2200), 0.85)
+for long in (.45, .6, .3): noise(t(long)); noise(t(2.2))  # the far screams moved too
 for i, hits in enumerate(((0,), (0, .34, .62), (0, .22, .41, .58, 1.1)), 1):
     x = t(1.5); b = sum((sine(64, x - d) + .5 * sine(143, x - d) + .8 * band(noise(x), 50, 1100) * np.exp(-np.abs(x - d) * 30)) * np.exp(-np.abs(x - d) * 13) * (x >= d) * (1 - .1 * k) for k, d in enumerate(hits))
     save(f"wall_bang{i}", ring(np.tanh(2 * b), 1.8, 900), 0.95)
@@ -116,11 +106,10 @@ def clack(x, at, f=1500, g=1.0):
     return g * (x >= at) * ((sine(f, y) + .7 * sine(f * 1.83, y) + .4 * sine(f * .41, y)) * np.exp(-y * 260) + 1.2 * band(noise(x), 1200, 7000) * np.exp(-y * 700))
 
 
-x = t(0.75); at, ticks = 0.0, 0
-for i in range(9):  # a rattle that slows down, like something thinking
-    ticks = ticks + clack(x, at, 1350 + 90 * (i % 3), 0.55 + 0.45 * np.sin(np.pi * (i + 1) / 10)); at += 0.032 + 0.0065 * i
-save("clicks", ring(np.tanh(2 * ticks), 0.9, 4200), 0.85)
-x = t(0.16); save("click", ring(np.tanh(2.5 * (clack(x, 0, 1700) + clack(x, 0.045, 1500, .8) + clack(x, 0.085, 1850, .6))), 0.5, 4500), 0.9)
+for i in range(9): noise(t(0.75))  # its clicks have moved too
+noise(t(0.9))
+for i in range(3): noise(t(0.16))
+noise(t(0.5))
 x = t(0.3); claws = sum(clack(x, d, 2600, g) for d, g in ((0, .5), (.018, .7), (.03, .4), (.115, .5), (.13, .6)))
 save("scuttle", claws + 1.1 * sine(74, x) * np.exp(-x * 30) + .7 * band(noise(x), 80, 600) * np.exp(-x * 34) + .25 * band(noise(x), 1800, 5000) * np.exp(-x * 14), 0.85)
 
@@ -152,28 +141,7 @@ def wobble(x, rate, depth):
     return depth * np.interp(x, np.arange(0, x[-1] + 2 / rate, 1 / rate), rng.normal(0, 0.6, len(np.arange(0, x[-1] + 2 / rate, 1 / rate))))
 
 
-def scream(x, f, mouth, rough=75, tear=0.6):
-    """Vocal cords pushed until they tear: jittering harmonics, broken up by a rasp, through a mouth."""
-    ph = np.cumsum(f * (1 + wobble(x, 24, 0.05) + wobble(x, 190, 0.035))) / SR
-    cords = sum(np.sin(2 * np.pi * ph * k + k * k) / k ** 0.75 * (f * k < 9500) for k in range(1, 22))
-    cords = cords + tear * sum(np.sin(np.pi * ph * k) / k ** 0.5 * (f * k < 15000) for k in (1, 3, 5, 7, 9))  # the voice cracks an octave down
-    rasp = np.clip(1 + tear * np.sin(2 * np.pi * np.cumsum(rough * (1 + wobble(x, 40, 0.35))) / SR) + wobble(x, 130, 0.5), 0.1, 2.5)
-    return formants(np.tanh(1.1 * (cords + 1.6 * tear * noise(x)) * rasp), mouth)
-
-
-AH, EE = ((950, 170, 1), (1500, 220, .8), (2900, 350, .75), (3900, 500, .4)), ((520, 130, .5), (2350, 260, 1), (3200, 320, .9), (4600, 600, .4))
-unit = lambda x: x / np.sqrt(np.mean(x ** 2))
-x = t(1.1); hold = np.minimum(1, x * 180) * np.exp(-np.maximum(0, x - .45) * 5)  # straight in, no build-up
-save("grab", np.tanh(1.5 * (.75 * hold * unit(scream(x, 560 + 520 * np.minimum(1, x * 7) + 90 * x, AH, 68, .7))
-     + .4 * hold * unit(scream(x, 205 + 60 * x, AH, 37, .9)) + 2.6 * sine(52, x) * np.exp(-x * 9) + 1.6 * band(noise(x), 60, 900) * np.exp(-x * 22))), 0.93)
-x = t(1.6); hold = np.minimum(1, x * 250) * np.exp(-np.maximum(0, x - .85) * 5)
-mouth = np.clip(x / .5, 0, 1)  # it opens as it screams
-f = 980 + 640 * np.minimum(1, x * 9) - 330 * np.clip((x - .3) / .8, 0, 1)
-high = (1 - mouth) * unit(scream(x, f, EE, 82, .65)) + mouth * unit(scream(x, f * 1.03, AH, 71, .8))
-pig = unit(scream(x, 1750 + 700 * np.sin(np.pi * np.clip(x / .7, 0, 1)) + 130 * sine(27, x), EE, 118, .5))
-low = unit(scream(x, 150 + 75 * np.exp(-x * 4), AH, 29, 1))
-save("jumpscare", np.tanh(1.5 * (hold * (.8 * high + .5 * pig * (1 - .5 * mouth) + .55 * low) + .45 * hold * unit(band(noise(x), 2200, 7500)) * (.6 + .4 * np.sign(sine(43, x)))
-     + 1.7 * sine(41, x) * np.exp(-x * 3))), 0.95)
+rng.bit_generator.advance(252592)  # the screams have moved to the end of this file; this keeps the water as it was
 
 
 def bubbles(x, density, lo, hi, long=1.0):
@@ -220,3 +188,174 @@ x = t(0.9); save("tracker_dead", band(fuzz(x), 700, 5000) * (fuzz(x) > 0.2) * np
 # --- Version 8: it leaps ---
 x = t(0.5); save("leap", band(noise(x), 250, 1800) * np.sin(np.pi * np.minimum(1, x / 0.45)) ** 2 * (0.4 + x) + 0.7 * band(noise(x), 900, 4000) * np.exp(-x * 45) + 0.4 * sine(70, x) * np.exp(-x * 25), 0.7)
 x = t(0.6); save("land", sine(50, x) * np.exp(-x * 13) + 0.6 * band(noise(x), 60, 700) * np.exp(-x * 20) + 0.35 * sum(clack(x, d, 2300, g) for d, g in ((0.01, .6), (.035, .5), (.06, .4), (.17, .3))), 0.85)
+
+# --- Version 10: one throat for everything it says ---
+# Nothing here is a tone. Two folds of flesh slap together, never twice alike: each cycle
+# has its own length, strength and shape, and every other one is weaker, which is what
+# makes a growl. A second, slower pair above them flaps along and chops up the breath.
+rng = np.random.default_rng(1010)
+
+
+def drift(x, rate, depth):
+    """Smooth random wandering around 1."""
+    n = int(x[-1] * rate) + 4
+    k = np.interp(np.arange(0, n - 1, .125), np.arange(n), rng.normal(0, 1, n))
+    k = np.convolve(k, np.hanning(13) / np.hanning(13).sum(), "same")
+    return np.exp(depth * np.interp(x * rate, np.arange(len(k)) * .125, k))
+
+
+def folds(x, f, jitter=.03, shimmer=.25, double=.4, edge=.12):
+    """Air through a pair of vocal folds, one cycle at a time. Returns the pulses, and how
+    far open they are. double: how much weaker and later every second cycle is."""
+    out, gap = np.zeros(len(x)), np.zeros(len(x))
+    at, k, chaos = 0.0, 0, .37
+    while at < len(x) - 2:
+        chaos = 3.86 * chaos * (1 - chaos)  # neither regular nor plain random
+        odd = k % 2 if chaos > .2 else 0  # now and then it loses count
+        long = SR / f[int(at)] * (1 + jitter * rng.normal() + jitter * 2.2 * (chaos - .6) + .22 * double * odd)
+        long = max(long, 6)
+        force = max(.05, 1 + shimmer * rng.normal() + shimmer * (chaos - .5)) * (1 - double * odd)
+        a, b = int(np.ceil(at)), min(len(x), int(np.ceil(at + long)))
+        u = (np.arange(a, b) - at) / long
+        rise, fall = rng.uniform(.34, .52), edge * rng.uniform(.6, 1.7)
+        open_ = np.where(u < rise, .5 - .5 * np.cos(np.pi * u / rise), np.clip(1 - (u - rise) / fall, 0, 1) ** 1.4)
+        gap[a:b] += force * open_
+        at, k = at + long, k + 1
+    out[1:] = np.diff(gap)  # the slap of closing is what is heard
+    return out / (np.sqrt(np.mean(out ** 2)) + 1e-9), np.clip(gap, 0, 1.5)
+
+
+def gullet(x, air, shape):
+    """A throat that changes shape: rows of (time, then four resonances in Hz), a hundred times a second."""
+    size, hop = 1024, 220
+    shape = np.array(shape, float)
+    win = np.hanning(size + 1)[:-1]
+    pad = np.concatenate([np.zeros(size), air, np.zeros(size)])
+    hz, y, sums = np.fft.rfftfreq(size * 2, 1 / SR), np.zeros(len(pad) + size), np.zeros(len(pad) + size)
+    shake = [drift(x, 9, .07) for i in range(4)]
+    for a in range(0, len(pad) - size, hop):
+        i = min(max(a - size // 2, 0), len(x) - 1)
+        peaks = [np.interp(x[i], shape[:, 0], shape[:, 1 + j]) * shake[j][i] for j in range(4)]
+        gain = .03 + sum(g / (1 + ((hz - p) / (55 + .10 * p)) ** 2) for p, g in zip(peaks, (1, 1.0, .95, .75)))
+        gain *= 1 / (1 + (hz / 5200) ** 4) * hz / (hz + 45)
+        y[a:a + 2 * size] += np.fft.irfft(np.fft.rfft(pad[a:a + size] * win, 2 * size) * gain)
+        sums[a:a + size] += win
+    y = y[size:size + len(x)] / np.maximum(sums[size:size + len(x)], .1)
+    return y / (np.sqrt(np.mean(y ** 2)) + 1e-9)
+
+
+def voice(x, f, shape, breath=.5, flap=38, chop=.6, **how):
+    """One voice: the folds, the breath torn between them, and the slower flaps above."""
+    f = f * drift(x, 7, .05) * drift(x, 31, .03)
+    cords, gap = folds(x, f, **how)
+    _, upper = folds(x, flap * drift(x, 5, .18), .12, .4, .5, .3)
+    hiss = np.convolve(rng.normal(0, 1, len(x)), (1, -.55), "same")
+    air = cords * (1 - .4 * chop + .8 * chop * upper) + breath * hiss * (.25 + gap) * (1 - chop + 1.6 * chop * upper)
+    return gullet(x, air, shape)
+
+
+def spittle(x, density):
+    """Wet pops and strings of slime parting."""
+    y = np.zeros(len(x))
+    for at in np.flatnonzero(rng.random(len(x)) < density / SR):
+        n = np.arange(min(len(x) - at, 400)) / SR
+        y[at:at + len(n)] += rng.exponential(.5) * rng.normal(0, 1, len(n)) * np.exp(-n * rng.uniform(200, 900))
+    return band(y, 500, 5000)
+
+
+def swell(x, up, hold, down):
+    """Loudness: rises over `up`, stays until `hold`, then dies away at rate `down`."""
+    return np.clip(x / up, 0, 1) ** 1.3 * np.clip((x[-1] - x) / .15, 0, 1) * np.exp(-np.maximum(0, x - hold) * down)
+
+
+def wet(x, drive=1.0):
+    """Flesh gives way unevenly: louder one way than the other, and never with a hard corner."""
+    x = drive * x / (np.sqrt(np.mean(x ** 2)) * 2.6 + 1e-9)
+    x = np.where(x > 0, x / (1 + np.abs(x) ** 1.6) ** (1 / 1.6), 1.12 * x / (1 + np.abs(1.12 * x) ** 1.2) ** (1 / 1.2))
+    return band(x, 28, 8500)
+
+
+def hall(x, seconds=.7, share=.22):
+    """Bare concrete close by: a few hard echoes, then a short dark tail."""
+    n = np.arange(int(SR * seconds)) / SR
+    tail = band(rng.normal(0, 1, len(n)), 60, 2600) * np.exp(-n * 7 / seconds)
+    tail[0] = 0
+    for d, g in ((.007, .8), (.0113, -.6), (.0187, .55), (.0271, -.4), (.041, .3)):
+        tail[int(d * SR)] += g * 3
+    size = len(x) + len(n)
+    echo = np.fft.irfft(np.fft.rfft(x, size) * np.fft.rfft(tail, size), size)
+    dry = np.concatenate([x, np.zeros(len(n))])
+    return dry / np.abs(dry).max() + share * echo / np.abs(echo).max() * 2
+
+
+def press(x, crest):
+    """Brings the quiet parts up, as a throat at full stretch does, until peaks stand only `crest` dB clear."""
+    for i in range(40):
+        level = np.sqrt(np.convolve(x ** 2, np.hanning(661) / np.hanning(661).sum(), "same"))
+        if 20 * np.log10(np.abs(x).max() / np.sqrt(np.mean(x ** 2))) < crest:
+            break
+        x = x / (level + .25 * level.max()) ** .25
+        x = x / np.abs(x).max()
+        x = np.tanh(1.12 * x)
+    return x
+
+
+glide = lambda x, *points: np.interp(x, *zip(*points))
+# Resonances of a neck half a metre long. SHUT: behind closed teeth. ROAR: wide open.
+SHUT, ROAR, TORN = (230, 640, 1500, 2300), (520, 980, 1900, 2900), (690, 1330, 2350, 3500)
+
+# Caught: a snarl that is on you at once, in the chest, with the teeth still shut
+x = t(1.05); hold = swell(x, .012, .5, 5)
+shape = ((0, *ROAR), (.12, *ROAR), (.35, *SHUT), (.6, *ROAR), (1.1, *SHUT))
+save("grab", press(wet(hold * (1.0 * voice(x, glide(x, (0, 150), (.1, 118), (.5, 88), (1, 66)), shape, .9, 34, .7, jitter=.05, double=.55)
+     + .8 * voice(x, glide(x, (0, 61), (1, 43)), shape, .4, 21, .5, jitter=.06, double=.5, edge=.07)
+     + .5 * voice(x, glide(x, (0, 330), (.15, 260), (1, 150)), shape, 1.1, 41, .85, jitter=.07, shimmer=.4)
+     + .25 * spittle(x, 60)) + 2.2 * band(rng.normal(0, 1, len(x)), 45, 260) * np.exp(-x * 16), 1.15), 8), 0.93)
+
+# The scream, as its head comes apart: a roar with a torn scream riding on top of it
+x = t(1.75); hold = swell(x, .02, .95, 4.2) * (1 - .35 * np.exp(-((x - .43) / .05) ** 2))  # a catch of breath, and again
+shape = ((0, *SHUT), (.09, *ROAR), (.3, *TORN), (.8, *ROAR), (1.1, *TORN), (1.75, *SHUT))
+high = glide(x, (0, 260), (.12, 470), (.34, 590), (.5, 430), (.75, 640), (1.0, 520), (1.7, 210))
+low = glide(x, (0, 82), (.15, 128), (.6, 104), (.9, 122), (1.7, 56))
+parts = 1.0 * voice(x, high, shape, 1.2, 43, .75, jitter=.055, shimmer=.45, double=.5, edge=.10)
+parts += .7 * voice(x, high * 1.13 * drift(x, 3, .06), shape, 1.6, 57, .8, jitter=.08, shimmer=.5, double=.35)
+parts += 1.05 * voice(x, low, shape, .6, 31, .6, jitter=.05, shimmer=.35, double=.55, edge=.08)
+parts += .8 * voice(x, low * .52, shape, .4, 23, .5, jitter=.07, shimmer=.4, double=.4, edge=.06)
+save("jumpscare", press(hall(wet(hold * (parts + .3 * spittle(x, 90)), 1.3), .6, .16)[:int(1.9 * SR)], 8), 0.95)
+
+# From across the building: the same, but it has not got hold of anybody yet
+x = t(1.9); hold = swell(x, .10, 1.0, 3.4)
+shape = ((0, *SHUT), (.25, *ROAR), (.7, *TORN), (1.3, *ROAR), (1.9, *SHUT))
+mid = glide(x, (0, 96), (.3, 178), (.75, 232), (1.2, 170), (1.9, 74))
+save("screech", press(hall(wet(hold * (voice(x, mid, shape, .9, 33, .7, jitter=.045, shimmer=.35, double=.55)
+     + .75 * voice(x, mid * 2.3 * drift(x, 4, .08), shape, 1.4, 47, .8, jitter=.07, shimmer=.45, double=.4)
+     + .7 * voice(x, mid * .37, shape, .4, 24, .5, jitter=.06, double=.45, edge=.07)), 1.15), .9, .25), 10), 0.95)
+
+# Teeth and gristle, with the growl still going behind them
+x = t(1.3); y = np.zeros(len(x))
+for d, g in ((0, 1), (.016, .6), (.07, .7), (.083, .5), (.12, .9), (.31, .5), (.36, .7), (.375, .4), (.62, .4)):
+    n = np.maximum(0, x - d); crack = rng.normal(0, 1, len(x)) * drift(x, 300, .9)
+    y += g * (x >= d) * (band(crack, 250, 3800) * np.exp(-n * rng.uniform(45, 120)) * 3 + band(crack, 60, 420) * np.exp(-n * 30) * 2)
+y += 1.1 * swell(x, .02, .1, 3) * voice(x, glide(x, (0, 74), (1.3, 45)), ((0, *ROAR), (.06, *SHUT), (1.3, *SHUT)), .8, 22, .7, jitter=.07, double=.5)
+save("bite", wet(y + .8 * spittle(x, 120) * np.exp(-x * 2) + 4 * band(rng.normal(0, 1, len(x)), 38, 130) * np.exp(-x * 13), 1.1), 0.95)
+
+# Finding its way: single slaps of the folds, slowing down, on hardly any breath
+def croak(long, first, last, breath):
+    x = t(long)
+    y = voice(x, glide(x, (0, first), (long, last)), ((0, 380, 1250, 2300, 3400), (long, 300, 1000, 1900, 3000)), breath, 14, .3, jitter=.10, shimmer=.45, double=.3, edge=.025)
+    return x, swell(x, .02, long * .6, 5 / long) * (y + 1.4 * band(y, 900, 6000) * np.abs(y).max())
+
+
+x, y = croak(.8, 34, 11, .16); save("clicks", hall(wet(y + .15 * spittle(x, 14), .8), .5, .2), 0.85)
+x, y = croak(.24, 62, 34, .35); save("click", hall(wet(y, 1.0), .35, .16), 0.9)
+
+# The same animal, a long way off: the walls keep the edge of its voice and give back the boom
+for i, (long, first, top, last, flap) in enumerate(((1.5, 88, 196, 82, 31), (1.9, 70, 150, 58, 26), (1.1, 120, 238, 104, 37)), 1):
+    x = t(long); f = glide(x, (0, first), (long * .35, top), (long * .6, top * .82), (long, last))
+    shape = ((0, *SHUT), (long * .3, *ROAR), (long * .55, *TORN), (long, *SHUT))
+    y = swell(x, .12, long * .5, 4 / long) * (voice(x, f, shape, .8, flap, .65, jitter=.045, shimmer=.35, double=.55)
+        + .55 * voice(x, f * 2.2 * drift(x, 4, .07), shape, 1.1, flap * 1.4, .75, jitter=.06, shimmer=.4, double=.4)
+        + .6 * voice(x, f * .42, shape, .4, flap * .7, .5, jitter=.06, double=.45, edge=.07))
+    far = np.fft.rfft(wet(y)); hz = np.fft.rfftfreq(len(x), 1 / SR)
+    muffled = np.fft.irfft(far / (1 + (hz / 900) ** 2), len(x))
+    save(f"far_screech{i}", press(hall(hall(muffled, 1.1, .5), 1.6, .8), 11), (.37, .45, .28)[i - 1])

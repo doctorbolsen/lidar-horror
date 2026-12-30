@@ -109,11 +109,14 @@ func _fire() -> void:
 		if depth < from.distance_to(end):
 			end = from + dir * depth
 			hit = smoke
-	if hit and hit.collider is Monster:
+	var it: bool = hit and hit.collider is Monster
+	if it:
 		_on_entity += 1
 	# Water swallows the beam: a puddle shows up as a hole in the scanned floor.
 	if hit and not player.game.facility.swallowed(end):
 		add_dot(end)
+		var solid: bool = hit.collider.collision_layer & 17 != 0
+		player.game.log_dot(end, RunLog.ENTITY if it else (RunLog.WALL if solid else RunLog.OTHER))
 	var muzzle := cam.global_position + cam.global_basis * Vector3(0.22, -0.2, -0.3)
 	var len := muzzle.distance_to(end)
 	if len > 0.1:
@@ -135,6 +138,16 @@ func add_dot(p: Vector3) -> void:
 	next = (next + 1) % Tuning.LIDAR_MAX_DOTS
 	count = mini(count + 1, Tuning.LIDAR_MAX_DOTS)
 	mm.visible_instance_count = count
+
+## Swap everything on show for these dots: what a teammate has scanned.
+func load_dots(from: PackedVector3Array) -> void:
+	beam.visible = false
+	_glitches.clear()
+	next = 0
+	count = 0
+	mm.visible_instance_count = 0
+	for p in from.slice(-Tuning.LIDAR_MAX_DOTS):
+		add_dot(p)
 
 ## Forget dots on something that has moved, such as a blast door.
 func forget(box: AABB) -> void:

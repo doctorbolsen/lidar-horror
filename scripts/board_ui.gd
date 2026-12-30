@@ -1,6 +1,6 @@
 class_name BoardUI
 extends Control
-## The security desk's screen: speakers, doors, sensors and a floor plan.
+## The security desk's screen: speakers, doors and a floor plan.
 ## Around the working parts, a dying system mutters to itself.
 var game: Game
 var board: SecurityBoard
@@ -84,7 +84,7 @@ func systems() -> Array:
 	var b := game.broken
 	var doors_bad: int = b.get("doors", 0)
 	return [
-		["LOCKDOWN", "%d PANELS HOLD" % game.panels_left if game.panels_left > 0 else "LIFTED", 1 if game.panels_left > 0 else 0],
+		["LOCKDOWN", "%d PANEL%s UP" % [game.panels_left, "" if game.panels_left == 1 else "S"] if game.panels_left > 0 else "LIFTED", 1 if game.panels_left > 0 else 0],
 		["DOOR CONTROL", "FAULT LVL %d" % doors_bad if doors_bad else "NOMINAL", 2 if doors_bad else 0],
 		["VENTILATION", "ERROR" if b.has("ventilation") else "NOMINAL", 2 if b.has("ventilation") else 0],
 		["SPRINKLERS", "ERROR" if b.has("sprinklers") else "ARMED", 2 if b.has("sprinklers") else 0],
@@ -149,15 +149,15 @@ func _draw() -> void:
 	_write(o + Vector2(760, 30), "EMERGENCY POWER   T+%02d:%02d   USER: --none--" % [secs / 60, secs % 60], 14, AMBER if blink else AMBER * 0.6)
 	draw_line(o + Vector2(20, 42), o + Vector2(1180, 42), TEAL * 0.4, 1.0)
 	_draw_controls(o + Vector2(20, 56))
-	_draw_map(Rect2(o + Vector2(368, 56), Vector2(500, 440)), blink)
-	_draw_status(o + Vector2(884, 56), blink)
+	_draw_map(Rect2(o + Vector2(368, 56), Vector2(560, 440)), blink)
+	_draw_status(o + Vector2(942, 56), blink)
 	var term := Rect2(o + Vector2(20, 508), Vector2(1160, 118))
 	_box(term, "SYSTEM LOG")
 	var lines := log_lines.slice(-5) + [typing.left(int(typed)) + ("_" if blink else "")]
 	for i in lines.size():
 		var line: String = lines[i]
 		_write(term.position + Vector2(10, 34 + i * 16), ("> " if not line.begins_with(" ") else "  ") + line, 13, TEAL * (0.66 + 0.06 * i))
-	_write(o + Vector2(20, 652), "Number keys: switch speakers and doors. Every switch is heard; doors are louder.     [E] or [Esc] step away", 14, TEAL * 0.8)
+	_write(o + Vector2(20, 652), "Number keys: switch speakers and doors. Every switch is heard; doors are louder.     {interact} or [Esc] step away".format(Settings.names()), 14, TEAL * 0.8)
 	if note != "":
 		_write(o + Vector2(820, 652), note, 14, RED)
 	# Scan lines, and a band rolling down the glass
@@ -191,45 +191,24 @@ func _draw_controls(o: Vector2) -> void:
 
 func _draw_status(o: Vector2, blink: bool) -> void:
 	var list := systems()
-	_box(Rect2(o, Vector2(296, 262)), "SYSTEMS")
+	_box(Rect2(o, Vector2(238, 440)), "SYSTEMS")
 	for i in list.size():
-		var r := Rect2(o + Vector2(8 + (i % 2) * 142, 27 + (i / 2) * 46), Vector2(138, 41))
+		var r := Rect2(o + Vector2(8, 27 + i * 41), Vector2(222, 36))
 		var bad: int = list[i][2]
 		var col: Color = [TEAL * 0.8, AMBER, RED][bad]
 		# Failed systems flash, not quite in step with each other
 		var flash := bad == 2 and (Time.get_ticks_msec() + i * 170) % 1100 < 550
 		draw_rect(r, col * Color(1, 1, 1, 0.38 if flash else 0.08))
 		draw_rect(r, col * Color(1, 1, 1, 0.6), false, 1.0)
-		_write(r.position + Vector2(7, 15), list[i][0], 11, TEAL * 0.75)
-		_write(r.position + Vector2(7, 33), list[i][1], 14, Color.WHITE if flash else col)
-	var p := o + Vector2(0, 274)
-	_box(Rect2(p, Vector2(296, 166)), "FLOOR SENSORS")
-	if not board.has_sensors:
-		_write(p + Vector2(10, 44), "ERROR: no signal at this station", 14, RED * 0.8)
-	else:
-		var rooms := sensor_rooms()
-		var at := 0
-		for room: int in rooms:
-			var quiet: float = rooms[room]
-			var col := RED if quiet < 0.5 else (AMBER if quiet < 12.0 else TEAL * 0.7)
-			var text := "MOVEMENT" if quiet < 0.5 else ("%d s ago" % int(quiet) if quiet < 60.0 else "clear")
-			_write(p + Vector2(10, 42 + at * 25), "S%d  %s" % [at + 1, Facility.KIND_NAMES[game.facility.rooms[room].kind]], 15, col)
-			_write(p + Vector2(150, 42 + at * 25), text, 15, col if quiet > 0.5 or blink else Color.WHITE)
-			at += 1
+		_write(r.position + Vector2(8, 23), list[i][0], 12, TEAL * 0.8)
+		_write(r.position + Vector2(118, 23), list[i][1], 13, Color.WHITE if flash else col)
 	if popup_left > 0.0:
-		var r := Rect2(o + Vector2(18, 292), Vector2(262, 66))
+		var r := Rect2(o + Vector2(-40, 484), Vector2(262, 66)) # over the log
 		draw_rect(r, Color(0.16, 0.02, 0.015, 0.97))
 		draw_rect(r, RED if blink else RED * 0.5, false, 2.0)
 		draw_rect(Rect2(r.position, Vector2(r.size.x, 22)), RED * Color(1, 1, 1, 0.8 if blink else 0.4))
 		_write(r.position + Vector2(8, 16), "ERROR", 14, Color.WHITE)
 		_write(r.position + Vector2(8, 46), popup, 13, RED)
-
-## Room index -> seconds since something moved in it, in a fixed order.
-func sensor_rooms() -> Dictionary:
-	var out := {}
-	for p in game.facility.plates:
-		out[p.room] = minf(out.get(p.room, INF), p.quiet_for)
-	return out
 
 func _draw_map(map: Rect2, blink: bool) -> void:
 	_box(map, "FLOOR PLAN")
@@ -238,7 +217,6 @@ func _draw_map(map: Rect2, blink: bool) -> void:
 	var px := minf((map.size.x - 24) / area.size.x, (map.size.y - 44) / area.size.y) # pixels per cell
 	var k := px / Facility.CELL
 	var origin := map.position + Vector2(0, 10) + (map.size - Vector2(area.size) * px) / 2 - Vector2(area.position) * px
-	var sensors := sensor_rooms() if board.has_sensors else {}
 	for cell: Vector2i in fac.voids: # open air around the catwalks
 		draw_rect(Rect2(origin + Vector2(cell) * px, Vector2(px, px)), Color(0.02, 0.035, 0.04))
 	for cell in fac.cells:
@@ -252,9 +230,6 @@ func _draw_map(map: Rect2, blink: bool) -> void:
 				Facility.Kind.COOLANT: fill = Color(0.03, 0.20, 0.24)
 				Facility.Kind.FLOODED: fill = Color(0.03, 0.09, 0.22)
 				Facility.Kind.CONTAINMENT: fill = Color(0.30, 0.05, 0.04) if blink else Color(0.15, 0.03, 0.03)
-			if sensors.has(room):
-				var quiet: float = sensors[room]
-				fill = Color(0.55, 0.12, 0.08) if quiet < 0.5 and blink else (Color(0.32, 0.2, 0.05) if quiet < 12.0 else Color(0.14, 0.13, 0.07))
 		var at := origin + Vector2(cell) * px
 		draw_rect(Rect2(at, Vector2(px, px)), fill)
 	for cell in fac.cells:
@@ -267,11 +242,6 @@ func _draw_map(map: Rect2, blink: bool) -> void:
 			var mid := origin + (Vector2(cell) + Vector2(0.5, 0.5) + Vector2(d) * 0.5) * px
 			var half := Vector2(d.y, d.x) * px * 0.5
 			draw_line(mid - half, mid + half, TEAL * 0.6, 1.0)
-	var number := 0
-	for room: int in sensors:
-		number += 1
-		var c := origin + Vector2(fac.rooms[room].rect.position) * px
-		_write(c + Vector2(3, 11), "S%d" % number, 11, AMBER)
 	for room in fac.rooms:
 		var c := origin + (Vector2(room.rect.position) + Vector2(room.rect.size) / 2) * px
 		var label := Facility.KIND_NAMES[room.kind]
@@ -281,6 +251,13 @@ func _draw_map(map: Rect2, blink: bool) -> void:
 		_write(c - Vector2(7, -4), "AL", 10, AMBER * 0.8)
 		for d: BlastDoor in [a[1], a[2]]:
 			_door_mark(d, origin, k, px, AMBER * (0.9 if d.closed else 0.35))
+	for panel in fac.panels: # only the ones that are down: the rest are yours to find
+		if panel.dead:
+			var p := origin + Vector2(panel.global_position.x, panel.global_position.z) * k
+			var col := GREY if panel.smashed else Panel3D.HACKED
+			draw_line(p - Vector2(5, 5), p + Vector2(5, 5), col, 2.0)
+			draw_line(p - Vector2(5, -5), p + Vector2(5, -5), col, 2.0)
+			_write(p + Vector2(8 if p.x < map.end.x - 65 else -56, 4), "SMASHED" if panel.smashed else "HACKED", 10, col)
 	for i in board.speakers.size():
 		var s := board.speakers[i]
 		var col := GREY if s.dead else (RED if s.on else TEAL)

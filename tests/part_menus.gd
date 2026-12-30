@@ -1,0 +1,175 @@
+## Options, key bindings, the pause menu, and the cards about each tool.
+static func run(t: Node) -> void:
+	var g := Game.new()
+	t.g = g
+	g.skip_intro = true
+	t.add_child(g)
+	await t.frames(2)
+	t.check(not Settings.persist and Settings.keys.is_empty(), "the tests leave the player's own settings alone")
+	# Options, from the title, by keyboard
+	for i in 4:
+		t.press(KEY_DOWN)
+	t.press(KEY_ENTER)
+	var o := g.options
+	t.check(o.visible and o.page == OptionsUI.Page.OPTIONS and g.title.covered(), "OPTIONS opens from the title")
+	t.press(KEY_S)
+	t.press(KEY_LEFT)
+	t.press(KEY_A)
+	t.check(is_equal_approx(Settings.volume, 0.9) and absf(AudioServer.get_bus_volume_db(0) - linear_to_db(0.9)) < 0.01, "the volume goes down in steps, and is heard")
+	t.press(KEY_S)
+	t.press(KEY_RIGHT)
+	t.check(is_equal_approx(Settings.mouse, 1.1), "so does the mouse sensitivity")
+	t.press(KEY_S)
+	t.press(KEY_ENTER)
+	t.check(Settings.tips, "tool tips switch on")
+	Settings.tips = false
+	t.press(KEY_S)
+	t.press(KEY_ENTER)
+	t.check(o.page == OptionsUI.Page.CONTROLS, "on to the controls")
+	# Rebinding
+	_pick(o, "crank")
+	t.press(KEY_ENTER)
+	t.check(o.taking == "crank", "Enter waits for a new key")
+	t.press(KEY_F1)
+	t.check(o.taking == "crank" and o.note != "", "a key the game needs is refused")
+	t.press(KEY_T)
+	t.check(o.taking == "" and Settings.key("crank") == "T" and _sets_off(KEY_T, "crank") and not _sets_off(KEY_R, "crank"), "crank moves from R to T")
+	_pick(o, "tool_radar")
+	t.press(KEY_ENTER)
+	t.press(KEY_1)
+	t.check(Settings.key("tool_radar") == "1" and Settings.key("tool_lidar") == "2", "a key already in use swaps over")
+	_pick(o, "crouch")
+	t.press(KEY_ENTER)
+	_button(t, MOUSE_BUTTON_RIGHT)
+	t.check(Settings.main_code("crouch") == -MOUSE_BUTTON_RIGHT and Settings.codes("crouch").has(KEY_C), "a mouse button works too, and the spare key still does")
+	_pick(o, "interact")
+	t.press(KEY_ENTER)
+	t.press(KEY_C)
+	t.check(not Settings.codes("crouch").has(KEY_C) and _sets_off(KEY_C, "interact"), "unless the spare key is wanted for something else")
+	_pick(o, "sprint")
+	t.press(KEY_ENTER)
+	t.press(KEY_ESCAPE)
+	t.check(o.taking == "" and o.visible and Settings.key("sprint") == "Shift", "Esc gives up on it")
+	# Saved, and read back
+	var file := OS.get_temp_dir().path_join("detection-test-%d.cfg" % OS.get_process_id())
+	Settings.save(file)
+	var kept: Dictionary = Settings.keys.duplicate()
+	Settings.keys = {}
+	Settings.volume = 1.0
+	Settings.load_file(file)
+	t.check(Settings.keys == kept and kept.size() == 5 and is_equal_approx(Settings.volume, 0.9), "saved and loaded again")
+	var bad := ConfigFile.new()
+	bad.set_value("settings", "keys", {"crank": "what", "nonsense": 4, "left": KEY_ESCAPE, "right": KEY_L})
+	bad.set_value("settings", "volume", 90.0)
+	bad.save(file)
+	Settings.load_file(file)
+	t.check(Settings.keys == {"right": KEY_L} and Settings.volume == 1.0, "nonsense in the file is ignored")
+	DirAccess.remove_absolute(file)
+	o.choice = OptionsUI.ACTIONS.size()
+	t.press(KEY_ENTER)
+	t.check(Settings.keys.is_empty() and _sets_off(KEY_R, "crank") and _sets_off(KEY_UP, "forward"), "back to the defaults")
+	t.press(KEY_ESCAPE)
+	t.check(o.page == OptionsUI.Page.OPTIONS, "Esc goes back a page")
+	t.press(KEY_ESCAPE)
+	t.check(not o.visible and g.state == Game.State.MENU and g.title.choice == 4, "and back to the title")
+	Settings.mouse = 1.0
+	# The keys of the tools
+	await t.fresh()
+	var p := g.player
+	g.monster.set_physics_process(false)
+	var order: Array[int] = []
+	for i in 3:
+		t.press(KEY_Q)
+		order.append(p.tool)
+	t.check(order == [Player.Tool.RADAR, Player.Tool.FLASH, Player.Tool.LIDAR], "Q: radar, bypass board, and round to the lidar")
+	g.tracker_holder = p.peer_id
+	var by_key: Array[int] = []
+	for k: Key in [KEY_2, KEY_3, KEY_4, KEY_1, KEY_0]:
+		t.press(k)
+		by_key.append(p.tool)
+	t.check(by_key == [Player.Tool.RADAR, Player.Tool.FLASH, Player.Tool.TRACKER, Player.Tool.LIDAR, Player.Tool.LIDAR], "2 radar, 3 bypass board, 4 tracker, 1 lidar, and 0 nothing when alone")
+	# Paused
+	t.press(KEY_ESCAPE)
+	await _wait(t, 0.1)
+	t.check(g.paused and t.get_tree().paused and g.pause.visible, "Esc pauses")
+	t.press(KEY_2)
+	t.check(p.tool == Player.Tool.LIDAR, "no swapping tools meanwhile")
+	t.press(KEY_DOWN)
+	t.press(KEY_ENTER)
+	await _wait(t, 0.1)
+	t.check(o.page == OptionsUI.Page.OPTIONS and not g.pause.visible, "options from the pause menu")
+	t.press(KEY_ESCAPE)
+	await _wait(t, 0.1)
+	t.check(g.paused and g.pause.visible and not o.visible, "Esc comes back to it, still paused")
+	t.press(KEY_UP)
+	t.press(KEY_ENTER)
+	t.check(not g.paused and not t.get_tree().paused, "RESUME")
+	# Cards
+	Settings.tips = true
+	g.start()
+	g.monster.set_physics_process(false)
+	var before := g.run_time
+	await _wait(t, 0.4)
+	t.check(g.tips.at == 0 and g.tips.visible and t.get_tree().paused and g.run_time == before and not g.paused, "cards when a run begins, and the world waits")
+	t.press(KEY_ENTER)
+	await _wait(t, 0.3)
+	t.check(g.tips.at == 1, "Enter turns to the next")
+	t.press(KEY_ESCAPE)
+	await _wait(t, 0.1)
+	t.check(g.paused and not g.tips.visible, "you can pause on top of them")
+	t.press(KEY_ESCAPE)
+	await _wait(t, 0.1)
+	t.check(not g.paused and g.tips.visible and t.get_tree().paused, "and come back to them")
+	for i in 3:
+		t.press(KEY_ENTER)
+		await _wait(t, 0.3)
+	t.check(g.tips.at == -1 and not t.get_tree().paused, "four of them alone, then the world goes on")
+	g.start()
+	await _wait(t, 0.3)
+	t.press(KEY_BACKSPACE)
+	t.check(g.tips.at == -1 and Settings.tips and not t.get_tree().paused, "skip them all, this once")
+	g.start()
+	await _wait(t, 0.3)
+	t.press(KEY_N)
+	t.check(g.tips.at == -1 and not Settings.tips, "or never again")
+	g.start()
+	t.check(g.tips.at == -1 and not t.get_tree().paused, "and then there are none")
+	Settings.tips = true
+	g.tutorial = true
+	g.tips.start()
+	t.check(g.tips.at == -1, "nor in the tutorial")
+	g.tutorial = false
+	# In co-op nothing waits
+	g.players[2] = p
+	g.tips.start()
+	t.check(g.tips.at == 0 and not t.get_tree().paused and g.tips.count() == 5, "in co-op they do not stop the world, and there is one for the pinger")
+	g.tips.close()
+	g.players.erase(2)
+	Settings.tips = false
+	# Leaving
+	t.press(KEY_ESCAPE)
+	g.pause.choice = 3
+	t.press(KEY_ENTER)
+	await t.frames(2)
+	t.check(g.state == Game.State.MENU and not t.get_tree().paused and not g.paused and g.title.visible, "LEAVE TO MENU")
+
+static func _wait(t: Node, secs: float) -> void:
+	await t.get_tree().create_timer(secs, true).timeout
+
+static func _pick(o: OptionsUI, action: String) -> void:
+	for i in OptionsUI.ACTIONS.size():
+		if OptionsUI.ACTIONS[i][0] == action:
+			o.choice = i
+
+static func _button(t: Node, b: MouseButton) -> void:
+	for down: bool in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = b
+		e.pressed = down
+		t.get_viewport().push_input(e)
+
+static func _sets_off(k: Key, action: String) -> bool:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.pressed = true
+	return e.is_action_pressed(action)

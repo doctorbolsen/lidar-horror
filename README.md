@@ -1,4 +1,4 @@
-# Lidar Horror (prototype)
+# Detection
 
 First-person horror stealth in total darkness. Made with Godot 4.8.
 
@@ -7,9 +7,13 @@ First-person horror stealth in total darkness. Made with Godot 4.8.
 Download the version for your computer from the Releases page, unzip it and run it.
 You do not need Godot. Windows may warn that the publisher is unknown, because the
 game is not signed: choose More info, then Run anyway. On Linux, if it does not
-start, make it executable first: `chmod +x LidarHorror.x86_64`.
+start, make it executable first: `chmod +x Detection.x86_64`.
 
-Warning: the emergency lighting makes red lights flash for several seconds.
+F11 switches full screen on and off. The options menu has that too, with the volume,
+mouse sensitivity, tool tips and every key. What you choose is kept in `settings.cfg`,
+in the game's own folder of saved files.
+
+Warning: the emergency bypass board makes red lights flash for several seconds.
 
 ## Working on it
 
@@ -19,12 +23,41 @@ This needs Godot 4.8 (Godot 3 cannot open it). After downloading the source, run
 
 ## Co-op (up to 4 players)
 
-Everyone needs the same version of this project. One player presses H to host
-and shares an address shown on screen; the others press J and type it in.
+Everyone needs the same version of the game. One player chooses HOST CO-OP and
+shares an address shown on screen; the others choose JOIN CO-OP and type it in.
 This works directly on a home network. Over the internet the host must forward
 UDP port 24565, or everyone can use a VPN such as Tailscale.
 
+## The controls
+
+These are the keys to begin with; the CONTROLS page changes them.
+
+| Key | What it does |
+| --- | --- |
+| W A S D | Walk |
+| Shift / Ctrl | Sprint (loud) / crouch (silent) |
+| E | Interact; hold it to crank a blast door open |
+| 1, 2, 3 | Lidar, radar, emergency bypass board |
+| 4 | Tracker, once you have found it |
+| 0 | Pinger (co-op) |
+| Q | Next tool |
+| Left mouse | Use the tool |
+| R | Crank the lidar or the bypass board (noisy) |
+| Mouse wheel | Width of the lidar beam |
+
+## The tutorial
+
+A tiny fixed map that teaches the basics one step at a time, in about four minutes.
+Getting caught there only sends you back a little. `-- --tutorial` starts it directly.
+The steps are in `scripts/tutorial.gd` and the map in `scripts/tutorial_map.gd`.
+
 ## The entity
+
+It gets worse as you go. At first it keeps away and does not hunt at all. Then it is
+timid: it hears less, finds you only from close by, is slower than your sprint and
+soon gives up. Every panel destroyed makes it bolder, and it learns to leap, then
+to stalk, then to break doors down (you are told when). With one panel left it is at
+its worst. Whenever it finds somebody it rears up and screams before it attacks.
 
 It is blind. It finds anyone within a few metres by echo: less if you crouch, or
 have not moved for a moment. Light does not help it. It makes hardly any noise
@@ -33,16 +66,19 @@ full sweep within 32 m, stalking or not (and marks machinery just the same).
 
 It keeps mostly to the floor, but now and then takes to a wall or the ceiling, so
 scan up as well as ahead. It also leaps. When it hunches, step aside: it cannot
-turn in the air, and it needs a moment to get up again. Over a long straight run
-it is faster than you.
+turn in the air, and it needs a moment to get up again. Late in a run it is faster
+than you over a long straight.
+
+The last panel stuns it for four seconds. Then it races you to the exit, but
+adrenaline keeps you going: you can sprint without tiring until you are out.
 
 A speaker lures it if it is close enough to place the sound; further off it
 rampages instead. Leave one on for two minutes and it goes straight there from
 anywhere and destroys it.
 
-## The emergency lighting
+## The emergency bypass board
 
-Press 4 to hold the tool and click to overload the circuit. Every light in the
+Press 3 to hold it and click to overload the circuit. Every light in the
 building stutters and every speaker blares for five seconds. That stuns the entity
 wherever it is, and then it is enraged. Cranking the tool up again takes 25 seconds
 and is noisy. It does nothing once the exit is open.
@@ -56,10 +92,21 @@ and is noisy. It does nothing once the exit is open.
 
 ## The tracker
 
-Its chamber holds the remote for the collar it still wears. Press 5 to hold it and
+Its chamber holds the remote for the collar it still wears. Press 4 to hold it and
 click to set the collar off for five seconds, so everyone can hear exactly where
 the entity is. That enrages it, and after three uses it tears the collar off. In
 co-op, a dead player drops the remote. It does nothing once the exit is open.
+
+## Out of the run, and after it
+
+In co-op, once you are dead or out you see through a living teammate's eyes, with
+the dots their lidar has drawn. Click or press Q for the next one.
+
+Every run ends with its lidar map: only what was scanned, filling in as it did at
+the time, with your route and the entity's.
+
+Panels blink red while they hold. Hacked ones shine a steady green; ones the
+entity smashed are dark.
 
 ## Testing cheats (solo, or as the host)
 
@@ -72,27 +119,30 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/tuning.gd`: every balance number (speeds, noise radii, chances, timers)
 - `scripts/game.gd`: menus, networking, winning and losing
 - `scripts/title.gd`, `scripts/intro.gd`: the title screen and the opening scene
+- `scripts/settings.gd`: saved options and the default keys
+- `scripts/options_ui.gd`, `scripts/pause_ui.gd`, `scripts/tips_ui.gd`: options and controls, the pause menu, the cards about each tool
 - `scripts/outside.gd`: the forest beyond the hatch
 - `scripts/facility.gd`: building generation, puddles, smoke, lights
 - `scripts/furniture.gd`, `scripts/kit.gd`: every object in the building, modelled in code
 - `scripts/hack_ui.gd`: the six panel locks
 - `scripts/monster.gd`: entity behaviour
-- `scripts/entity_body.gd`, `shaders/flesh.gdshader`: how the entity looks and moves
+- `scripts/entity_body.gd`, `shaders/flesh.gdshader`: how the entity looks and moves (`SIZE` is how big it is)
 - `tools/make_entity.py`: sculpts the entity into `models/` (needs numpy)
 - `scripts/tracker.gd`: the tracker to pick up; its rules are in `scripts/game.gd`
 - `scripts/security_board.gd`, `scripts/board_ui.gd`: the office desk and its screen
-- `scripts/pressure_plate.gd`: floor sensors
+- `scripts/heavy.gd`: heavy plant and raw concrete: coolant tanks, the generator, ribs, cable trays
 - `scripts/ambience.gd`: background noises, only for show
 - `shaders/dread.gdshader`: tunnel vision
+- `scripts/run_log.gd`, `scripts/recap.gd`: what a run leaves behind, and the map made of it
 - `scripts/random_events.gd`: radio bursts, ghost echoes, light flickers, door faults
 - `scripts/blast_door.gd`: blast doors
 - `scripts/looks.gd`, `shaders/`: materials, fog, ambient occlusion and displacement (`displaced.gdshader`)
 - `scripts/puddle_mirror.gd`: puddle reflections
-- `tools/make_audio.py`: generates the placeholder sounds (needs numpy)
+- `tools/make_audio.py`: generates every sound; the entity's voice is at the end (needs numpy)
 
 ## Checks
 
 `tests/run.sh` runs everything, including a three-player co-op session.
-A finished build can be tried with `LidarHorror.x86_64 -- --start`, which skips the menu.
+A finished build can be tried with `Detection.x86_64 -- --start`, which skips the menu.
 Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.

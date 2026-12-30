@@ -23,6 +23,8 @@ var monster: Monster
 var events: RandomEvents
 var title := Title.new()
 var intro: Intro ## the opening scene, while it plays
+var tutorial := false ## this run is the tutorial map
+var lesson: Tutorial
 var skip_intro := false ## for the tests
 var room_tone: AudioStreamPlayer
 var quiet := 0.0 ## 1 while the building holds its breath
@@ -30,6 +32,9 @@ var parting := Transform3D() ## where you stood as you got out
 var hud := Hud.new()
 var hack := HackUI.new()
 var board := BoardUI.new()
+var pause := PauseUI.new()
+var options := OptionsUI.new()
+var tips := TipsUI.new() ## the cards about each tool, at the start of a run
 var address := LineEdit.new()
 var message := ""
 var message_left := 0.0
@@ -37,6 +42,10 @@ var menu_note := ""
 var run_time := 0.0
 var heartbeat := 0.0
 var dead_for := 0.0
+var watched: Player ## whose eyes you look through once you are out of the run
+var lost_sight := 0.0 ## seconds since the one you watched was caught, or left
+var record := RunLog.new()
+var recap := Recap.new()
 var net_tick := 0
 var broken := {} ## secondary system -> how often it has failed
 var cycling := {} ## airlocks part-way through a cycle (host only)
@@ -49,6 +58,8 @@ var tracker_left := 0.0 ## seconds the collar will go on sounding
 var fear := ColorRect.new() ## full-screen tunnel vision
 var grain := ColorRect.new() ## film grain, over the picture but under the HUD
 var dread := 0.0 ## 0 calm, 1 about to die
+var rush := 0.0 ## 1 once adrenaline has you, from the last panel until you are out
+var learned := -1 ## how many of its lessons the players have been told about; -1 during the grace period
 var jolt := 0.0 ## a short camera shake, fading
 var breathing: AudioStreamPlayer
 var kill_clock := -1.0 ## seconds since the entity grabbed you; below 0 if it has not
@@ -63,7 +74,6 @@ var sun := DirectionalLight3D.new()
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	_bind_keys()
 	var env := WorldEnvironment.new()
 	look_env = Looks.environment()
 	env.environment = look_env
@@ -98,7 +108,7 @@ func _ready() -> void:
 	# The scare is meant to be loud, not to hurt or crackle.
 	if AudioServer.get_bus_effect_count(0) == 0:
 		AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
-	for ui: Control in [title, hud, hack, board]:
+	for ui: Control in [title, hud, hack, board, recap, tips, pause, options]:
 		ui.set("game", self)
 		layer.add_child(ui)
 		ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -126,29 +136,8 @@ func _ready() -> void:
 	title.sync()
 	if "--start" in OS.get_cmdline_user_args(): # straight into a run, to try out a build
 		start.call_deferred()
-
-func _bind_keys() -> void:
-	var keys := {
-		"forward": [KEY_W, KEY_UP], "back": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
-		"sprint": [KEY_SHIFT], "crouch": [KEY_CTRL, KEY_C], "crank": [KEY_R], "interact": [KEY_E],
-		"tool_lidar": [KEY_1], "tool_radar": [KEY_2], "tool_pinger": [KEY_3], "tool_flash": [KEY_4], "tool_tracker": [KEY_5], "tool_swap": [KEY_Q], "pause": [KEY_ESCAPE],
-	}
-	for action: String in keys:
-		if InputMap.has_action(action):
-			continue
-		InputMap.add_action(action)
-		for k: Key in keys[action]:
-			var e := InputEventKey.new()
-			e.physical_keycode = k
-			InputMap.action_add_event(action, e)
-	var buttons := {"use_tool": MOUSE_BUTTON_LEFT, "spread_up": MOUSE_BUTTON_WHEEL_UP, "spread_down": MOUSE_BUTTON_WHEEL_DOWN}
-	for action: String in buttons:
-		if InputMap.has_action(action):
-			continue
-		InputMap.add_action(action)
-		var e := InputEventMouseButton.new()
-		e.button_index = buttons[action]
-		InputMap.action_add_event(action, e)
+	elif "--tutorial" in OS.get_cmdline_user_args():
+		start_tutorial.call_deferred()
 
 # --- Menus and lobby ---
 
@@ -193,20 +182,31 @@ func to_menu(note := "") -> void:
 	paused = false
 	state = State.MENU
 	menu_note = note
+	tutorial = false
 	title.sync()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 ## Host (or solo): start a run on a fresh map for everyone connected.
 func start() -> void:
+	tutorial = false
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		multiplayer.multiplayer_peer.refuse_new_connections = true
 	var ids := PackedInt32Array([1])
 	ids.append_array(multiplayer.get_peers())
 	_begin.rpc(randi(), ids, state in [State.MENU, State.LOBBY] and not skip_intro)
 
+## The small map that teaches the basics. Solo only.
+func start_tutorial() -> void:
+	tutorial = true
+	_begin(4, PackedInt32Array([1]), false)
+
 func _clear_world() -> void:
 	hack.close()
 	board.close()
+	tips.close()
+	recap.close()
+	record = RunLog.new()
+	watched = null
 	intro = null
 	quiet = 0.0
 	if not bright: # the opening scene may have been cut short with the lights on
@@ -215,10 +215,13 @@ func _clear_world() -> void:
 		remove_child(world)
 		world.queue_free()
 	world = null
+	lesson = null
 	players = {}
 	player = null
 	kill_clock = -1.0
 	dread = 0.0
+	rush = 0.0
+	learned = -1
 	jolt = 0.0
 	broken = {}
 	cycling = {}
@@ -237,6 +240,7 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool) -> void:
 	# Same seed, same building on every computer.
 	seed(map_seed)
 	facility = Facility.new()
+	facility.tutorial = tutorial
 	world.add_child(facility)
 	facility.build()
 	randomize()
@@ -261,7 +265,8 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool) -> void:
 	world.add_child(monster)
 	tracker_uses = Tuning.TRACKER_USES
 	var spot := facility.tracker_spot
-	_lay_tracker(spot if spot != Vector3.ZERO else facility.cell_pos(facility.lair) + Vector3(0.9, 0, 0.7))
+	if not tutorial:
+		_lay_tracker(spot if spot != Vector3.ZERO else facility.cell_pos(facility.lair) + Vector3(0.9, 0, 0.7))
 	events = RandomEvents.new()
 	events.game = self
 	world.add_child(events)
@@ -288,7 +293,13 @@ func _play_begins() -> void:
 	intro = null
 	state = State.PLAY
 	hush(false)
+	if tutorial:
+		lesson = Tutorial.new()
+		lesson.game = self
+		world.add_child(lesson)
+		return
 	say("The exit is sealed. Destroy %d lockdown panels." % panels_left, 6.0)
+	tips.start()
 
 ## Only the host can cut the opening short, so that everyone starts together.
 @rpc("authority", "call_local", "reliable")
@@ -328,6 +339,8 @@ func say(text: String, time := 4.0) -> void:
 	message_left = time
 
 func _unhandled_input(e: InputEvent) -> void:
+	if _switch_view(e):
+		return
 	if not (e is InputEventKey and e.pressed and not e.echo):
 		return
 	if _cheat_key(e.keycode):
@@ -336,14 +349,10 @@ func _unhandled_input(e: InputEvent) -> void:
 	var back: bool = e.is_action_pressed("pause")
 	match state:
 		State.MENU:
-			if title.controls:
-				pass
-			elif e.keycode == KEY_H:
+			if e.keycode == KEY_H:
 				host_game()
 			elif e.keycode == KEY_J:
 				ask_address()
-			elif e.keycode == KEY_X:
-				get_tree().quit()
 		State.INTRO:
 			if (enter or back or e.keycode == KEY_SPACE) and multiplayer.is_server():
 				get_viewport().set_input_as_handled()
@@ -356,26 +365,32 @@ func _unhandled_input(e: InputEvent) -> void:
 		State.PLAY:
 			if back and not player.busy:
 				set_paused(not paused)
-			elif paused and e.keycode == KEY_X:
-				to_menu()
 		State.DEAD, State.WON:
-			if enter and multiplayer.is_server():
+			if enter and multiplayer.is_server() and not tutorial:
 				start()
-			elif back:
+			elif back or enter and tutorial:
 				to_menu()
 
 ## Solo pauses the world. In co-op the entity does not wait for you.
 func set_paused(on: bool) -> void:
 	paused = on
-	get_tree().paused = on and not co_op()
+	pause.open()
+	freeze()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
+
+## The world stands still behind the menu and the tips, if you are alone in it.
+func still() -> bool:
+	return (paused or tips.holding()) and not co_op()
+
+func freeze() -> void:
+	get_tree().paused = still()
 
 # --- Every frame ---
 
 func _process(dt: float) -> void:
 	title.sync()
 	_look_up()
-	stillness = move_toward(stillness, 1.0 if in_dead_air() else 0.0, dt * 2.5)
+	stillness = move_toward(stillness, 1.0 if in_dead_air() or _watching_dead_air() else 0.0, dt * 2.5)
 	room_tone.volume_db = lerpf(-8.0, -70.0, maxf(quiet, stillness))
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("World"), lerpf(0.0, -70.0, stillness))
 	_feel_fear(dt)
@@ -383,12 +398,14 @@ func _process(dt: float) -> void:
 		_walk_away(dt)
 	if kill_clock >= 0.0:
 		_play_kill(dt)
-	if state != State.PLAY or (paused and not co_op()):
+	if state != State.PLAY or still():
 		return
 	run_time += dt
+	record.sample(self, dt)
 	message_left = maxf(0.0, message_left - dt)
 	overload_left = maxf(0.0, overload_left - dt)
 	_run_tracker(dt)
+	_warn_of_threat()
 	if not player.alive or player.escaped:
 		_spectate(dt)
 		return
@@ -402,29 +419,112 @@ func _process(dt: float) -> void:
 		if heartbeat <= 0.0 and kill_clock < 0.0:
 			heartbeat = 1.0
 			Sfx.play("heart", -17.0)
+	elif escaping:
+		if heartbeat <= 0.0 and kill_clock < 0.0:
+			heartbeat = Tuning.ADRENALINE_PULSE
+			Sfx.play("heart", maxf(-19.0, lerpf(-11.0, -28.0, d / Tuning.HEART_RANGE)), 1.15)
 	elif d < Tuning.HEART_RANGE and heartbeat <= 0.0 and kill_clock < 0.0:
 		heartbeat = lerpf(0.5, 1.2, d / Tuning.HEART_RANGE)
 		Sfx.play("heart", lerpf(-11.0, -28.0, d / Tuning.HEART_RANGE))
 	if escaping and player.global_position.z > Facility.GH * Facility.CELL + Tuning.WAY_OUT:
 		_player_out.rpc()
 
+## Say what the entity has just learned, once whatever is on screen has gone.
+func _warn_of_threat() -> void:
+	if message_left > 0.0 or tutorial or escaping or monster.threat_set >= 0.0 or monster.grace():
+		return
+	var now := 0
+	for t: float in [Tuning.THREAT_POUNCE, Tuning.THREAT_STALK, Tuning.THREAT_DOORS]:
+		now += 1 if monster.threat() >= t else 0
+	if now <= learned:
+		return
+	if now == 0:
+		say("Something has begun to move.", 4.0)
+	else:
+		var lessons: Array[String] = ["it leaps at people", "it stalks in silence", "it breaks down doors"]
+		say("IT IS GETTING WORSE. Now " + ", ".join(lessons.slice(maxi(0, learned), now)) + ".", 6.0)
+	learned = now
+	Sfx.play("far_screech%d" % (now % 3 + 1), -14.0, 0.85)
+
 func in_dead_air() -> bool:
 	return state == State.PLAY and player.alive and not player.escaped and facility.dead_air(player.global_position)
 
+# --- Watching the others, once you are out of the run ---
+
 func watching() -> Player:
-	var left := living()
-	return left[0] if not left.is_empty() else null
+	return watched
+
+func _watching_dead_air() -> bool:
+	return state == State.PLAY and watched != null and facility.dead_air(watched.global_position)
 
 func _spectate(dt: float) -> void:
 	dead_for += dt
-	var who := watching()
-	if who and (dead_for > Tuning.KILL_TIME + 0.6 or player.escaped):
-		player.cam.global_transform = who.cam.global_transform
+	if dead_for < (1.0 if player.escaped else Tuning.KILL_TIME + 0.6):
+		return
+	if kill_clock >= 0.0: # your own death is over: wash the blood out of your eyes
+		kill_clock = -1.0
+		dread = 0.0
+		if is_instance_valid(kill_lamp):
+			kill_lamp.queue_free()
+	var left := living()
+	if watched == null or watched not in left:
+		lost_sight += dt
+		if left.is_empty() or (watched != null and lost_sight < 1.5):
+			return # a moment to take in what happened to them
+		watch(left[0])
+	var cam := player.cam
+	cam.global_transform = cam.global_transform.interpolate_with(watched.cam.global_transform, 1.0 - exp(-22.0 * dt))
+
+## Look through somebody's eyes, and at what their lidar has drawn.
+func watch(who: Player) -> void:
+	if watched:
+		watched.body_mesh.visible = watched.alive and not watched.escaped
+	watched = who
+	lost_sight = 0.0
+	who.body_mesh.visible = false
+	player.cam.global_transform = who.cam.global_transform
+	player.lidar.load_dots(record.others.get(who.peer_id, PackedVector3Array()))
+
+## Click, or Q: look through the next teammate's eyes. Right click: the one before.
+func _switch_view(e: InputEvent) -> bool:
+	if state != State.PLAY or paused or watched == null or not e.is_pressed() or e.is_echo():
+		return false
+	var step := 0
+	if e.is_action("tool_swap") or (e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT):
+		step = 1
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_RIGHT:
+		step = -1
+	var left := living()
+	if step == 0 or left.is_empty():
+		return false
+	var next := left[posmod(left.find(watched) + step, left.size())]
+	if next != watched:
+		watch(next)
+		Sfx.play("swap", -20.0)
+	return true
+
+## Every dot of our own lidar, for the map at the end and for whoever is watching.
+func log_dot(p: Vector3, kind: int) -> void:
+	record.add(p, kind, run_time)
+	if co_op():
+		record.queue(p, kind)
+
+@rpc("any_peer", "call_remote", "reliable")
+func _dots_shared(data: PackedByteArray) -> void:
+	if state != State.PLAY and state != State.INTRO:
+		return
+	var id := multiplayer.get_remote_sender_id()
+	var dots := record.take(id, data, run_time)
+	if watched and watched.peer_id == id:
+		for p in dots:
+			player.lidar.add_dot(p)
 
 func _physics_process(_dt: float) -> void:
 	if state != State.PLAY or not co_op():
 		return
 	net_tick += 1
+	if net_tick % 12 == 0 and not record._queue.is_empty(): # 5 times a second
+		_dots_shared.rpc(record.packet())
 	if net_tick % 3 != 0: # 20 updates a second
 		return
 	if player.alive and not player.escaped:
@@ -597,14 +697,14 @@ func _hacked(index: int, success: bool) -> void:
 	if state != State.PLAY or facility.panels[index].dead:
 		return
 	if success:
-		_panel_down.rpc(index)
+		_panel_down.rpc(index, false)
 		return
 	_panel_failed.rpc(index)
 	NoiseBus.emit_noise(facility.panels[index].global_position, Tuning.NOISE_HACK_FAIL, true)
 	_maybe_break(Tuning.BREAK_CHANCE_HACK_FAIL)
 
 func entity_broke_panel(index: int) -> void:
-	_panel_down.rpc(index)
+	_panel_down.rpc(index, true)
 	_maybe_break(Tuning.BREAK_CHANCE_ENTITY)
 
 @rpc("authority", "call_local", "reliable")
@@ -612,10 +712,10 @@ func _panel_failed(index: int) -> void:
 	facility.panels[index].fail()
 
 @rpc("authority", "call_local", "reliable")
-func _panel_down(index: int) -> void:
+func _panel_down(index: int, smashed: bool) -> void:
 	if facility.panels[index].dead:
 		return
-	facility.panels[index].destroy()
+	facility.panels[index].destroy(smashed)
 	panels_left -= 1
 	if panels_left > 0:
 		say("Panel down. %d to go." % panels_left)
@@ -741,7 +841,7 @@ func _tracker_taken(by: int) -> void:
 	tracker_holder = by
 	if by == player.peer_id:
 		Sfx.play("pickup", -8.0)
-		say("A tracker for the collar round its neck. [5] to hold it.", 5.0)
+		say("A tracker for the collar round its neck. {tool_tracker} to hold it.".format(Settings.names()), 5.0)
 
 ## The local player pushes the button.
 func press_tracker() -> void:
@@ -795,7 +895,7 @@ func _tracker_dropped(pos: Vector3) -> void:
 # --- Secondary systems and faults ---
 
 func _maybe_break(chance: float) -> void:
-	if randf() >= chance:
+	if randf() >= chance or tutorial:
 		return
 	var options := ["sprinklers", "ventilation", "doors"]
 	if not events.lights_broken and not escaping:
@@ -849,7 +949,7 @@ func _gear_fault(kind: String) -> void:
 # --- Dying, escaping, leaving ---
 
 func catch_player(p: Player) -> void:
-	if god and p == player:
+	if (god or tutorial) and p == player:
 		_grab() # the whole scene, but you walk away from it
 		return
 	_lose_tracker(p)
@@ -861,6 +961,7 @@ func _player_caught(id: int) -> void:
 	var p: Player = players.get(id)
 	if p == null or not p.alive:
 		return
+	record.gone(p, false, run_time)
 	p.alive = false
 	p.remove_from_play()
 	if p != player:
@@ -898,7 +999,7 @@ func _play_kill(dt: float) -> void:
 	kill_clock += dt
 	var k := kill_clock
 	if k > Tuning.KILL_TIME:
-		if god and player.alive and player.busy and before <= Tuning.KILL_TIME:
+		if (god or tutorial) and player.alive and player.busy and before <= Tuning.KILL_TIME:
 			_let_go()
 		elif is_instance_valid(kill_lamp):
 			kill_lamp.queue_free()
@@ -914,25 +1015,33 @@ func _play_kill(dt: float) -> void:
 	var drawn := smoothstep(0.08, scream, k)
 	var strike := smoothstep(Tuning.KILL_BITE - 0.09, Tuning.KILL_BITE, k)
 	var mouth := monster.body.mouth()
-	var held := m.origin + ahead * lerpf(1.25, 1.02, drawn) + Vector3.UP * lerpf(1.62, 2.04, drawn)
-	held = held.lerp(mouth + ahead * 0.13, maxf(strike, monster.body.lunge(k) * 0.35))
+	var maw := monster.body.maw()
+	var held := maw.origin + ahead * lerpf(1.05, 0.80, drawn)
+	held.y = lerpf(kill_from.origin.y, maw.origin.y - 0.05, drawn) # lifted off your feet
+	held = held.lerp(maw.origin + ahead * 0.46, monster.body.lunge(k) * 0.6)
+	held = held.lerp(maw.origin - maw.basis.z * 0.15, strike) # and in you go
 	var rough := lerpf(0.004, 0.014, drawn) + 0.05 * smoothstep(scream, scream + 0.05, k) + 0.12 * (1.0 - smoothstep(0.0, 0.2, k))
 	held += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * rough
-	var at := monster.body.face().lerp(mouth, smoothstep(scream - 0.12, scream + 0.06, k))
+	var at := monster.body.face().lerp(mouth, 0.4 * (1.0 - smoothstep(scream - 0.12, scream + 0.06, k))).lerp(maw.origin + maw.basis.z * 0.3 - maw.basis.y * 0.05 * (1.0 - strike), smoothstep(scream - 0.05, scream + 0.1, k))
 	var want := Transform3D(Basis(), held).looking_at(at + Vector3(0.0001, 0, 0))
 	want.basis = want.basis * Basis(Vector3.BACK, sin(k * 11.0) * 0.08 * drawn + randf_range(-1, 1) * rough)
 	player.cam.global_transform = kill_from.interpolate_with(want, grabbed)
 	# A failing lamp somewhere: you only see it in pieces, until you see all of it.
 	var steady := smoothstep(scream - 0.05, scream, k)
 	var flutter := 1.0 if fmod(k * 17.0 + sin(k * 31.0), 1.0) > 0.35 else 0.3
-	kill_lamp.light_energy = grabbed * lerpf(1.7 * flutter, 3.6, steady)
-	kill_lamp.global_position = held + Vector3(0.25, -0.45, 0.0) - ahead * 0.05
+	kill_lamp.light_energy = grabbed * lerpf(1.7 * flutter, 3.2, steady)
+	kill_lamp.light_color = Color(1.0, 0.42, 0.34).lerp(Color(1.0, 0.66, 0.54), steady) # enough white to tell teeth from meat
+	kill_lamp.omni_range = lerpf(4.5, 2.0, steady) # it is all there is
+	kill_lamp.global_position = held + m.basis.x * 0.28 + Vector3(0, lerpf(-0.45, 0.10, steady), 0) - ahead * 0.05 # so it lights up the inside
 
 func _let_go() -> void:
 	kill_clock = -1.0
 	kill_lamp.queue_free()
 	player.busy = false
 	player.cam.transform = Transform3D(Basis(), Vector3(0, 1.6, 0))
+	if tutorial:
+		lesson.put_back()
+		return
 	monster.global_position = facility.cell_pos(facility.lair)
 	monster.state = Monster.S.WANDER
 	monster.target = monster.global_position
@@ -953,10 +1062,13 @@ func _feel_fear(dt: float) -> void:
 	else:
 		dread = move_toward(dread, want, dt * (0.9 if want > dread else 0.35))
 	jolt = move_toward(jolt, 0.0, dt * 0.9)
-	fear.visible = dread > 0.01 and state in [State.PLAY, State.DEAD]
+	var running := state == State.PLAY and escaping and player and player.alive and not player.escaped
+	rush = move_toward(rush, 1.0 if running else 0.0, dt * 0.8)
+	var sight := 1.0 - (1.0 - dread) * (1.0 - Tuning.ADRENALINE_SIGHT * rush) # never past the worst that fear can do
+	fear.visible = sight > 0.01 and state in [State.PLAY, State.DEAD]
 	grain.visible = state in [State.INTRO, State.PLAY, State.DEAD, State.WON]
 	var mat: ShaderMaterial = fear.material
-	mat.set_shader_parameter("dread", dread)
+	mat.set_shader_parameter("dread", sight)
 	mat.set_shader_parameter("blood", smoothstep(Tuning.KILL_BITE - 0.04, Tuning.KILL_BITE + 0.05, kill_clock))
 	var loud := dread > 0.08 and state == State.PLAY and kill_clock < 0.0
 	if loud != breathing.playing:
@@ -1006,6 +1118,7 @@ func _player_out() -> void:
 	var p: Player = players.get(multiplayer.get_remote_sender_id())
 	if p == null or p.escaped or not p.alive:
 		return
+	record.gone(p, true, run_time)
 	p.escaped = true
 	p.remove_from_play()
 	if co_op():
@@ -1026,6 +1139,8 @@ func _player_gone(id: int) -> void:
 	var p: Player = players.get(id)
 	if p:
 		say("Player %d disconnected." % p.number)
+		if watched == p:
+			watched = null
 		p.remove_from_play()
 		players.erase(id)
 		p.queue_free()
@@ -1044,10 +1159,12 @@ func _finish(won: bool) -> void:
 	board.close()
 	hud.end_time = 0.0
 	parting = player.cam.global_transform
-	if not player.escaped: # you did not make it, but somebody did
+	if not player.escaped or watched: # you did not make it, or went back in to watch the others
 		parting = Transform3D(Basis(Vector3.UP, PI), facility.outside.global_position + Vector3(0, 1.6, Outside.TUNNEL + 1.0))
 	for s in facility.speakers:
 		s.set_on(false)
+	if not tutorial:
+		recap.prepare(record, won)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 ## You got out: a few more steps into the snow, and then you stop and look up.

@@ -41,6 +41,14 @@ func _ready() -> void:
 		await get_tree().create_timer(0.15).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(out.path_join("model_%s.png" % v[0]))
+	# The face shut, close to
+	body.fury = 0.0
+	for i in 30:
+		body.walk(0.0, 0.016, false, false)
+	cam.look_at_from_position(body.face() - body.skel.global_basis.z * 0.0 + Vector3(0.25, 0.1, -0.8), body.face())
+	await get_tree().create_timer(0.15).timeout
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(out.path_join("model_shut.png"))
 	# On all fours
 	body.wants_up = false
 	body.kill = -1.0
@@ -75,4 +83,15 @@ func _ready() -> void:
 		body.walk(0.0, 0.016, true, false)
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(out.path_join("model_kill%d.png" % int(t * 100)))
+	for t: float in [0.3, 0.4, 0.45, 0.6, 0.8]:
+		for i in 3:
+			body.kill = t
+			body.walk(0.0, 0.0, true, false)
+		var at := body.face()
+		var fwd := -(body.skel.global_transform * body.skel.get_bone_global_pose(body.bone.head)).basis.orthonormalized().z
+		for v: Array in [["front", fwd * 0.95], ["side", (fwd + Vector3(1.0, 0.3, 0)).normalized() * 1.1]]:
+			cam.look_at_from_position(at + v[1], at)
+			await get_tree().create_timer(0.1).timeout
+			await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_png(out.path_join("model_open%d_%s.png" % [int(t * 100), v[0]]))
 	get_tree().quit()

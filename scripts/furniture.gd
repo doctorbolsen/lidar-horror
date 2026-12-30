@@ -59,8 +59,6 @@ static func _call(kind: String, k: Kit, rng: RandomNumberGenerator, v: int) -> v
 		"pump": _pump(k)
 		"column": _column(k)
 		"counter": _counter(k, v)
-		"cryo": _cryo(k, v)
-		"generator": _generator(k)
 		"pilaster": _pilaster(k)
 		"niche": _niche(k)
 		"ducts": _ducts(k)
@@ -82,6 +80,7 @@ static func _call(kind: String, k: Kit, rng: RandomNumberGenerator, v: int) -> v
 		"portal": _portal(k)
 		"console": _console(k, v)
 		"chair": _chair(k, Vector3.ZERO, 0.0)
+		_: Heavy.build(kind, k, rng, v)
 
 # Shared looks
 static func _white() -> Material: return Looks.paint(Color(0.72, 0.74, 0.75), 0.35)
@@ -176,7 +175,7 @@ static func _island(k: Kit, rng: RandomNumberGenerator) -> void:
 	for mat: Material in twin._parts:
 		var p: Array = twin._parts[mat]
 		var x := Transform3D(Basis(Vector3.UP, PI))
-		k._add(mat, x * (p[0] as PackedVector3Array), x * (p[1] as PackedVector3Array), p[2], p[3])
+		k._add(mat, x * (p[0] as PackedVector3Array), x * (p[1] as PackedVector3Array), p[2], p[3], p[4])
 	k.solid_box(Vector3(0, 0.46, 0), Vector3(1.94, 0.92, 1.04))
 	for x: float in [-0.9, 0.9]:
 		k.box(Vector3(x, 1.3, 0), Vector3(0.05, 0.8, 0.05), _steel())
@@ -212,8 +211,8 @@ static func _lockers(k: Kit, _rng: RandomNumberGenerator) -> void:
 
 static func _gurney(k: Kit) -> void:
 	k.box(Vector3(0, 0.80, 0.42), Vector3(1.9, 0.05, 0.64), _steel(), true)
-	k.box(Vector3(-0.12, 0.87, 0.42), Vector3(1.6, 0.11, 0.58), Looks.paint(Color(0.10, 0.22, 0.26), 0.55), false, Basis(), 0.04)
-	k.box(Vector3(0.78, 0.98, 0.42), Vector3(0.42, 0.11, 0.56), Looks.paint(Color(0.10, 0.22, 0.26), 0.55), false, Basis(Vector3.BACK, 0.7), 0.04)
+	k.box(Vector3(-0.12, 0.87, 0.42), Vector3(1.6, 0.11, 0.58), Looks.paint(Color(0.10, 0.17, 0.18), 0.82), false, Basis(), 0.04)
+	k.box(Vector3(0.78, 0.98, 0.42), Vector3(0.42, 0.11, 0.56), Looks.paint(Color(0.10, 0.17, 0.18), 0.82), false, Basis(Vector3.BACK, 0.7), 0.04)
 	for z: float in [0.14, 0.70]:
 		k.pipe(Vector3(-0.75, 1.06, z), Vector3(0.45, 1.06, z), 0.014, _steel())
 		for x: float in [-0.75, -0.15, 0.45]:
@@ -355,6 +354,13 @@ static func _pump(k: Kit) -> void:
 		k.ring(Vector3(-0.72 + i * 0.12, 0.55, 0), 0.35, 0.014, _steel(), side)
 	k.cyl(Vector3(0.45, 0.55, 0), 0.42, 0.34, _white(), true, side, -1.0, 24)
 	k.cyl(Vector3(0.1, 0.55, 0), 0.07, 0.4, _steel(), false, side)
+	for x: float in [0.28, 0.62]: # bolted flanges on the volute
+		for i in 8:
+			var a := i * TAU / 8
+			k.cyl(Vector3(x, 0.55 + cos(a) * 0.36, sin(a) * 0.36), 0.026, 0.05, _steel(), false, side, -1.0, 6)
+	for z: float in [-0.42, 0.42]:
+		for x: float in [-0.8, 0.8]:
+			k.cyl(Vector3(x, 0.17, z), 0.035, 0.05, _steel(), false, Basis(), -1.0, 6)
 	k.pipe(Vector3(0.45, 0.9, 0), Vector3(0.45, 3.0, 0), 0.1, _pale(), true)
 	k.pipe(Vector3(0.6, 0.55, 0), Vector3(0.9, 0.55, 0), 0.1, _pale())
 	k.pipe(Vector3(0.9, 0.55, 0), Vector3(0.9, 0.0, 0), 0.1, _pale())
@@ -385,7 +391,7 @@ static func _desk(k: Kit, v: int) -> void:
 	_monitor(k, Vector3(0.1, 0.763, -0.15), 0.0)
 	_monitor(k, Vector3(-0.52, 0.763, -0.1), 0.45)
 	k.box(Vector3(0.1, 0.775, 0.17), Vector3(0.42, 0.02, 0.14), _dark())
-	k.box(Vector3(0.45, 0.768, 0.12), Vector3(0.21, 0.008, 0.297), _white(), false, Basis(Vector3.UP, 0.3), 0.0)
+	k.box(Vector3(0.45, 0.768, 0.12), Vector3(0.21, 0.008, 0.297), Looks.paint(Color(0.66, 0.66, 0.62), 0.85), false, Basis(Vector3.UP, 0.3), 0.0)
 	k.cyl(Vector3(0.68, 0.81, -0.1), 0.04, 0.09, _teal(), false, Basis(), -1.0, 12)
 	_chair(k, Vector3(0.2, 0, 0.62), 0.5 + v)
 
@@ -494,71 +500,6 @@ static func _subject(k: Kit) -> void:
 		k.pipe(foot + Vector3.UP * 1.25, way * 0.55 + Vector3.UP * 1.2, 0.022, _dark())
 	k.solid_box(Vector3(0, 0.65, -0.1), Vector3(1.0, 1.3, 1.1))
 
-# --- Coolant ---
-
-static func _cryo(k: Kit, v: int) -> void:
-	var r := 0.62
-	var skin := Looks.frost() if v != 1 else _white()
-	# Finely divided, so the frost can really push it out of shape
-	var body := CylinderMesh.new()
-	body.top_radius = r
-	body.bottom_radius = r
-	body.height = 1.7
-	body.radial_segments = 56
-	body.rings = 40
-	k._place(body.get_mesh_arrays(), Transform3D(Basis(), Vector3(0, 1.2, 0)), skin)
-	var dome := SphereMesh.new()
-	dome.radial_segments = 56
-	dome.rings = 28
-	for y: float in [2.05, 0.35]:
-		k._place(dome.get_mesh_arrays(), Transform3D(Basis.from_scale(Vector3(r * 2, 0.5, r * 2)), Vector3(0, y, 0)), skin)
-	for y: float in [0.75, 1.65]:
-		k.ring(Vector3(0, y, 0), r + 0.01, 0.028, _steel())
-	for i in 4:
-		var d := Vector3(cos(i * PI / 2 + 0.78), 0, sin(i * PI / 2 + 0.78)) * 0.48
-		k.pipe(d, d + Vector3.UP * 0.4, 0.045, _steel())
-	k.pipe(Vector3(0, 2.25, 0), Vector3(0, 3.0, 0), 0.07, _steel())
-	k.ring(Vector3(0, 2.45, 0), 0.1, 0.025, _steel())
-	k.pipe(Vector3(0.3, 2.2, 0), Vector3(0.3, 2.7, 0), 0.025, _steel())
-	k.box(Vector3(0, 1.25, r + 0.05), Vector3(0.36, 0.44, 0.06), _dark())
-	k.box(Vector3(0, 1.36, r + 0.085), Vector3(0.24, 0.09, 0.008), Looks.dead_glass())
-	_gauge(k, Vector3(-0.08, 1.15, r + 0.09))
-	_valve(k, Vector3(0, 0.7, r + 0.16), 0.11)
-	k.solid_box(Vector3(0, 0.3, 0), Vector3(0.9, 0.6, 0.9))
-	var s := CylinderShape3D.new()
-	s.radius = r + 0.03
-	s.height = 2.4
-	k.solids.append([s, Transform3D(Basis(), Vector3(0, 1.3, 0))])
-
-# --- The generator: three storeys of it, from the pit to the roof ---
-
-static func _generator(k: Kit) -> void:
-	k.cyl(Vector3(0, -5.2, 0), 3.0, 1.6, _dark(), true, Basis(), 2.7, 40)
-	k.cyl(Vector3(0, -2.0, 0), 1.75, 5.0, _pale(), true, Basis(), -1.0, 40)
-	k.cyl(Vector3(0, 1.55, 0), 2.35, 2.1, _white(), true, Basis(), -1.0, 48)
-	k.cyl(Vector3(0, 0.35, 0), 1.75, 0.3, _steel(), false, Basis(), 2.35, 48)
-	k.cyl(Vector3(0, 2.8, 0), 2.35, 0.4, _pale(), false, Basis(), 1.5, 48)
-	k.cyl(Vector3(0, 5.0, 0), 1.2, 4.2, _pale(), true, Basis(), -1.0, 32)
-	for y: float in [0.62, 2.46]:
-		k.ring(Vector3(0, y, 0), 2.36, 0.09, _teal(), Basis(), 48)
-	for i in 14: # copper windings, seen through slots
-		var a := i * TAU / 14
-		var t := Basis(Vector3.UP, -a)
-		k.box(t * Vector3(2.36, 1.55, 0), Vector3(0.1, 1.3, 0.32), _dark(), false, t)
-		for j in 6:
-			k.box(t * Vector3(2.4, 1.05 + j * 0.2, 0), Vector3(0.06, 0.1, 0.28), Looks.paint(Color(0.50, 0.21, 0.07), 0.3, 0.8), false, t, 0.02)
-		if i % 2 == 0:
-			k.box(t * Vector3(2.42, 0.86, 0.0), Vector3(0.03, 0.03, 0.2), _dark(), false, t, 0.0)
-	for i in 8:
-		var a := i * TAU / 8 + 0.2
-		var d := Vector3(cos(a), 0, sin(a))
-		k.pipe(d * 1.95 + Vector3.DOWN * 5.0, d * 1.95 + Vector3.UP * 0.3, 0.13, _steel() if i % 2 else _orange())
-		k.pipe(d * 1.35 + Vector3.UP * 2.8, d * 1.35 + Vector3.UP * 7.0, 0.09, _steel())
-	for y in 6:
-		k.ring(Vector3(0, 3.4 + y * 0.55, 0), 1.24, 0.07, _dark(), Basis(), 36)
-	for y in 5:
-		k.ring(Vector3(0, -4.0 + y * 0.8, 0), 1.8, 0.08, _steel(), Basis(), 40)
-
 # --- What breaks up the hallway walls. Nothing sticks out more than 0.4 m ---
 
 static func _pilaster(k: Kit) -> void: # a rib that runs up the wall and along the ceiling
@@ -607,6 +548,11 @@ static func _fusebox(k: Kit) -> void:
 	k.box(Vector3(0.02, 1.45, 0.27), Vector3(0.03, 0.18, 0.03), _dark())
 	k.box(Vector3(-0.42, 1.78, 0.258), Vector3(0.2, 0.18, 0.006), _yellow())
 	k.box(Vector3(0.55, 1.5, 0.08), Vector3(0.4, 0.55, 0.16), _dark(), true)
+	for i in 5: # louvres
+		k.box(Vector3(-0.3, 1.02 + i * 0.04, 0.26), Vector3(0.5, 0.018, 0.02), _dark(), false, Basis(Vector3.RIGHT, 0.5), 0.003)
+	for y: float in [1.05, 1.85]: # hinges
+		k.cyl(Vector3(-0.70, y, 0.26), 0.02, 0.14, _steel(), false, Basis(), -1.0, 8)
+	_heads(k, Vector3(-0.64, 2.0, 0.26), Vector3(0.04, 2.0, 0.26), 4, _steel(), 0.013)
 	for i in 6:
 		k.box(Vector3(0.45 + (i % 2) * 0.18, 1.66 - (i / 2) * 0.16, 0.17), Vector3(0.06, 0.07, 0.03), _red() if i == 3 else _pale())
 	for x: float in [-0.55, -0.3, -0.05, 0.55]:
@@ -623,9 +569,9 @@ static func _handrail(k: Kit) -> void:
 	k.pipe(Vector3(-1.75, 0.92, 0.1), Vector3(1.75, 0.92, 0.1), 0.028, _steel())
 	for x: float in [-1.5, -0.5, 0.5, 1.5]:
 		k.box(Vector3(x, 0.9, 0.05), Vector3(0.05, 0.05, 0.1), _steel())
-	k.box(Vector3(0.6, 1.75, 0.02), Vector3(1.1, 0.7, 0.03), _white()) # notice board
+	k.box(Vector3(0.6, 1.75, 0.02), Vector3(1.1, 0.7, 0.03), Looks.paint(Color(0.20, 0.17, 0.13), 0.85)) # notice board
 	for i in 5:
-		k.box(Vector3(0.22 + (i % 3) * 0.34, 1.88 - (i / 3) * 0.3, 0.04), Vector3(0.21, 0.27, 0.004), _pale() if i % 2 else _yellow(), false, Basis(Vector3.BACK, (i - 2) * 0.03), 0.0)
+		k.box(Vector3(0.22 + (i % 3) * 0.34, 1.88 - (i / 3) * 0.3, 0.04), Vector3(0.21, 0.27, 0.004), Looks.paint([Color(0.50, 0.38, 0.08), Color(0.50, 0.54, 0.56)][i % 2], 0.85), false, Basis(Vector3.BACK, (i - 2) * 0.03), 0.0)
 
 ## A heavy frame where a hallway squeezes down into a service tunnel.
 static func _portal(k: Kit) -> void:
@@ -650,77 +596,162 @@ static func _frame(k: Kit) -> void: # lines a 2 m doorway; does not narrow it
 
 # --- The exit ---
 
-static func _bulkhead(k: Kit) -> void:
-	var steel := Looks.metal(Color(0.34, 0.36, 0.37))
-	for x: float in [-1.7, 1.7]:
-		k.box(Vector3(x, 1.5, 0), Vector3(0.6, 3.0, 0.5), steel, true, Basis(), 0.03)
-	k.box(Vector3(0, 2.92, 0), Vector3(3.0, 0.2, 0.5), steel, true, Basis(), 0.03)
-	for x: float in [-1.0, 1.0]: # corners, to round the opening off
-		k.box(Vector3(x * 1.22, 2.62, 0), Vector3(0.9, 0.42, 0.46), steel, true, Basis(Vector3.BACK, -x * 0.78), 0.03)
-		k.box(Vector3(x * 1.25, 0.16, 0), Vector3(0.62, 0.3, 0.46), steel, false, Basis(Vector3.BACK, x * 0.6), 0.03)
-	k.ring(Vector3(0, 1.42, -0.2), 1.46, 0.12, _yellow(), Basis(Vector3.RIGHT, PI / 2), 48)
-	for i in 16:
-		var a := i * TAU / 16
-		k.cyl(Vector3(cos(a) * 1.46, 1.42 + sin(a) * 1.46, -0.31), 0.045, 0.05, _dark(), false, Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
-	k.box(Vector3(0, 2.93, -0.27), Vector3(0.7, 0.13, 0.04), Looks.paint(Color(0.03, 0.22, 0.10), 0.4))
-	for x: float in [-1.75, 1.75]:
-		k.box(Vector3(x, 1.5, -0.27), Vector3(0.16, 0.5, 0.05), _red())
+const RAMS := [Vector2(1, 0.62), Vector2(1, -0.62), Vector2(-1, 0.62), Vector2(-1, -0.62)] ## side, height
 
-static func _hatch(k: Kit) -> void: # origin on the hinge
-	var steel := Looks.metal(Color(0.30, 0.32, 0.33))
-	var face := Basis(Vector3.RIGHT, PI / 2)
-	k.cyl(Vector3(1.4, 0, 0), 1.36, 0.34, steel, true, face, -1.0, 48)
-	k.cyl(Vector3(1.4, 0, -0.2), 1.12, 0.1, _pale(), false, face, -1.0, 48)
-	k.ring(Vector3(1.4, 0, -0.18), 1.24, 0.06, _steel(), face, 48)
-	k.cyl(Vector3(1.4, 0, -0.27), 0.34, 0.08, _steel(), false, face, -1.0, 28)
-	for i in 8: # stiffeners
-		var a := i * TAU / 8 + PI / 8
-		k.box(Vector3(1.4 + cos(a) * 0.73, sin(a) * 0.73, -0.255), Vector3(0.68, 0.11, 0.07), _teal(), false, Basis(Vector3.BACK, a))
-	for y: float in [-0.6, 0.6]:
-		k.cyl(Vector3(0, y, -0.05), 0.11, 0.42, _steel())
-		k.box(Vector3(0.2, y, -0.12), Vector3(0.45, 0.24, 0.1), _steel())
+## Raw slab steel, the ribs on it, and what little paint there is.
+static func _slab() -> Material: return Looks.metal(Color(0.37, 0.375, 0.37), -100.0, 0.55)
+static func _rib() -> Material: return Looks.metal(Color(0.22, 0.228, 0.225), -100.0, 0.4)
+static func _rod() -> Material: return Looks.metal(Color(0.62, 0.63, 0.62), -100.0, 1.0)
+static func _ochre() -> Material: return Looks.metal(Color(0.62, 0.45, 0.10), -100.0, 0.0)
+static func _stencil() -> Material: return Looks.metal(Color(0.72, 0.71, 0.65), -100.0, 0.0)
+
+## Hexagon heads along a line, facing -Z (or +Z).
+static func _heads(k: Kit, from: Vector3, to: Vector3, n: int, mat: Material, r := 0.026) -> void:
+	for i in n:
+		k.cyl(from.lerp(to, i / float(maxi(1, n - 1))), r, 0.03, mat, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
+
+## Poured concrete, a cast steel lining to close against, and sockets for the rams.
+static func _bulkhead(k: Kit) -> void:
+	var stone := Looks.concrete(Color(0.42, 0.41, 0.39))
+	var lining := _slab()
+	var rib := _rib()
+	var rod := _rod()
+	for x: float in [-1.0, 1.0]:
+		k.box(Vector3(x * 1.7, 1.5, 0), Vector3(0.6, 3.0, 0.5), stone, true, Basis(), 0.03)
+		k.box(Vector3(x * 1.36, 1.41, -0.17), Vector3(0.2, 2.82, 0.22), lining, false, Basis(), 0.02)
+		k.box(Vector3(x * 1.55, 1.41, -0.268), Vector3(0.22, 2.82, 0.036), rib, false, Basis(), 0.008) # flange over the joint
+		_heads(k, Vector3(x * 1.60, 0.16, -0.295), Vector3(x * 1.60, 2.62, -0.295), 10, rod)
+		k.box(Vector3(x * 1.42, 0.24, -0.29), Vector3(0.34, 0.48, 0.012), Looks.metal(Color(0.2, 0.2, 0.19), 1.0, 0.0), false, Basis(), 0.003) # hazard stripes, down where the boots are
+	k.box(Vector3(0, 2.91, 0), Vector3(3.0, 0.22, 0.5), stone, true, Basis(), 0.03)
+	k.box(Vector3(0, 2.75, -0.17), Vector3(2.6, 0.16, 0.22), lining, false, Basis(), 0.02)
+	k.box(Vector3(0, 2.86, -0.268), Vector3(3.32, 0.2, 0.036), rib, false, Basis(), 0.008)
+	k.box(Vector3(0, 0.065, -0.17), Vector3(2.6, 0.13, 0.24), lining, false, Basis(), 0.02) # sill
+	for r: Vector2 in RAMS: # sockets
+		k.box(Vector3(r.x * 1.38, 1.42 + r.y, -0.21), Vector3(0.2, 0.34, 0.26), rib, false, Basis(), 0.03)
+		for y: float in [-0.12, 0.12]:
+			_heads(k, Vector3(r.x * 1.38, 1.42 + r.y + y, -0.345), Vector3(r.x * 1.38, 1.42 + r.y + y, -0.345), 1, rod, 0.03)
+	k.box(Vector3(0, 2.74, -0.24), Vector3(0.34, 0.2, 0.24), rib, false, Basis(), 0.03)
+	for y: float in [-0.95, 0.95]: # hinge seats
+		k.box(Vector3(-1.56, 1.42 + y, 0.16), Vector3(0.3, 0.52, 0.3), rib, false, Basis(), 0.03)
+	k.box(Vector3(0.0, 2.87, -0.292), Vector3(0.62, 0.15, 0.012), Looks.metal(Color(0.04, 0.17, 0.10), -100.0, 0.0), false, Basis(), 0.003)
+	k.text(Vector3(0, 2.87, -0.30), "EXIT", 0.12, _stencil(), Basis(Vector3.UP, PI))
+	for x: float in [-1.8, 1.8]: # lamp cages, dark for years
+		k.box(Vector3(x, 2.3, -0.27), Vector3(0.12, 0.26, 0.06), rib, false, Basis(), 0.012)
+		k.box(Vector3(x, 2.3, -0.31), Vector3(0.075, 0.2, 0.05), Looks.metal(Color(0.20, 0.03, 0.02), -100.0, 0.0), false, Basis(), 0.02)
+		for y: float in [-0.06, 0.0, 0.06]:
+			k.box(Vector3(x, 2.3 + y, -0.325), Vector3(0.1, 0.008, 0.05), rod, false, Basis(), 0.002)
+
+## Thirty centimetres of steel. The origin is on the hinge; -Z is the inside.
+static func _hatch(k: Kit) -> void:
+	var slab := _slab()
+	var rib := _rib()
+	var rod := _rod()
+	var c := Vector3(1.4, 0, 0)
+	k.box(c, Vector3(2.66, 2.66, 0.34), slab, true, Basis(), 0.045)
+	for side: float in [-1.0, 1.0]: # -1 the inside
+		var z := side * 0.17
+		var foot := Looks.metal(Color(0.22, 0.228, 0.225), -0.98, 0.3)
+		k.box(c + Vector3(0, 1.12, z), Vector3(2.4, 0.18, 0.07), rib, false, Basis(), 0.012)
+		k.box(c + Vector3(0, -1.12, z), Vector3(2.4, 0.18, 0.07), foot, false, Basis(), 0.012)
+		for x: float in [-1.12, 1.12]:
+			k.box(c + Vector3(x, 0, z), Vector3(0.17, 2.06, 0.07), rib, false, Basis(), 0.012)
+			_heads(k, c + Vector3(x, -0.98, side * 0.215), c + Vector3(x, 0.98, side * 0.215), 9, rod)
+		for y: float in [-1.12, 1.12]:
+			_heads(k, c + Vector3(-1.12, y, side * 0.215), c + Vector3(1.12, y, side * 0.215), 10, rod)
+	# Inside: the rams that hold it, worked from one gearbox
+	for y: float in [-0.98, -0.28, 0.28, 0.98]:
+		k.box(c + Vector3(0, y, -0.195), Vector3(2.08, 0.05, 0.10), rib, false, Basis(), 0.008)
+	for r: Vector2 in RAMS:
+		var barrel := c + Vector3(r.x * 0.72, r.y, -0.27)
+		k.cyl(barrel, 0.105, 0.52, Looks.metal(Color(0.26, 0.27, 0.22), -100.0, 0.15), false, Basis(Vector3.BACK, PI / 2), -1.0, 20)
+		for x: float in [-0.25, 0.25]:
+			k.cyl(barrel + Vector3(x, 0, 0), 0.125, 0.06, rib, false, Basis(Vector3.BACK, PI / 2), -1.0, 20)
+			k.box(barrel + Vector3(x * 0.55, 0, 0.05), Vector3(0.07, 0.32, 0.12), rib, false, Basis(), 0.012)
+		k.pipe(barrel + Vector3(-r.x * 0.18, -signf(r.y) * 0.09, -0.02), c + Vector3(r.x * 0.36, r.y * 0.45, -0.26), 0.018, _dark()) # hose
+	for y: float in [-0.9, 0.9]:
+		k.box(c + Vector3(0, y, -0.24), Vector3(0.22, 0.24, 0.14), rib, false, Basis(), 0.02) # guides for the two upright bars
+	k.box(c + Vector3(0, 0, -0.22), Vector3(0.86, 0.86, 0.12), rib, false, Basis(), 0.03)
+	k.box(c + Vector3(0, 0, -0.285), Vector3(0.70, 0.70, 0.03), slab, false, Basis(), 0.01)
+	for y: float in [-0.29, 0.29]:
+		_heads(k, c + Vector3(-0.29, y, -0.305), c + Vector3(0.29, y, -0.305), 5, rod, 0.02)
+	k.text(c + Vector3(0.74, 0.05, -0.176), "SITE 9", 0.15, _stencil(), Basis(Vector3.UP, PI))
+	k.text(c + Vector3(0.74, -0.08, -0.176), "MAIN LOCK", 0.08, _stencil(), Basis(Vector3.UP, PI))
+	k.text(c + Vector3(-0.74, 0.05, -0.176), "KEEP CLEAR", 0.08, _ochre(), Basis(Vector3.UP, PI))
+	k.text(c + Vector3(-0.74, -0.05, -0.176), "OF THE RAMS", 0.07, _ochre(), Basis(Vector3.UP, PI))
+	# Outside: nothing to hold on to
+	for y: float in [-0.7, 0.0, 0.7]:
+		k.box(c + Vector3(0, y, 0.21), Vector3(2.08, 0.13, 0.12), rib, false, Basis(), 0.014)
+	k.text(c + Vector3(0, 0.35, 0.177), "SITE 9", 0.36, _stencil())
+	k.text(c + Vector3(0, -0.35, 0.177), "NO ENTRY", 0.22, _stencil())
+	for y: float in [-0.95, 0.95]: # hinges
+		k.cyl(Vector3(0, y, 0), 0.13, 0.50, rib, false, Basis(), -1.0, 20)
+		k.cyl(Vector3(0, y, 0), 0.075, 0.62, rod, false, Basis(), -1.0, 14)
+		k.box(Vector3(0.28, y, 0.19), Vector3(0.62, 0.34, 0.08), rib, false, Basis(), 0.014)
 
 static func _hatch_wheel(k: Kit) -> void:
 	var face := Basis(Vector3.RIGHT, PI / 2)
-	k.ring(Vector3(0, 0, -0.1), 0.42, 0.035, _red(), face, 32)
+	var iron := Looks.metal(Color(0.25, 0.07, 0.045), -100.0, 0.0) # red lead, mostly worn off
+	k.ring(Vector3(0, 0, -0.08), 0.29, 0.02, iron, face, 32)
 	for i in 3:
-		k.box(Vector3(0, 0, -0.1), Vector3(0.84, 0.045, 0.045), _red(), false, Basis(Vector3.BACK, i * PI / 3))
-	k.cyl(Vector3(0, 0, -0.04), 0.08, 0.2, _steel(), false, face)
+		k.box(Vector3(0, 0, -0.07), Vector3(0.56, 0.05, 0.022), iron, false, Basis(Vector3.BACK, i * PI / 3), 0.006)
+	k.cyl(Vector3(0, 0, -0.03), 0.065, 0.15, _rod(), false, face, -1.0, 6)
 
+## The rods that run out into the frame. Shrunk a little, they are drawn.
 static func _hatch_bolts(k: Kit) -> void:
-	for i in 8:
-		var a := i * TAU / 8
-		k.pipe(Vector3(cos(a), sin(a), 0) * 0.9 + Vector3(0, 0, -0.27), Vector3(cos(a), sin(a), 0) * 1.5 + Vector3(0, 0, -0.27), 0.065, _steel())
+	for r: Vector2 in RAMS:
+		k.pipe(Vector3(r.x * 0.9, r.y, -0.27), Vector3(r.x * 1.42, r.y, -0.27), 0.062, _rod())
+	for y: float in [-1.0, 1.0]:
+		k.box(Vector3(0, y * 0.93, -0.27), Vector3(0.11, 0.94, 0.06), _rod(), false, Basis(), 0.01)
 
 # --- Things the player uses ---
 
-static func _battery(k: Kit) -> void:
-	for x: float in [-0.08, 0.08]:
-		k.cyl(Vector3(x, 0, 0), 0.07, 0.24, _dark(), false, Basis(), -1.0, 18)
-		k.cyl(Vector3(x, 0.02, 0), 0.072, 0.1, _yellow(), false, Basis(), -1.0, 18)
-		k.cyl(Vector3(x, 0.135, 0), 0.025, 0.03, _steel(), false, Basis(), -1.0, 10)
-	k.box(Vector3(0, -0.1, 0), Vector3(0.32, 0.04, 0.17), _pale())
+static func _battery(k: Kit) -> void: # a traction cell in a steel cradle
+	k.box(Vector3(0, -0.005, 0), Vector3(0.29, 0.20, 0.15), _dark(), false, Basis(), 0.012)
+	for i in 5: # ribbed case
+		k.box(Vector3(-0.104 + i * 0.052, -0.02, 0), Vector3(0.012, 0.15, 0.164), _dark(), false, Basis(), 0.004)
+	k.box(Vector3(0, 0.03, 0), Vector3(0.296, 0.045, 0.172), _yellow(), false, Basis(), 0.004)
+	k.box(Vector3(0, -0.115, 0), Vector3(0.32, 0.025, 0.18), _steel(), false, Basis(), 0.004)
+	for x: float in [-0.152, 0.152]:
+		k.box(Vector3(x, -0.02, 0), Vector3(0.012, 0.2, 0.05), _steel(), false, Basis(), 0.003)
+	for x: float in [-0.09, 0.09]: # terminals and their clamps
+		k.cyl(Vector3(x, 0.11, 0), 0.02, 0.04, _steel(), false, Basis(), -1.0, 8)
+		k.box(Vector3(x, 0.103, 0.02), Vector3(0.05, 0.014, 0.06), _red() if x > 0.0 else _dark(), false, Basis(), 0.003)
+	k.pipe(Vector3(-0.045, 0.095, 0), Vector3(-0.045, 0.13, 0), 0.007, _steel())
+	k.pipe(Vector3(0.045, 0.095, 0), Vector3(0.045, 0.13, 0), 0.007, _steel())
+	k.pipe(Vector3(-0.05, 0.13, 0), Vector3(0.05, 0.13, 0), 0.009, _dark()) # handle
 	k.box(Vector3(0, 0.075, 0.075), Vector3(0.05, 0.03, 0.012), Looks.glow(Color(0.1, 0.55, 0.15)), false, Basis(), 0.0)
 	k.solid_box(Vector3.ZERO, Vector3(0.32, 0.26, 0.18))
 
-static func _panel(k: Kit) -> void:
-	k.box(Vector3.ZERO, Vector3(0.82, 1.02, 0.2), _yellow(), true, Basis(), 0.04)
-	k.box(Vector3(0, 0, 0.1), Vector3(0.72, 0.92, 0.05), _dark(), false, Basis(), 0.03)
-	k.box(Vector3(-0.06, 0.2, 0.13), Vector3(0.46, 0.34, 0.03), _pale())
+static func _panel(k: Kit) -> void: # a cast box, bolted to the wall
+	var cast := Looks.paint(Color(0.17, 0.18, 0.175), 0.6)
+	k.box(Vector3.ZERO, Vector3(0.82, 1.02, 0.2), cast, true, Basis(), 0.03)
+	for y: float in [-0.485, 0.485]: # what is left of the yellow
+		k.box(Vector3(0, y, 0.075), Vector3(0.83, 0.07, 0.07), _yellow(), false, Basis(), 0.008)
+	k.box(Vector3(0, 0, 0.1), Vector3(0.72, 0.88, 0.05), _dark(), false, Basis(), 0.012)
+	for x: float in [-0.33, 0.33]:
+		_heads(k, Vector3(x, -0.40, 0.13), Vector3(x, 0.40, 0.13), 5, _steel(), 0.014)
+	k.box(Vector3(-0.06, 0.2, 0.13), Vector3(0.46, 0.34, 0.03), _pale(), false, Basis(), 0.006)
 	k.screen(Vector3(-0.06, 0.2, 0.147), Vector2(0.4, 0.28), Looks.crt(Color(0.32, 0.10, 0.04), 5.0, 1.0))
+	k.box(Vector3(-0.06, 0.385, 0.155), Vector3(0.48, 0.02, 0.08), _steel(), false, Basis(), 0.004) # hood
 	for i in 12:
-		k.box(Vector3(-0.22 + (i % 3) * 0.09, -0.1 - (i / 3) * 0.085, 0.135), Vector3(0.07, 0.065, 0.03), _steel(), false, Basis(), 0.01)
-	k.box(Vector3(0.18, -0.2, 0.15), Vector3(0.16, 0.26, 0.07), _red(), false, Basis(), 0.02)
+		k.box(Vector3(-0.22 + (i % 3) * 0.09, -0.1 - (i / 3) * 0.085, 0.135), Vector3(0.07, 0.065, 0.03), _steel(), false, Basis(), 0.008)
+	k.box(Vector3(0.18, -0.2, 0.15), Vector3(0.16, 0.26, 0.07), _red(), false, Basis(), 0.01)
 	k.box(Vector3(0.18, -0.14, 0.21), Vector3(0.05, 0.16, 0.06), _steel())
-	for x: float in [-0.28, 0.0, 0.28]:
+	for x: float in [-0.28, 0.0, 0.28]: # conduit, with its glands
 		k.pipe(Vector3(x, 0.5, 0), Vector3(x, 1.68, 0), 0.028, _steel())
+		k.cyl(Vector3(x, 0.54, 0), 0.045, 0.06, _dark(), false, Basis(), -1.0, 6)
 	k.solid_box(Vector3(0, 0, 0.1), Vector3(0.8, 1.0, 0.16))
 
-static func _horn(k: Kit) -> void:
+static func _horn(k: Kit) -> void: # a siren: pressed steel, and a guard over the mouth
 	var face := Basis(Vector3.RIGHT, PI / 2)
-	k.box(Vector3(0, 0, -0.04), Vector3(0.24, 0.3, 0.14), _pale(), false, Basis(), 0.02)
+	k.box(Vector3(0, 0, -0.05), Vector3(0.25, 0.31, 0.13), Looks.paint(Color(0.17, 0.18, 0.175), 0.6), false, Basis(), 0.012)
+	for y: float in [-0.12, 0.12]:
+		_heads(k, Vector3(-0.09, y, 0.02), Vector3(0.09, y, 0.02), 2, _steel(), 0.013)
 	k.cyl(Vector3(0, 0, 0.12), 0.07, 0.26, _orange(), false, face, 0.24, 24)
-	k.ring(Vector3(0, 0, 0.25), 0.24, 0.018, _orange(), face, 28)
+	k.ring(Vector3(0, 0, 0.25), 0.24, 0.012, _steel(), face, 28)
+	k.ring(Vector3(0, 0, 0.255), 0.13, 0.006, _steel(), face, 20)
+	for i in 3:
+		k.box(Vector3(0, 0, 0.255), Vector3(0.47, 0.010, 0.010), _steel(), false, Basis(Vector3.BACK, i * PI / 3), 0.002)
 	k.cyl(Vector3(0, 0, 0.16), 0.05, 0.12, _dark(), false, face, -1.0, 14)
 	k.pipe(Vector3(0, 0.12, -0.05), Vector3(0, 0.6, -0.05), 0.018, _steel())
 	k.solid_box(Vector3(0, 0, 0.06), Vector3(0.45, 0.45, 0.36))

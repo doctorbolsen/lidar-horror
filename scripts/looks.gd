@@ -31,19 +31,33 @@ static func concrete(tint: Color) -> ShaderMaterial:
 	m.set_shader_parameter("tint", tint)
 	return m
 
-static func metal(paint: Color, stripes_below := -100.0) -> ShaderMaterial:
-	var m := _shader("metal")
+## Heavy steel under a thin coat of paint, or none (`bare`). It may move about.
+static func metal(paint: Color, stripes_below := -100.0, bare := 0.35) -> ShaderMaterial:
+	var m := _shader("grit")
 	m.set_shader_parameter("noise_tex", noise())
 	m.set_shader_parameter("paint", paint)
+	m.set_shader_parameter("rough", 0.5)
+	m.set_shader_parameter("bare", bare)
 	m.set_shader_parameter("stripes_below", stripes_below)
 	return m
 
 static var _paints := {}
 
-## Smooth paint, plastic, rubber, glass... One material per look, shared by all.
-static func paint(color: Color, rough := 0.45, metal_share := 0.0) -> StandardMaterial3D:
-	var key := [color, rough, metal_share]
+## Paint, plastic, steel, glass... One material per look, shared by all. It is
+## worn and dirty, except for what is wet or see-through (below 0.2 rough) and what
+## has no surface to speak of (above 0.9). Wood and card (from 0.8) only get dirty.
+## `held` is for things that move: the wear stays put on them.
+static func paint(color: Color, rough := 0.45, metal_share := 0.0, held := false) -> Material:
+	var key := [color, rough, metal_share, held]
 	if not _paints.has(key):
+		if color.a >= 1.0 and rough >= 0.2 and rough <= 0.9:
+			var g := metal(color, -100.0, 1.0 if metal_share > 0.5 else 0.0)
+			g.set_shader_parameter("rough", rough)
+			g.set_shader_parameter("still", 0.0 if held else 1.0)
+			var plastic := color.get_luminance() < 0.08 and metal_share < 0.5 # black things are rubber, not steel
+			g.set_shader_parameter("wear", 0.0 if rough >= 0.8 else (0.45 if plastic else 1.0))
+			_paints[key] = g
+			return g
 		var m := StandardMaterial3D.new()
 		m.albedo_color = color
 		m.roughness = rough
@@ -54,7 +68,7 @@ static func paint(color: Color, rough := 0.45, metal_share := 0.0) -> StandardMa
 	return _paints[key]
 
 ## A screen with the power off.
-static func dead_glass() -> StandardMaterial3D:
+static func dead_glass() -> Material:
 	return paint(Color(0.006, 0.008, 0.009), 0.08)
 
 ## Something that shows in the dark: lamps, dials, screens.

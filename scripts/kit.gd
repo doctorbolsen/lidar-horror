@@ -4,40 +4,50 @@ extends RefCounted
 ## with a surface per material, plus the simple shapes that make it solid.
 
 static var _round := {} ## primitive meshes already generated
-var _parts := {} ## material -> [vertices, normals, uvs, indices]
+var _parts := {} ## material -> [vertices, normals, uvs, indices, second uvs]
 var solids: Array[Array] = [] ## [shape, transform]
 
-func _add(mat: Material, v: PackedVector3Array, n: PackedVector3Array, uv: PackedVector2Array, index: PackedInt32Array) -> void:
+func _add(mat: Material, v: PackedVector3Array, n: PackedVector3Array, uv: PackedVector2Array, index: PackedInt32Array, uv2 := PackedVector2Array()) -> void:
 	if not _parts.has(mat):
-		_parts[mat] = [PackedVector3Array(), PackedVector3Array(), PackedVector2Array(), PackedInt32Array()]
+		_parts[mat] = [PackedVector3Array(), PackedVector3Array(), PackedVector2Array(), PackedInt32Array(), PackedVector2Array()]
 	var p: Array = _parts[mat]
 	var base: int = p[0].size()
 	p[0].append_array(v)
 	p[1].append_array(n)
 	p[2].append_array(uv)
+	if uv2.is_empty():
+		uv2.resize(v.size())
+	p[4].append_array(uv2)
 	for i in index:
 		p[3].append(base + i)
 
-## A box with its edges shaved off, so light catches them.
+## A box with its edges shaved off, so light catches them. Its UVs tell the grit
+## shader where those edges are.
 func box(at: Vector3, size: Vector3, mat: Material, solid := false, turn := Basis(), bevel := 0.014) -> void:
 	var h := size / 2
 	var b := minf(bevel, minf(h.x, minf(h.y, h.z)) * 0.6)
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
 	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
 	var index := PackedInt32Array()
 	var corner := func(s: Vector3, axis: int) -> Vector3: # on the face of `axis`, set in on the others
 		var c := (h - Vector3.ONE * b) * s
 		c[axis] = h[axis] * s[axis]
 		return c
-	var face := func(points: Array, out: Vector3) -> void:
+	var face := func(points: Array, out: Vector3, axis := -1) -> void:
 		var first := v.size()
 		if (points[1] - points[0]).cross(points[2] - points[0]).dot(out) > 0.0:
 			points.reverse() # clockwise is the front
 		for i in points.size():
 			v.append(points[i])
 			n.append(out.normalized())
-			uv.append([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)][i])
+			if axis < 0: # all of it is edge
+				uv.append(Vector2.ZERO)
+				uv2.append(Vector2.ONE * 1e-5)
+			else:
+				uv.append(Vector2(points[i][(axis + 1) % 3], points[i][(axis + 2) % 3]))
+				uv2.append(Vector2(h[(axis + 1) % 3] - b, h[(axis + 2) % 3] - b))
 		for i in range(1, points.size() - 1):
 			index.append_array([first, first + i, first + i + 1])
 	for a in 3:
@@ -53,7 +63,7 @@ func box(at: Vector3, size: Vector3, mat: Material, solid := false, turn := Basi
 				points.append(corner.call(s, a))
 			var out := Vector3()
 			out[a] = sa
-			face.call(points, out)
+			face.call(points, out, a)
 			for sj: float in [-1.0, 1.0]: # the shaved edge between faces a and j
 				var s0 := Vector3()
 				s0[a] = sa
@@ -70,7 +80,7 @@ func box(at: Vector3, size: Vector3, mat: Material, solid := false, turn := Basi
 				var s := Vector3(sx, sy, sz)
 				face.call([corner.call(s, 0), corner.call(s, 1), corner.call(s, 2)], s)
 	var x := Transform3D(turn, at)
-	_add(mat, x * v, Transform3D(turn) * n, uv, index)
+	_add(mat, x * v, Transform3D(turn) * n, uv, index, uv2)
 	if solid:
 		solid_box(at, size, turn)
 
@@ -141,6 +151,18 @@ func screen(at: Vector3, size: Vector2, mat: Material, turn := Basis()) -> void:
 		return m)
 	_place(arrays, Transform3D(turn * Basis.from_scale(Vector3(size.x, size.y, 1.0)), at), mat)
 
+## Stencilled words facing +Z, `tall` metres high.
+func text(at: Vector3, words: String, tall: float, mat: Material, turn := Basis()) -> void:
+	var arrays := _primitive("text " + words, func() -> Mesh:
+		var m := TextMesh.new()
+		m.text = words
+		m.font_size = 32
+		m.pixel_size = 1.0 / 32.0
+		m.depth = 0.0
+		m.curve_step = 4.0
+		return m)
+	_place(arrays, Transform3D(turn * Basis.from_scale(Vector3(tall, tall, 1.0)), at), mat)
+
 ## A splinter of something flat, seen from both sides.
 func shard(a: Vector3, b: Vector3, c: Vector3, mat: Material) -> void:
 	var n := (c - a).cross(b - a).normalized()
@@ -157,6 +179,7 @@ func mesh() -> ArrayMesh:
 		a[Mesh.ARRAY_VERTEX] = p[0]
 		a[Mesh.ARRAY_NORMAL] = p[1]
 		a[Mesh.ARRAY_TEX_UV] = p[2]
+		a[Mesh.ARRAY_TEX_UV2] = p[4]
 		a[Mesh.ARRAY_INDEX] = p[3]
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 		m.surface_set_material(m.get_surface_count() - 1, mat)

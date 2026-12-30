@@ -58,27 +58,65 @@ const PINGER_DOT_LIFE := 10.0
 
 const TOOL_SWAP_TIME := 0.8
 
+# --- Threat: how dangerous the entity is, from 0 (a new run) to 1 (one panel left) ---
+## Everything written as Vector2(calm, late) slides from the first number to the
+## second as the threat rises. Losing panels is what raises it; time adds a little.
+## Above 1, the curve makes most of the change come late.
+const THREAT_CURVE := 1.5
+const THREAT_TIME := 0.2
+const THREAT_TIME_FULL := 900.0 ## seconds until that little is all there
+## Until this many seconds in, or the first panel falls, it keeps its distance and
+## does not hunt: it only notices who it touches. Overloading the lights or setting
+## off its collar ends that at once.
+const GRACE_TIME := 75.0
+const GRACE_DISTANCE := 32.0 ## metres of corridor it tries to keep from everybody
+## What it learns, and at what threat. With 5 panels that is one thing per panel.
+const THREAT_POUNCE := 0.25
+const THREAT_STALK := 0.5
+const THREAT_DOORS := 0.7 ## before this, a closed blast door stops a hunt
+
 # --- Entity ---
-const ENTITY_WANDER_SPEED := 1.9
-const ENTITY_SLOW := 2.0
-const ENTITY_FAST := 5.2
-const ENTITY_SEARCH_FAST := 3.6
-## A chase starts just under your sprint (5.0) and passes it after 2.7 seconds.
-## Your stamina lasts 6, so a straight race is lost: break away early, turn a
-## corner, or make it leap and miss (see below), which costs it about 3 m on a sprinter.
-const ENTITY_CHASE_SPEED := 4.4
-const ENTITY_CHASE_GAIN := 0.22 ## metres per second, every second
-const ENTITY_CHASE_TOP := 6.2
+const ENTITY_WANDER_SPEED := Vector2(1.5, 1.9)
+## Going to look at a noise: not angry, and at its angriest.
+const ENTITY_SLOW := Vector2(1.6, 2.0)
+const ENTITY_FAST := Vector2(3.0, 5.2)
+const ENTITY_SEARCH_FAST := Vector2(2.2, 3.6)
+## Seconds it looks around after losing you or finding nothing, and how many more if angry.
+const SEARCH_TIME := Vector2(3.0, 5.0)
+const SEARCH_TIME_ANGRY := Vector2(2.0, 7.0)
+## It hears this share of the distances listed under Noise, and each noise makes it
+## this much of the usual angrier.
+const HEARING := Vector2(0.7, 1.0)
+const ANGER := Vector2(0.4, 1.0)
+## How far from the noise it goes to look, in cells.
+const HEARING_ASTRAY := Vector2(2.4, 0.0)
+## The most a sight of you, the lidar or a rage can anger it.
+const ANGER_TOP := Vector2(0.5, 1.0)
+## It rears up and screams before it comes at you. For this long it neither moves
+## nor grabs, so there is always a moment to run.
+const CHASE_WARNING := Vector2(1.8, 0.4)
+## Found again within this many seconds, you only get half of that.
+const CHASE_WARNED := 6.0
+## Early on a chase is slower than your sprint (5.0), and it soon gives up. Late in
+## a run it starts just under it and passes it after 2.7 seconds. Your stamina lasts
+## 6, so then a straight race is lost: break away early, turn a corner, or make it
+## leap and miss (see below), which costs it about 3 m on a sprinter.
+const ENTITY_CHASE_SPEED := Vector2(3.2, 4.4)
+const ENTITY_CHASE_GAIN := Vector2(0.03, 0.22) ## metres per second, every second
+const ENTITY_CHASE_TOP := Vector2(3.6, 6.0)
+## Seconds before it tires of a chase, and how long it then leaves everybody alone.
+const CHASE_LIMIT := Vector2(7.0, 45.0)
+const CHASE_TIRED := Vector2(10.0, 3.0)
 ## Once the exit is open it holds one speed instead.
 const ENTITY_ESCAPE_CHASE := 4.8
 const ENTITY_TO_EXIT := 4.2
 const ENTITY_RAMPAGE_SPEED := 6.2
 ## Seconds for a full aggression bar to calm down to nothing.
-const ENTITY_CALM_TIME := 100.0
+const ENTITY_CALM_TIME := Vector2(35.0, 100.0)
 ## It is blind. Every few seconds it clicks, and the echo finds people this close:
 ## further the angrier it is, less if you crouch or did not move since the last one.
-const CLICK_CALM := 1.7
-const CLICK_ANGRY := 0.9
+const CLICK_CALM := Vector2(2.4, 1.7)
+const CLICK_ANGRY := Vector2(1.4, 0.9)
 const CLICK_CHASE := 0.3
 ## Hardly any of those clicks can be heard, and only from close by: finding it is
 ## the radar's job. Seconds between audible ones, idle and in a chase.
@@ -86,26 +124,25 @@ const CLICK_HEARD := Vector2(18.0, 40.0)
 const CLICK_HEARD_CHASE := Vector2(1.6, 3.2)
 ## Seconds before it will screech again.
 const SCREECH_REST := 25.0
-const ECHO_CALM := 5.0
-const ECHO_ANGRY := 7.0
+const ECHO_CALM := Vector2(3.0, 5.0)
+const ECHO_ANGRY := Vector2(4.2, 6.8)
 const ECHO_CROUCHED := 0.6
 const ECHO_STILL := 0.75
 ## Once it is chasing you it is harder to shake off.
-const ECHO_CHASE := 6.0
-const ECHO_CHASE_CROUCHED := 3.2
+const ECHO_CHASE := Vector2(4.6, 6.0)
+const ECHO_CHASE_CROUCHED := Vector2(2.2, 3.2)
 ## With the exit open.
 const ECHO_ESCAPE := 11.0
 ## Between clicks, and while stalking (when it does not click at all).
 const CLOSE_TOUCH := 1.9
 const CLOSE_STALK := 3.2
-const LOSE_SIGHT_TIME := 3.0
+const LOSE_SIGHT_TIME := Vector2(1.5, 3.0)
 const KILL_RANGE := 1.3
 ## Chance that an idle wander drifts towards the player's part of the map.
-const WANDER_BIAS := 0.45
+const WANDER_BIAS := Vector2(0.05, 0.45)
 ## Chance that it wanders to a security office instead.
 const WANDER_OFFICE := 0.25
-## Every panel lost makes it worse. With all but the last gone it never calms
-## below this much aggression.
+## It never calms below this much aggression, times the threat.
 const MENACE_AGGRESSION := 0.45
 
 # --- Leaping: it hunches, flies in a straight line, and needs a moment to get up ---
@@ -133,12 +170,11 @@ const SURFACE_HIGH := Vector2(7.0, 15.0)
 const STALK_RANGE := 40.0
 const STALK_SPEED := 2.6
 const STALK_TIME := 32.0
-## Seconds between stalks: with every panel up, and with only one left.
-const STALK_REST := 60.0
-const STALK_REST_LATE := 28.0
+## Seconds between stalks.
+const STALK_REST := Vector2(80.0, 30.0)
 
 # --- It feels the lidar: beams on its body add up, and fade at this rate ---
-const SCAN_LIMIT := 24.0
+const SCAN_LIMIT := Vector2(60.0, 24.0)
 const SCAN_FADE := 3.0
 
 # --- Speakers (measured along the corridors, not through walls) ---
@@ -215,8 +251,6 @@ const BATTERIES := 9
 const MACHINES := 3
 ## Stretches of hallway squeezed into a tunnel.
 const TUNNELS := 4
-## Rooms with pressure plates, reported on one office's board.
-const SENSOR_ROOMS := 4
 ## Seconds between background noises. They are only for show.
 const AMBIENT_MIN := 16.0
 const AMBIENT_MAX := 45.0
@@ -231,12 +265,18 @@ const DREAD_ZOOM := 8.0
 ## Your own heart only speaks up when it is this close.
 const HEART_RANGE := 8.0
 ## Being caught: seconds from the grab to the full scream, to the bite, and until it is over.
+## Its head splits open at the scream and shuts round yours at the bite.
 const KILL_SCREAM := 0.42
-const KILL_BITE := 0.95
-const KILL_TIME := 2.1
+const KILL_BITE := 1.2
+const KILL_TIME := 2.4
 ## Film grain over the picture, 0 for none.
 const FILM_GRAIN := 0.075
-const ESCAPE_HEAD_START := 6.0
+## The last panel stuns it for this long, wherever it is. Then it goes for the exit.
+const ESCAPE_STUN := 4.0
+## Until you are out you cannot tire, and your sight closes in a little, as if from
+## this much fear (0 to 1, compare DREAD_TUNNEL). Real fear comes on top.
+const ADRENALINE_SIGHT := 0.18
+const ADRENALINE_PULSE := 0.46 ## seconds between heartbeats
 ## Metres past the hatch before you are out: through the tunnel, onto the snow.
 const WAY_OUT := 7.0
 
@@ -244,6 +284,6 @@ const WAY_OUT := 7.0
 const TRACKER_USES := 3
 const TRACKER_TIME := 5.0
 ## Being blared at enrages it: for this long it is faster and hears further.
-const RAGE_TIME := 15.0
-const RAGE_SPEED := 1.2
-const RAGE_ECHO := 1.5
+const RAGE_TIME := Vector2(7.0, 15.0)
+const RAGE_SPEED := Vector2(1.0, 1.2)
+const RAGE_ECHO := Vector2(1.1, 1.4)

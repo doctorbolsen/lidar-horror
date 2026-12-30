@@ -103,8 +103,14 @@ void fragment() {
 	skin = mix(skin, mix(vec3(0.38, 0.35, 0.29) * (0.7 + 0.5 * flake.x), vec3(0.15, 0.085, 0.065), split * 0.8), dry * 0.5);
 	skin *= 1.0 + clamp(height * 420.0, -0.6, 0.2); // dirt sits in the folds
 	skin *= mix(vec3(0.16, 0.07, 0.065), vec3(1.0), smoothstep(0.10, 0.85, open));
+	// Inside the head: raw, ridged and dripping
+	float raw = (1.0 - COLOR.a) * (1.0 - bone);
+	float ridge = bumps(rest * vec3(70.0, 260.0, 90.0)) * 0.6 + bumps(rest * 420.0) * 0.4;
+	vec3 meat = mix(vec3(0.030, 0.003, 0.004), vec3(0.20, 0.022, 0.020), ridge * smoothstep(0.05, 0.8, open));
+	meat = mix(meat, vec3(0.16, 0.085, 0.075), 0.5 * smoothstep(0.55, 0.75, bumps(rest * 85.0 + 3.0))); // pale gristle
 	vec3 col = mix(skin, vec3(0.014, 0.011, 0.011) * (0.6 + 0.9 * blotch), rot);
 	col = mix(col, vec3(0.34, 0.27, 0.16) * mix(0.35, 1.0, fine) * (0.6 + 0.6 * bumps(rest * vec3(160.0, 40.0, 160.0))), bone);
+	col = mix(col, meat, raw);
 	ALBEDO = col;
 	// Dead skin does not shine. A few patches weep, and the rot is wet in places.
 	float weep = smoothstep(0.66, 0.74, bumps(rest * 13.0 + 21.0) * 0.7 + bumps(rest * 70.0) * 0.3) * (1.0 - dry);
@@ -113,7 +119,8 @@ void fragment() {
 	float slick = smoothstep(0.52, 0.70, bumps(rest * 34.0 + 5.0) * 0.6 + bumps(rest * 130.0) * 0.4);
 	rough = mix(rough, mix(0.78, 0.24, slick), rot * (1.0 - bone));
 	rough = mix(rough, 0.45 + 0.35 * fine, bone);
-	SPECULAR = mix(mix(0.16, 0.45, max(weep, rot * slick)), 0.4, bone);
+	rough = mix(rough, 0.16 + 0.30 * ridge, max(raw, bone * (1.0 - COLOR.a)));
+	SPECULAR = mix(mix(0.16, 0.45, max(max(weep, raw), rot * slick)), 0.4, bone);
 	AO = open * (1.0 + clamp(height * 260.0, -0.45, 0.0));
 	AO_LIGHT_AFFECT = 0.7;
 	// Tilt the surface by the relief, looked up one pixel across and one down

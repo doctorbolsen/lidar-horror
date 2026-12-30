@@ -336,7 +336,7 @@ static func hatch(parent: Node3D, at: Vector3) -> Array[Node3D]:
 	Furniture.dress(door, "hatch")
 	var wheel := Node3D.new()
 	door.add_child(wheel)
-	wheel.position = Vector3(1.4, 0, -0.34)
+	wheel.position = Vector3(1.4, 0, -0.32)
 	Furniture.dress(wheel, "hatch_wheel")
 	var bolts := Node3D.new()
 	door.add_child(bolts)

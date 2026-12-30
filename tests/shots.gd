@@ -34,7 +34,11 @@ func _ready() -> void:
 	AudioServer.set_bus_mute(0, true)
 	g.skip_intro = true
 	add_child(g)
-	await call("_" + OS.get_cmdline_user_args()[1])
+	var part := OS.get_cmdline_user_args()[1]
+	if has_method("_" + part):
+		await call("_" + part)
+	else: # tests/view_<name>.gd, with a static func run(t) that uses t.g, t.snap, t.stand...
+		await load("res://tests/view_%s.gd" % part).run(self)
 	get_tree().quit()
 
 func office(f: Facility) -> Rect2i:
@@ -141,7 +145,7 @@ func _kill() -> void:
 	g.monster.global_position = start + Vector3(0.2, 0, -1.2)
 	g.monster.set_physics_process(true)
 	g.catch_player(g.player)
-	for t: float in [0.06, 0.15, 0.3, 0.45, 0.55, 0.65, 0.8, 0.9, 0.95]:
+	for t: float in [0.06, 0.15, 0.3, 0.37, 0.42, 0.45, 0.5, 0.6, 0.75, 0.9, 1.05, 1.13, 1.18, 1.22, 1.28]:
 		while g.kill_clock < t:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
@@ -172,12 +176,11 @@ func _new() -> void:
 		await begin()
 	var f := g.facility
 	var third := f.boards[2]
-	f.plates[0].quiet_for = 5.0
 	g.break_system("ventilation")
 	g.message_left = 0
 	g.open_board(third)
 	await wait(5.5)
-	await snap("board_sensors")
+	await snap("board_third")
 	g.board.close()
 	var room := f.cell_pos(f.cell_of(third.global_position))
 	g.player.global_position = room

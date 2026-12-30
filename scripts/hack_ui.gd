@@ -7,10 +7,10 @@ enum Kind { NEEDLE, MEMORY, SIGNAL, TUMBLER, CIRCUIT, PRESSURE }
 const TITLES := ["ROTARY LOCK", "SEQUENCE KEY", "CARRIER SIGNAL", "TUMBLER LOCK", "BYPASS CIRCUIT", "PRESSURE SEAL"]
 const HELP := [
 	"[Space] or click: stop the needle in the zone",
-	"Watch, then repeat it with [W] [A] [S] [D]",
-	"[A] [D] stretch, [W] [S] height: lay your wave over the other and hold it",
-	"Turn it slowly, [A] [D] or mouse. [Space] or click where the trace breaks the lines",
-	"[W] [A] [S] [D] choose, [Space] turns: carry the power from left to right",
+	"Watch, then repeat it with {forward} {left} {back} {right}",
+	"{left} {right} stretch, {forward} {back} height: lay your wave over the other and hold it",
+	"Turn it slowly, {left} {right} or mouse. [Space] or click where the trace breaks the lines",
+	"{forward} {left} {back} {right} choose, [Space] turns: carry the power from left to right",
 	"Hold [Space] or click to pump. Keep the mark inside the band",
 ]
 const STEPS := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
@@ -375,7 +375,7 @@ func _draw() -> void:
 	var hurry := left < 4.0
 	draw_string(font, c + Vector2(175, -132), "%.1f s" % maxf(0.0, left), HORIZONTAL_ALIGNMENT_RIGHT, 100, 22, RED if hurry else ink)
 	draw_rect(Rect2(c + Vector2(-275, -118), Vector2(550 * clampf(left / Tuning.HACK_TIMES[kind], 0.0, 1.0), 3)), RED if hurry else ink * Color(0.6, 0.6, 0.6))
-	draw_string(font, c + Vector2(-275, 142), HELP[kind], HORIZONTAL_ALIGNMENT_LEFT, 550, 14, GREEN * Color(0.75, 0.75, 0.75))
+	draw_string(font, c + Vector2(-275, 142), HELP[kind].format(Settings.names()), HORIZONTAL_ALIGNMENT_LEFT, 550, 14, GREEN * Color(0.75, 0.75, 0.75))
 	draw_string(font, c + Vector2(-275, 160), "[Esc] back away", HORIZONTAL_ALIGNMENT_LEFT, 550, 12, GREEN * Color(0.5, 0.5, 0.5))
 	match kind:
 		Kind.NEEDLE: _draw_needle(c)
@@ -472,7 +472,7 @@ func _draw_tumbler(c: Vector2, font: Font) -> void:
 		line.append(p)
 	draw_multiline(line, RED if too_fast() else (Color.WHITE if shake == 1.0 else GREEN), 2.0)
 	draw_circle(line[-1], 4, Color.WHITE)
-	draw_string(font, paper.position + Vector2(0, 172), "TOO FAST: nothing but rattle" if too_fast() else "[Shift] spins it faster: loud, and blind", HORIZONTAL_ALIGNMENT_LEFT, 315, 13, RED if too_fast() else soft)
+	draw_string(font, paper.position + Vector2(0, 172), "TOO FAST: nothing but rattle" if too_fast() else "{sprint} spins it faster: loud, and blind".format(Settings.names()), HORIZONTAL_ALIGNMENT_LEFT, 315, 13, RED if too_fast() else soft)
 
 func _draw_circuit(c: Vector2) -> void:
 	var live := _powered()

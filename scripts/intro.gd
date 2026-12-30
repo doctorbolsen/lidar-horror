@@ -234,20 +234,36 @@ func _ambient(share: float) -> void:
 ## The lidar itself: a grip, a lens, and a little screen to see it by.
 func _scanner() -> void:
 	var k := Kit.new()
-	var dark := Looks.paint(Color(0.055, 0.06, 0.065), 0.45)
-	var yellow := Looks.paint(Color(0.62, 0.46, 0.05), 0.45)
-	var steel := Looks.paint(Color(0.50, 0.52, 0.54), 0.28, 0.85)
+	var dark := Looks.paint(Color(0.055, 0.06, 0.065), 0.55, 0.0, true)
+	var case := Looks.paint(Color(0.15, 0.16, 0.14), 0.6, 0.0, true)
+	var yellow := Looks.paint(Color(0.42, 0.31, 0.05), 0.55, 0.0, true)
+	var steel := Looks.paint(Color(0.40, 0.41, 0.42), 0.4, 0.85, true)
 	var face := Basis(Vector3.RIGHT, PI / 2)
-	k.box(Vector3.ZERO, Vector3(0.11, 0.10, 0.24), dark, false, Basis(), 0.018)
-	k.box(Vector3(0, 0.0, -0.05), Vector3(0.118, 0.106, 0.05), yellow, false, Basis(), 0.018)
-	k.cyl(Vector3(0, 0, -0.15), 0.042, 0.08, steel, false, face, -1.0, 24)
-	k.ring(Vector3(0, 0, -0.19), 0.042, 0.007, dark, face)
-	k.cyl(Vector3(0, 0, -0.188), 0.032, 0.006, Looks.glow(Color(0.75, 0.85, 1.0)), false, face, -1.0, 20)
-	k.box(Vector3(0, -0.12, 0.05), Vector3(0.042, 0.17, 0.06), dark, false, Basis(Vector3.RIGHT, 0.25), 0.014)
-	k.box(Vector3(0.068, 0.0, 0.03), Vector3(0.03, 0.02, 0.02), steel)
-	k.cyl(Vector3(0.095, -0.02, 0.03), 0.009, 0.06, steel) # the crank
-	k.screen(Vector3(0, 0.012, 0.1215), Vector2(0.078, 0.052), Looks.crt(Color(0.25, 0.6, 0.45), 3.0))
-	k.box(Vector3(0.035, -0.034, 0.121), Vector3(0.008, 0.008, 0.004), Looks.glow(Color(1.0, 0.25, 0.1)), false, Basis(), 0.0)
+	k.box(Vector3.ZERO, Vector3(0.11, 0.10, 0.24), case, false, Basis(), 0.010)
+	k.box(Vector3(0, 0.0, -0.085), Vector3(0.118, 0.106, 0.018), yellow, false, Basis(), 0.004)
+	for z in 6: # cooling fins: it runs hot
+		k.box(Vector3(0, 0.058, -0.055 + z * 0.021), Vector3(0.086, 0.022, 0.007), steel, false, Basis(), 0.002)
+	for x: float in [-0.046, 0.046]:
+		k.box(Vector3(x, 0.0, 0.118), Vector3(0.012, 0.096, 0.016), dark, false, Basis(), 0.004) # guards beside the screen
+		for y: float in [-0.041, 0.041]:
+			k.cyl(Vector3(x, y, 0.127), 0.0042, 0.004, steel, false, face, -1.0, 6)
+		k.pipe(Vector3(x, 0.036, -0.10), Vector3(x, 0.036, -0.215), 0.005, steel) # a cage round the lens
+		k.pipe(Vector3(x, -0.036, -0.10), Vector3(x, -0.036, -0.215), 0.005, steel)
+		k.pipe(Vector3(x, -0.036, -0.213), Vector3(x, 0.036, -0.213), 0.005, steel)
+	for y: float in [-0.036, 0.036]:
+		k.pipe(Vector3(-0.046, y, -0.213), Vector3(0.046, y, -0.213), 0.005, steel)
+	k.cyl(Vector3(0, 0, -0.15), 0.036, 0.08, steel, false, face, -1.0, 24)
+	k.ring(Vector3(0, 0, -0.19), 0.036, 0.007, dark, face)
+	k.cyl(Vector3(0, 0, -0.188), 0.028, 0.006, Looks.glow(Color(0.75, 0.85, 1.0)), false, face, -1.0, 20)
+	k.box(Vector3(0, -0.12, 0.05), Vector3(0.042, 0.17, 0.06), dark, false, Basis(Vector3.RIGHT, 0.25), 0.010)
+	k.box(Vector3(0, -0.11, 0.05), Vector3(0.047, 0.05, 0.066), Looks.paint(Color(0.24, 0.23, 0.20), 0.85, 0.0, true), false, Basis(Vector3.RIGHT, 0.25), 0.012) # tape
+	k.pipe(Vector3(-0.05, 0.02, -0.09), Vector3(-0.066, -0.03, 0.0), 0.005, dark) # a cable that has been mended
+	k.pipe(Vector3(-0.066, -0.03, 0.0), Vector3(-0.05, -0.04, 0.09), 0.005, dark)
+	k.cyl(Vector3(0.066, 0.0, 0.03), 0.020, 0.025, steel, false, Basis(Vector3.BACK, PI / 2), -1.0, 12)
+	k.box(Vector3(0.083, -0.018, 0.03), Vector3(0.008, 0.055, 0.014), steel, false, Basis(), 0.003) # the crank
+	k.cyl(Vector3(0.100, -0.04, 0.03), 0.009, 0.03, dark, false, Basis(Vector3.BACK, PI / 2))
+	k.screen(Vector3(0, 0.012, 0.1215), Vector2(0.074, 0.050), Looks.crt(Color(0.25, 0.6, 0.45), 3.0))
+	k.box(Vector3(0.030, -0.034, 0.121), Vector3(0.008, 0.008, 0.004), Looks.glow(Color(1.0, 0.25, 0.1)), false, Basis(), 0.0)
 	var m := MeshInstance3D.new()
 	m.mesh = k.mesh()
 	scanner.add_child(m)

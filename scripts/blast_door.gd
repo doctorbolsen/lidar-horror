@@ -16,11 +16,27 @@ var settle := 0.0 ## time left before it can move again
 func _ready() -> void:
 	sync_to_physics = false
 	add_to_group("interactable")
-	var mat := Looks.metal(Color(0.3, 0.31, 0.3), -Facility.DOOR_H / 2 + 0.35)
-	Props.box(self, Vector3.ZERO, Vector3(Facility.DOOR_W + 0.1, Facility.DOOR_H, 0.16), mat)
+	var mat := Looks.metal(Color(0.235, 0.26, 0.265), -Facility.DOOR_H / 2 + 0.35, 0.1)
+	var rib := Looks.metal(Color(0.36, 0.375, 0.375), -100.0, 0.7)
+	var k := Kit.new()
+	k.box(Vector3.ZERO, Vector3(Facility.DOOR_W + 0.1, Facility.DOOR_H, 0.16), mat, true, Basis(), 0.012)
 	for y: float in [-0.7, 0.1, 0.9]: # ribs, so a scan shows a door and not a wall
-		Props.box(self, Vector3(0, y, 0), Vector3(Facility.DOOR_W - 0.3, 0.12, 0.26), mat)
+		k.box(Vector3(0, y, 0), Vector3(Facility.DOOR_W - 0.3, 0.12, 0.26), rib, true, Basis(), 0.014)
+		for i in 10:
+			for z: float in [-0.135, 0.135]:
+				k.cyl(Vector3((i % 5 - 2) * 0.36, y, z), 0.02, 0.025, mat, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
+	for x: float in [-0.5, 0.5]:
+		k.box(Vector3(x, 0, 0), Vector3(0.10, Facility.DOOR_H - 0.5, 0.21), rib, false, Basis(), 0.012)
+	Kit.fit(self, k.mesh(), k.solids)
 	position.y = _height()
+	_number.call_deferred() # once it knows which one it is
+
+func _number() -> void:
+	var k := Kit.new()
+	var ink := Looks.metal(Color(0.62, 0.61, 0.56), -100.0, 0.0)
+	for side: float in [0.0, PI]:
+		k.text(Basis(Vector3.UP, side) * Vector3(0, 0.5, 0.084), "B-%02d" % (index + 1), 0.36, ink, Basis(Vector3.UP, side))
+	Kit.fit(self, k.mesh(), k.solids)
 
 func _height() -> float:
 	return Facility.DOOR_H / 2 + (0.0 if closed else Facility.DOOR_H)
@@ -48,8 +64,8 @@ func prompt() -> String:
 	if not closed or broken:
 		return ""
 	if airlock >= 0:
-		return "[E] Cycle airlock  (loud)" if settle <= 0.0 else "Airlock cycling..."
-	return "[Hold E] Crank blast door open" + ("  %d%%" % int(lift * 100) if lift > 0.0 else "  (noisy)")
+		return ("[%s] Cycle airlock  (loud)" % Settings.key("interact")) if settle <= 0.0 else "Airlock cycling..."
+	return "[Hold %s] Crank blast door open" % Settings.key("interact") + ("  %d%%" % int(lift * 100) if lift > 0.0 else "  (noisy)")
 
 func interact(game: Game) -> void:
 	if airlock >= 0 and settle <= 0.0:

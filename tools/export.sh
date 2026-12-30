@@ -3,7 +3,7 @@
 # Needs Godot 4.8 and its export templates. Usage: tools/export.sh v0.9
 cd "$(dirname "$0")/.." || exit 1
 version=${1:?which version?}
-rm -rf build/linux build/windows build/LidarHorror-*.zip
+rm -rf build/linux build/windows build/Detection-*.zip
 mkdir -p build/linux build/windows
 touch build/.gdignore
 godot --headless --path . --import >/dev/null 2>&1
@@ -12,6 +12,6 @@ for name in Linux Windows; do
 	echo "$log" | grep -E 'ERROR' && exit 1
 done
 for os in linux windows; do
-	(cd build/$os && zip -q -9 -r "../LidarHorror-$version-$os.zip" .) || exit 1
+	(cd build/$os && zip -q -9 -r "../Detection-$version-$os.zip" .) || exit 1
 done
 ls -la build/*.zip

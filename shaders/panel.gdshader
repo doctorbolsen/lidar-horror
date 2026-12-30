@@ -42,8 +42,9 @@ void fragment() {
 		float rivet = 1.0 - smoothstep(0.006, 0.010, length(dot_at));
 		height += rivet * 0.7 * (1.0 - kick);
 		// The years do show near the ceiling and the floor
-		col *= 1.0 - 0.28 * smoothstep(0.5, 0.75, texture(noise_tex, vec2(p.x * 0.5, p.y * 0.04)).r) * smoothstep(1.6, 3.0, p.y);
+		col *= 1.0 - 0.45 * smoothstep(0.46, 0.72, texture(noise_tex, vec2(p.x * 0.5, p.y * 0.04)).r) * smoothstep(1.6, 3.0, p.y);
 	}
+	col *= 1.0 - 0.22 * smoothstep(0.75, 0.25, texture(noise_tex, p * vec2(0.19, 0.12) + 0.7).r); // and old dirt in patches
 	col *= 1.0 - seam * 0.6;
 	ALBEDO = col;
 	ROUGHNESS = clamp(rough + seam * 0.4, 0.2, 1.0);
