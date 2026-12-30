@@ -95,6 +95,10 @@ func _fire() -> void:
 	# Walls, other survivors, and the entity.
 	var q := PhysicsRayQueryParameters3D.create(from, from + dir * Tuning.LIDAR_RANGE, 1 | 2 | 4 | 16, [player.get_rid()])
 	var hit := space.intersect_ray(q)
+	# Furniture is walked into by its rough shape, but scanned by its real one.
+	while hit and hit.collider.has_meta("stand_in"):
+		q.exclude = q.exclude + [hit.rid]
+		hit = space.intersect_ray(q)
 	var end: Vector3 = hit.position if hit else from + dir * Tuning.LIDAR_RANGE
 	# Smoke stops the beam somewhere inside the cloud, hiding what is behind it.
 	q.collision_mask = 8

@@ -3,14 +3,15 @@ extends Node
 ## The building talking to itself. Only for show: the entity ignores all of it,
 ## and each computer plays its own. You never quite know which noises are real.
 var game: Game
-var timer := 8.0
+var timer := 14.0
 
 const SOUNDS := [
 	# name, loudness, nearest and farthest distance, how likely
-	["far_screech1", -5.0, 16.0, 34.0, 2], ["far_screech2", -5.0, 16.0, 34.0, 2], ["far_screech3", -8.0, 9.0, 24.0, 2],
-	["wall_bang1", 2.0, 5.0, 20.0, 3], ["wall_bang2", 3.0, 8.0, 24.0, 2], ["wall_bang3", 4.0, 8.0, 24.0, 2],
-	["creak1", -5.0, 5.0, 18.0, 4], ["creak2", -5.0, 5.0, 18.0, 4], ["machinery", -5.0, 9.0, 26.0, 3],
-	["pipe_knock", -6.0, 4.0, 16.0, 3],
+	# The screeches are rare: they should make you wonder, not pass for the entity.
+	["far_screech1", -10.0, 26.0, 40.0, 1], ["far_screech2", -10.0, 26.0, 40.0, 1], ["far_screech3", -14.0, 26.0, 40.0, 1],
+	["wall_bang1", 2.0, 5.0, 20.0, 6], ["wall_bang2", 3.0, 8.0, 24.0, 4], ["wall_bang3", 4.0, 8.0, 24.0, 4],
+	["creak1", -5.0, 5.0, 18.0, 12], ["creak2", -5.0, 5.0, 18.0, 12], ["machinery", -5.0, 9.0, 26.0, 11],
+	["pipe_knock", -6.0, 4.0, 16.0, 11],
 ]
 
 func _process(dt: float) -> void:

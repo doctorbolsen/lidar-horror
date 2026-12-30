@@ -13,14 +13,26 @@ UDP port 24565, or everyone can use a VPN such as Tailscale.
 
 ## The entity
 
-It is blind. It clicks, and the echo finds anyone within a few metres: less if
-you crouch, or have not moved since the last click. Light does not help it. It
-crawls over floors, walls and ceilings, so scan up as well as ahead. When the
-clicking stops, it may be stalking you.
+It is blind. It finds anyone within a few metres by echo: less if you crouch, or
+have not moved for a moment. Light does not help it. It makes hardly any noise
+until it is after you, so do not count on hearing it: the radar marks it on every
+full sweep within 32 m, stalking or not (and marks machinery just the same).
+
+It keeps mostly to the floor, but now and then takes to a wall or the ceiling, so
+scan up as well as ahead. It also leaps. When it hunches, step aside: it cannot
+turn in the air, and it needs a moment to get up again. Over a long straight run
+it is faster than you.
 
 A speaker lures it if it is close enough to place the sound; further off it
 rampages instead. Leave one on for two minutes and it goes straight there from
 anywhere and destroys it.
+
+## The tracker
+
+Its chamber holds the remote for the collar it still wears. Press 5 to hold it and
+click to set the collar off for five seconds, so everyone can hear exactly where
+the entity is. That enrages it, and after three uses it tears the collar off. In
+co-op, a dead player drops the remote. It does nothing once the exit is open.
 
 ## Testing cheats (solo, or as the host)
 
@@ -40,6 +52,7 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/monster.gd`: entity behaviour
 - `scripts/entity_body.gd`, `shaders/flesh.gdshader`: how the entity looks and moves
 - `tools/make_entity.py`: sculpts the entity into `models/` (needs numpy)
+- `scripts/tracker.gd`: the tracker to pick up; its rules are in `scripts/game.gd`
 - `scripts/security_board.gd`, `scripts/board_ui.gd`: the office desk and its screen
 - `scripts/pressure_plate.gd`: floor sensors
 - `scripts/ambience.gd`: background noises, only for show

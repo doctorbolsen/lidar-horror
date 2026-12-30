@@ -6,17 +6,21 @@ extends Node3D
 
 signal done
 
-const WALK := 5.6 ## when you stop walking
-const SHUT := 5.0 ## when the hatch starts to move
-const SLAM := 6.1
-const TURN := 7.3
-const DARK := 8.3 ## when the first bank of lights goes
+const SHUT := 2.7 ## when the hatch starts to move
+const SLAM := 3.8
+const HIT := SLAM + 0.11 ## when you run into it
+const TURN := 5.5
+const DARK := 6.5 ## when the first bank of lights goes
 const BANK := 0.24 ## seconds between banks
-const RAISE := 12.7
-const SCAN := 13.3
+const RAISE := 10.9
+const SCAN := 11.5
 const SCAN_TIME := 0.4
-const END := 14.4
-const START := 15.0 ## metres of hallway to walk
+const END := 12.6
+const START := 15.0 ## metres of hallway to run
+const JOG := 3.4 ## metres per second, until the hatch moves
+const DASH := 6.0 ## and after
+const PICK_UP := 0.35 ## seconds to get from one to the other
+const EYES := 1.6
 
 var game: Game
 var fac: Facility
@@ -27,6 +31,11 @@ var hum: AudioStreamPlayer
 var starts := {} ## player -> where they stand once it is over
 var scanner := Node3D.new()
 var walked := 0.0
+var room := {} ## player -> metres of straight hallway behind where they end up
+var stride := 0.0 ## steps taken
+var rush := 0.0 ## 0 standing, 1 flat out
+var shock := 0.0 ## how hard the camera is shaking
+var panting: AudioStreamPlayer
 var fired := 0.0
 
 func _ready() -> void:
@@ -34,10 +43,17 @@ func _ready() -> void:
 	fac.set_hatch(true)
 	hum = Sfx.loop("fluoro", self, -20.0)
 	hum.play()
+	panting = Sfx.loop("breath", self, -24.0)
+	panting.play()
 	_lights()
 	_scanner()
 	for p: Player in game.players.values():
 		starts[p] = p.position
+		var c := fac.cell_of(p.position)
+		room[p] = 1.2
+		while fac.is_open(c, c + Vector2i.UP):
+			c += Vector2i.UP
+			room[p] += Facility.CELL
 	_pose(0.0)
 
 func _process(dt: float) -> void:
@@ -53,11 +69,14 @@ func _process(dt: float) -> void:
 	if at.call(SLAM):
 		fac.set_hatch(false)
 		Sfx.play_at("hatch_slam", self, fac.door.global_position, 8.0, 90.0)
-		game.jolt = 1.0
+		shock = maxf(shock, 0.75)
 		var t := create_tween()
 		t.tween_property(fac.hatch_wheel, "rotation:z", -TAU * 1.5, 0.8).set_trans(Tween.TRANS_QUAD)
 		fac.hatch_bolts.scale = Vector3(0.86, 0.86, 1.0)
 		t.parallel().tween_property(fac.hatch_bolts, "scale", Vector3.ONE, 0.18).set_delay(0.62)
+	if at.call(HIT): # too late, and too fast to stop
+		shock = 1.0
+		Sfx.play("bump", 0.0, 0.8)
 	if at.call(SLAM + 0.72):
 		Sfx.play_at("door_hit", self, fac.door.global_position, 0.0, 60.0, 1.3)
 		fac.set_red_lights(true)
@@ -78,6 +97,7 @@ func _process(dt: float) -> void:
 		Sfx.play("breaker", lerpf(-2.0, -14.0, left), randf_range(0.9, 1.05))
 		if out == banks.size(): # and then nothing at all
 			hum.stop()
+			panting.stop()
 			game.hush(true)
 	# Up comes the scanner, for one short look
 	var up := smoothstep(RAISE, RAISE + 0.35, clock) - smoothstep(SCAN + SCAN_TIME + 0.15, END - 0.1, clock)
@@ -110,6 +130,7 @@ func finish() -> void:
 			p.net_yaw = 0.0
 			p.cam.position = Vector3(0, 1.6, 0)
 			p.cam.rotation = Vector3.ZERO
+			p.cam.fov = 75.0
 	fac.set_hatch(false)
 	fac.hatch_wheel.rotation.z = 0.0
 	fac.set_red_lights(false)
@@ -119,25 +140,61 @@ func finish() -> void:
 	queue_free()
 	done.emit()
 
-## Everybody walks up the hall to the hatch, stops short, and turns round.
+## How far everybody has run: a jog, then a dash once the hatch moves, up against
+## it, and a stagger back to where the run starts.
+static func distance(t: float) -> float:
+	var early := minf(t, SHUT)
+	var pick_up := clampf(t - SHUT, 0.0, PICK_UP)
+	var late := clampf(t - SHUT - PICK_UP, 0.0, HIT - SHUT - PICK_UP)
+	var there := JOG * early + JOG * pick_up + (DASH - JOG) * pick_up * pick_up / (2.0 * PICK_UP) + DASH * late
+	if t <= HIT:
+		return there
+	var back := t - HIT
+	return lerpf(lerpf(there, START - 0.45, 1.0 - pow(1.0 - clampf(back / 0.5, 0.0, 1.0), 2.0)), START, smoothstep(0.5, 1.4, back))
+
 func _pose(dt: float) -> void:
-	var go := clampf(clock / WALK, 0.0, 1.0)
-	var share := go * 1.12 if go < 0.8 else lerpf(0.896, 1.0, sin((go - 0.8) / 0.2 * PI / 2)) # slows to a stop
 	var before := walked
-	walked = share * START
+	walked = distance(clock)
 	var turn := smoothstep(TURN, TURN + 0.75, clock)
 	for p: Player in starts:
 		if is_instance_valid(p):
-			p.position = starts[p] + Vector3(0, 0, walked - START)
+			# Those at the back may have less hallway to come from
+			var to_go := START - walked
+			if to_go > 0.0:
+				to_go *= minf(1.0, room[p] / START)
+			p.position = starts[p] - Vector3(0, 0, to_go)
 			p.rotation.y = PI * (1.0 - turn)
-	var pace := clampf((walked - before) / maxf(dt, 0.001) / 2.7, 0.0, 1.0)
-	var stride := walked / 0.75 * PI
+	var speed := (walked - before) / maxf(dt, 0.001) if clock < HIT else 0.0
+	rush = clampf(speed / DASH, 0.0, 1.0) if clock < HIT else move_toward(rush, 0.0, dt * 3.0)
+	var steps := int(stride)
+	if clock < HIT:
+		stride += (walked - before) / lerpf(1.0, 1.75, smoothstep(0.5, 1.0, rush))
+	if int(stride) != steps:
+		Sfx.play("step", lerpf(-14.0, -5.0, rush), randf_range(0.9, 1.1))
+	panting.volume_db = lerpf(-19.0, -8.0, smoothstep(SHUT - 0.5, SHUT + 0.8, clock)) - 26.0 * smoothstep(TURN, DARK + 6 * BANK, clock)
+	panting.pitch_scale = lerpf(1.5, 1.9, rush) if clock < HIT else lerpf(1.7, 1.0, smoothstep(HIT, DARK, clock))
+	_look(dt, turn)
+
+## The camera: a head on running shoulders, and then one that has hit a door.
+## Kept apart from Game.jolt, which belongs to the run itself.
+func _look(dt: float, turn: float) -> void:
+	shock = move_toward(shock, 0.0, dt * 0.75)
+	var hard := shock * shock
+	var side := cos(stride * PI) * rush
+	var land := absf(sin(stride * PI)) * rush # highest between footfalls
+	var since := clock - HIT
+	var flung := smoothstep(0.0, 0.07, since) * (1.0 - smoothstep(0.10, 0.75, since)) # head thrown back
+	var buckle := smoothstep(0.12, 0.45, since) * (1.0 - smoothstep(0.6, 1.5, since)) # knees go
+	var idle := 1.0 - smoothstep(SCAN, END - 0.1, clock) # still again for the hand-over
+	var rattled := func(a: float, b: float) -> float: return sin(clock * a) * 0.6 + sin(clock * b + 1.3) * 0.4
 	var cam := game.player.cam
-	cam.position = Vector3(cos(stride / 2.0) * 0.022 * pace, 1.6 - absf(sin(stride / 2.0)) * 0.045 * pace, 0)
-	cam.rotation.x = 0.035 * sin(clock * 0.8) - 0.03
-	cam.rotation.y = 0.05 * sin(clock * 0.55) * (1.0 - turn)
-	if int(walked / 0.75) != int(before / 0.75):
-		Sfx.play("step", -14.0, randf_range(0.9, 1.1))
+	cam.position = Vector3(side * 0.075, EYES + land * 0.13 - rush * 0.10 - buckle * 0.34, 0)
+	cam.position += Vector3(rattled.call(71.0, 113.0), rattled.call(83.0, 127.0), 0) * (0.10 * hard + 0.012 * rush)
+	cam.rotation.x = (0.035 * sin(clock * 0.8) - 0.03) * idle - 0.035 * rush + land * 0.045 + flung * 0.30 - buckle * 0.20
+	cam.rotation.y = 0.05 * sin(clock * 0.55) * (1.0 - turn) + side * 0.03
+	cam.rotation.z = -side * 0.045 + buckle * 0.11 - flung * 0.06
+	cam.rotation += Vector3(rattled.call(67.0, 109.0), rattled.call(59.0, 97.0), rattled.call(53.0, 89.0)) * (0.075 * hard + 0.009 * rush)
+	cam.fov = 75.0 + 9.0 * smoothstep(0.55, 1.0, rush)
 
 # --- Things that only exist while the power is on ---
 

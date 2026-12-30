@@ -1,7 +1,7 @@
 extends Node
 ## Rules check. Run everything:
 ##   godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn
-## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, hunt, systems, doors, finish, rooms, kill, crawl, puzzles, story)
+## Or one part, by adding e.g.  -- entity   (parts: maps, player, entity, hunt, systems, doors, finish, rooms, kill, crawl, puzzles, story, tracker, building)
 var g: Game
 var failures := 0
 
@@ -36,7 +36,7 @@ func until(cond: Callable, secs: float) -> bool:
 func _ready() -> void:
 	var parts := OS.get_cmdline_user_args()
 	if parts.is_empty():
-		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish", "rooms", "kill", "crawl", "puzzles", "story"])
+		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish", "rooms", "kill", "crawl", "puzzles", "story", "tracker", "building"])
 	for part in parts:
 		await call("_" + part)
 	print("RESULT %s: %d failure(s)" % [" ".join(parts), failures])
@@ -287,7 +287,18 @@ func _kill() -> void:
 	m.global_position = g.player.global_position + Vector3(0, 0, -3)
 	m.state = Monster.S.CHASE
 	await get_tree().create_timer(1.6).timeout
-	check(g.dread > 0.8 and g.fear.visible and g.player.cam.fov < 66.0 and g.breathing.playing, "tunnel vision, shaking and breathing when it closes in")
+	check(g.dread > 0.8 and g.fear.visible and g.player.cam.fov < 70.0 and g.player.cam.fov >= 75.0 - Tuning.DREAD_ZOOM and g.breathing.playing, "tunnel vision, shaking and breathing when it closes in")
+	var order := g.fear.get_parent().get_children()
+	check(g.grain.visible and order.find(g.fear) < order.find(g.grain) and order.find(g.grain) < order.find(g.hud) and order.find(g.grain) < order.find(g.title), "film grain lies over the fear and under the HUD")
+	m.state = Monster.S.WANDER
+	m.global_position = g.player.global_position + Vector3(0, 0, -Tuning.HEART_RANGE - 1.0)
+	await get_tree().create_timer(3.4).timeout
+	g.heartbeat = 0.0
+	await frames(5)
+	check(not g.breathing.playing and g.heartbeat <= 0.0, "neither heart nor breath gives it away from further off")
+	m.global_position = g.player.global_position + Vector3(0, 0, -Tuning.HEART_RANGE + 2.0)
+	await frames(5)
+	check(g.heartbeat > 0.0, "the heart starts once it is close")
 	m.state = Monster.S.WANDER
 	m.global_position = f.cell_pos(f.lair)
 	await get_tree().create_timer(3.4).timeout
@@ -318,12 +329,24 @@ func _kill() -> void:
 	press(KEY_F1)
 	check(not g.god and not g.bright and not g.unseen and not g.sun.visible, "F1 again turns it all off")
 	# For real
+	for n in Sfx.get_children(): # the last kill may still be ringing: sound runs in real time, the test does not
+		n.free()
 	check(await until(func() -> bool: return g.state == Game.State.DEAD, 5.0), "then it is real")
 	check(g.kill_clock < 0.5 and m.state == Monster.S.KILL, "the kill plays out after the run ends")
+	check(_playing("grab") and not _playing("jumpscare"), "it screams as it grabs you")
+	check(await until(func() -> bool: return g.kill_clock >= Tuning.KILL_SCREAM + 0.05, 2.0) and _playing("jumpscare") and _playing("grab") and not _playing("bite"), "then shrieks over the top of that")
+	var mouth_at := m.body.mouth()
+	check(g.player.cam.global_position.distance_to(mouth_at) < 1.3 and (-g.player.cam.global_basis.z).dot(g.player.cam.global_position.direction_to(mouth_at)) > 0.9, "right in your face")
+	check(await until(func() -> bool: return g.kill_clock >= Tuning.KILL_BITE + 0.03, 2.0) and _playing("bite") and _playing("jumpscare"), "and bites, still shrieking")
+	check(g.player.cam.global_position.distance_to(m.body.mouth()) < 0.35, "with your head in its mouth")
+	check(Tuning.KILL_SCREAM < 0.5 and Tuning.KILL_BITE < 1.1 and Tuning.KILL_SCREAM < Tuning.KILL_BITE - 0.3, "all of it within about a second")
 	check(await until(func() -> bool: return g.kill_clock > Tuning.KILL_TIME, 4.0), "to the end")
 	g.start()
 	await frames(5)
 	check(g.kill_clock < 0.0 and g.state == Game.State.PLAY and g.dread < 0.1, "and a new run starts clean")
+
+func _playing(id: String) -> bool:
+	return Sfx.get_children().any(func(n: Node) -> bool: return n is AudioStreamPlayer and n.playing and n.stream == Sfx.stream(id))
 
 func _maps() -> void:
 	var ok := true
@@ -377,6 +400,104 @@ func _maps() -> void:
 	check(tunnel_count >= 120, "%d tunnel cells in 40 maps" % tunnel_count)
 	check(sizes.size() > 10, "outlines vary (%d different sizes, %d cells on average)" % [sizes.size(), cell_count / 40])
 
+## The entity's chamber and its deck, and whether the lidar reads what you see.
+func _building() -> void:
+	var ok := true
+	var outlets := 0
+	var on_skin := 0
+	var behind := 0
+	var glowing := 0
+	var spill := 0
+	for i in 20:
+		await fresh()
+		var f := g.facility
+		g.monster.set_physics_process(false)
+		g.player.set_physics_process(false)
+		var decks := f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.OBSERVATION)
+		if decks.size() != 1 or f.windows.size() != 2:
+			ok = false
+			print("  no deck")
+			continue
+		var start := f.cell_pos(f.exit_cell)
+		var deck: Rect2i = decks[0].rect
+		for x in deck.size.x:
+			for y in deck.size.y:
+				var c := deck.position + Vector2i(x, y)
+				if f.route(start, f.cell_pos(c)).is_empty():
+					ok = false
+					print("  deck cut off")
+				outlets += f.ways(c).filter(func(n: Vector2i) -> bool: return f.room_of[n] < 0).size()
+		if f.cell_of(g.monster.global_position) != f.lair:
+			ok = false
+			print("  the entity does not start in its chamber")
+		# Every way through the chamber and the deck can really be walked.
+		var space := g.get_world_3d().direct_space_state
+		var me := CapsuleShape3D.new()
+		me.radius = 0.35
+		me.height = 1.7
+		var q := PhysicsShapeQueryParameters3D.new()
+		q.shape = me
+		q.collision_mask = 1
+		for c in f.cells:
+			if f.kind_at(c) not in [Facility.Kind.CONTAINMENT, Facility.Kind.OBSERVATION]:
+				continue
+			for n in f.ways(c):
+				for step in 9:
+					q.transform = Transform3D(Basis(), f.cell_pos(c).lerp(f.cell_pos(n), step / 8.0) + Vector3.UP * 0.87)
+					var hits := space.intersect_shape(q, 4).filter(func(h: Dictionary) -> bool: return not h.collider is BlastDoor)
+					if not hits.is_empty():
+						ok = false
+						print("  blocked at ", q.transform.origin, " in ", Facility.KIND_NAMES[f.kind_at(c)], " by ", hits[0].collider.position)
+		# The tracker: within arm's reach of the middle of the cage, and in plain sight
+		var eye := f.cell_pos(f.lair) + Vector3.UP * 1.6
+		var gap := f.tracker_spot - f.cell_pos(f.lair)
+		if Vector2(gap.x, gap.z).length() > 2.2 or space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, f.tracker_spot, 1)):
+			ok = false
+			print("  tracker out of reach")
+		# Dots in a tunnel and in the chamber land on the lining, not on what is behind it
+		var t: Vector2i = f.tunnels.keys()[0]
+		var way := Vector3(f.tunnels[t].x, 0, f.tunnels[t].y)
+		var lidar := g.player.lidar
+		for spot: Array in [[f.cell_pos(t), way.cross(Vector3.UP), Facility.TUNNEL_W / 2 + 0.1], [f.cell_pos(f.lair - f.deck_way), -Vector3(f.deck_way.x, 0, f.deck_way.y), Facility.CELL / 2 - Facility.WALL_T / 2]]:
+			var toward := Vector2i(roundi(spot[1].x), roundi(spot[1].z))
+			if not f.wall_dirs(f.cell_of(spot[0])).has(toward):
+				continue # a doorway there
+			g.player.global_position = spot[0]
+			g.player.look_at(spot[0] + spot[1])
+			await frames(1)
+			lidar.count = 0
+			lidar.next = 0
+			lidar.spread = 0.5
+			for b in 200:
+				lidar._fire()
+			for p in lidar.pos.slice(0, lidar.count):
+				if (p - spot[0]).dot(spot[1]) > spot[2] - 0.001: # on the plain wall at the back
+					behind += 1
+				else:
+					on_skin += 1
+		# Scenery gives no light; no strip can shine as far as another room
+		for m: MeshInstance3D in f.find_children("*", "MeshInstance3D", true, false):
+			var owner_node := m.get_parent()
+			if owner_node is SecurityBoard or owner_node is Panel3D or owner_node is Battery or owner_node is PressurePlate or f.outside.is_ancestor_of(m) or f.beacons.is_ancestor_of(m) or owner_node == f:
+				continue
+			for s in m.mesh.get_surface_count():
+				var mat := m.material_override if m.material_override else m.mesh.surface_get_material(s)
+				if mat is ShaderMaterial and mat.shader.resource_path.ends_with("crt.gdshader") or mat is StandardMaterial3D and mat.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+					glowing += 1
+					print("  switched on: ", owner_node, " ", owner_node.get_script(), " at ", m.global_position)
+		for l in f.get_children():
+			if l is AreaLight3D:
+				var room: Rect2i = f.rooms[f.room_of[f.cell_of(l.position - l.basis.z * 0.3)]].rect
+				var end: Vector3 = l.basis.x.abs() * (l.area_size.x / 2 + l.area_range - 0.01)
+				for p: Vector3 in [l.position + end, l.position - end]:
+					if not room.has_point(Vector2i(floori(p.x / Facility.CELL), floori(p.z / Facility.CELL))):
+						spill += 1
+	check(ok, "20 maps: the chamber and its deck can be reached and walked, the tracker taken")
+	check(outlets >= 3, "the deck sometimes has its own way out (%d doors in 20 maps)" % outlets)
+	check(behind < on_skin / 100 and on_skin > 6000, "dots land on tunnel linings and battered walls (%d, and %d on bare wall)" % [on_skin, behind])
+	check(glowing == 0, "no scenery is switched on")
+	check(spill == 0, "light strips end before the next room")
+
 func _player() -> void:
 	await fresh()
 	g.monster.set_physics_process(false)
@@ -411,10 +532,17 @@ func _player() -> void:
 	g.player.rotation.y = 0
 	await frames(30)
 	heard.clear()
+	g.message = ""
 	Input.action_press("crouch")
 	Input.action_press("forward")
-	await frames(120)
+	var waded := await until(func() -> bool: return range(1, 5).any(func(i: int) -> bool: return _playing("wade%d" % i)), 2.0)
+	await frames(60)
 	check(heard.has(Tuning.NOISE_PUDDLE), "puddles are noisy even when crouching")
+	check(waded and g.message.begins_with("Water"), "you hear yourself wade, and are told why it matters")
+	g.message = ""
+	Input.action_release("crouch")
+	g.player.global_position = Vector3(start.x, 0, start.z - 3)
+	check(await until(func() -> bool: return ["splash", "splash2", "splash3", "splash4"].any(func(id: String) -> bool: return _playing(id)), 2.0) and g.message == "", "walking splashes, and the hint comes only once")
 	Input.action_release("crouch")
 	Input.action_release("forward")
 	# Tools
@@ -533,7 +661,8 @@ func _hunt() -> void:
 	m.state = Monster.S.WANDER
 	m.stalk_rest = 0.0
 	await frames(3)
-	check(m.state == Monster.S.STALK and not m.is_in_group("radar_contact") and m.growl.stream_paused, "stalking: silent and off the radar")
+	check(m.state == Monster.S.STALK, "it starts to stalk")
+	check(_radar_turns(6) == 6, "and the radar still gets it on every turn")
 	g.player.alive = false # let it settle without noticing anybody
 	var goal := m.target
 	check(await until(func() -> bool: return m.global_position.distance_to(goal) < 0.5, 28.0), "it comes to wait beside you")
@@ -541,7 +670,7 @@ func _hunt() -> void:
 	check(m.state == Monster.S.STALK, "a noise does not make it give itself away")
 	m.timer = 0.0
 	await frames(3)
-	check(m.state == Monster.S.WANDER and m.is_in_group("radar_contact") and m.stalk_rest > 40.0, "then it gives up and can be heard again")
+	check(m.state == Monster.S.WANDER and m.stalk_rest > 40.0, "then it gives up")
 	# Lidar on its body
 	m.set_physics_process(false)
 	m.global_position = start + Vector3(0, 0, -5)
@@ -585,10 +714,34 @@ func _hunt() -> void:
 	# Sprinting away down a straight hall
 	for delay: float in [0.3, 1.6]:
 		var caught := 0
-		for go in 4:
+		for go in 12: # it is partly luck, so few tries would fail now and then for nothing
 			if await _sprint_away(delay):
 				caught += 1
-		check(caught <= 1 if delay < 1.0 else caught >= 3, "sprint after %.1f s: caught %d of 4 times" % [delay, caught])
+		check(caught <= 3 if delay < 1.0 else caught >= 8, "sprint after %.1f s: caught %d of 12 times" % [delay, caught])
+
+## How many of this many full radar turns find the entity, while it scurries about.
+func _radar_turns(turns: int) -> int:
+	var r := g.player.radar
+	var m := g.monster
+	var home := m.global_position
+	var found := 0
+	r.angle = 0.0
+	r._entity_found = false
+	for n in turns:
+		r.contacts.clear()
+		r.battery = 1.0
+		for i in ceili(Tuning.RADAR_SWEEP_TIME * 60) + 1:
+			# Round and round the player, against the beam or with it
+			var a := i * 0.05 * (1 if n % 2 else -1) + n
+			m.global_position = g.player.global_position + Vector3(cos(a), 0, sin(a)) * 12.0
+			r.tick(1.0 / 60.0, true)
+			if r.angle == 0.0:
+				break
+		if r.contacts.any(func(c: Dictionary) -> bool: return c.label == "" and Vector2(c.pos.x - g.player.global_position.x, c.pos.z - g.player.global_position.z).length() < 14.0):
+			found += 1
+	m.global_position = home
+	r.contacts.clear()
+	return found
 
 ## A dead straight sprint from 4.4 m away. True if it catches the player.
 func _sprint_away(delay: float) -> bool:
@@ -722,8 +875,9 @@ func _crawl() -> void:
 	var used := {}
 	var worst := 0.0
 	var tallest := 0.0
-	var clicks := [0, 0] # out loud, and while stalking
-	for map in 3:
+	var clicks := [0, 0] # loud enough to hear, and while stalking
+	var moves := {"changes": 0, "leaps": 0, "secs": 0.0}
+	for map in 6:
 		await fresh()
 		var f := g.facility
 		var m := g.monster
@@ -737,24 +891,40 @@ func _crawl() -> void:
 			m.state = Monster.S.INVESTIGATE
 			m.aggression = 0.7
 			m.target = f.cell_pos(f.random_cell())
+			var on := m.surface
+			var leaping := false
 			for i in 60 * 12:
 				await get_tree().physics_frame
+				moves.secs += 1.0 / 60.0
+				if m.surface != on:
+					moves.changes += 1
+					on = m.surface
+				if (m.leap >= 0.0) != leaping:
+					leaping = not leaping
+					moves.leaps += 1 if leaping else 0
 				var still := absf(angle_difference(m.body.climb, [0.0, PI, PI / 2, -PI / 2][m.surface])) < 0.05
 				if still:
 					used[m.surface] = used.get(m.surface, 0) + 1
 				if i % 20 == 0 and still:
 					for h: Array in m.body.hulls: # no part of it far through floor or ceiling
 						var y: float = h[1].global_position.y + (h[1].global_transform.basis * _middle(h[1].shape)).y
+						if maxf(-y, y - 3.0) > maxf(worst, 0.15):
+							print("  %.2f m out: bone %s, surface %d, leap %.2f" % [maxf(-y, y - 3.0), m.body.skel.get_bone_name(h[0]), m.surface, m.leap])
 						worst = maxf(worst, maxf(-y, y - 3.0))
-						if m.surface == 0:
+						if m.surface == 0 and m.leap < 0.0:
 							tallest = maxf(tallest, y)
 				if m.state != Monster.S.INVESTIGATE:
 					break
 	print("  frames on floor, ceiling, right wall, left wall: ", used)
 	var on_walls: int = used.get(2, 0) + used.get(3, 0)
-	check(used.size() == 4 and on_walls > 60, "crawls on the floor, the ceiling and both walls")
+	print("  %d changes of surface and %d leaps in %d s" % [moves.changes, moves.leaps, moves.secs])
+	check(used.get(0, 0) > (used.get(1, 0) + on_walls), "but mostly on the floor")
+	check(moves.changes < moves.secs / 5.0, "and does not keep changing")
+	check(moves.leaps > 2, "leaps now and then as it goes")
+	check(used.get(1, 0) > 60, "takes to the ceiling now and then")
+	await _walls()
 	check(worst < 0.2 and tallest < 1.5, "stays inside the hallway (%.2f m out at worst) and low (%.2f m)" % [worst, tallest])
-	check(clicks[0] > 20 and clicks[1] == 0, "clicks as it goes (%d times)" % clicks[0])
+	check(clicks[0] <= moves.secs / 15.0 and clicks[1] == 0, "hardly ever clicks aloud (%d times)" % clicks[0])
 	await fresh()
 	var f := g.facility
 	var m := g.monster
@@ -785,6 +955,89 @@ func _crawl() -> void:
 	await frames(15)
 	check(m.state == Monster.S.WANDER, "between clicks it does not know")
 	check(await until(func() -> bool: return m.state == Monster.S.CHASE, 1.0), "then it clicks, and does")
+	await _pounce()
+
+## Beside a wall it can use, it climbs on, and comes down where the wall ends.
+func _walls() -> void:
+	var f := g.facility
+	var m := g.monster
+	for side: int in [2, 3]:
+		var done := false
+		for c in f.cells:
+			for d: Vector2i in Facility.DIRS:
+				if done or not f.is_open(c, c + d) or f.is_door(c, c + d):
+					continue
+				m.leap = -1.0
+				m.surface = 0
+				m.body.climb = 0.0
+				m.global_position = f.cell_pos(c)
+				m.rotation.y = atan2(-d.x, -d.y)
+				if m._wall_run(side) < 2 or m._wall_run(5 - side) >= 2:
+					continue
+				done = true
+				m.state = Monster.S.INVESTIGATE
+				m.target = f.cell_pos(c + d)
+				m.surface_time = 0.0
+				m.leap_wait = 9.0
+				await frames(3)
+				check(m.surface == side, "climbs the %s wall" % ("right" if side == 2 else "left"))
+				await until(func() -> bool: return m.surface == 0, 20.0)
+				check(m.surface == 0 and m.surface_time > Tuning.SURFACE_FLOOR.x - 1.0, "then stays down for a while")
+		if not done:
+			print("  no wall on this map to climb on side %d" % side)
+
+## Hunch, fly, land: past anybody who steps aside, and never through a door.
+func _pounce() -> void:
+	for dodge: bool in [false, true]:
+		await fresh()
+		var m := g.monster
+		var start := g.facility.cell_pos(g.facility.exit_cell) + Vector3(0, 0, -4)
+		g.player.set_physics_process(false)
+		g.player.global_position = start
+		m.global_position = start + Vector3(0, 0, -4.8)
+		m.rotation.y = PI
+		m.state = Monster.S.CHASE
+		m.prey = g.player
+		m.last_seen = start
+		m.unseen = 0.0
+		m.chasing = 1.0
+		m.leap_wait = 0.0
+		m.surface = 0
+		check(await until(func() -> bool: return m.leap >= Tuning.LEAP_WIND, 1.5), "it hunches and springs")
+		if dodge: # it has already chosen where to land
+			g.player.global_position += Vector3(1.4, 0, 0)
+		var high := [0.0]
+		await until(func() -> bool:
+			high[0] = maxf(high[0], m.body.position.y)
+			return m.leap < 0.0 or g.kill_clock >= 0.0, 2.5)
+		if dodge:
+			check(high[0] > 0.6 and g.player.alive, "a step aside and it sails past (%.2f m up)" % high[0])
+		else:
+			check(not g.player.alive, "stand still and it lands on you")
+	await fresh()
+	var f := g.facility
+	var bad := 0
+	for d in f.blast_doors:
+		if d.closed and g.monster._leapable(d.cells[0], d.cells[1]):
+			bad += 1
+	for c: Vector2i in f.tunnels:
+		for n in f.ways(c):
+			if g.monster._leapable(n, c):
+				bad += 1
+	check(bad == 0, "never leaps at a closed door or into a tunnel")
+	# The collar
+	var m := g.monster
+	g.player.set_physics_process(false)
+	g.player.alive = false
+	m.aggression = 0.0
+	m.sound_tracker(false)
+	await frames(int(Tuning.TRACKER_TIME * 60) + 10)
+	check(m.aggression == 1.0 and m.rage > 0.0 and m.blaring <= 0.0 and m.body.collar.visible, "its collar blares, and it is furious")
+	m.sound_tracker(true)
+	await frames(int(Tuning.TRACKER_TIME * 60) + 10)
+	check(not m.body.collar.visible, "the last time it rips the collar off")
+	m.sound_tracker(false)
+	check(m.blaring <= 0.0, "and there is nothing left to set off")
 
 func _middle(shape: ConvexPolygonShape3D) -> Vector3:
 	var sum := Vector3.ZERO
@@ -842,13 +1095,92 @@ func _puzzles() -> void:
 	check(failed == 6, "running out of time fails all of them")
 	var p := g.facility.panels[1]
 	p.cooldown = 0.0
-	p.puzzle = HackUI.Kind.CODE
+	p.puzzle = HackUI.Kind.TUMBLER
 	g.open_hack(p)
 	var before := h.left
-	press((KEY_0 + (int(h.code[0]) + 1) % 10) as Key)
-	check(h.visible and h.entered == 0 and h.left < before - 3.0, "a wrong digit costs time")
+	press(KEY_SPACE) # it never starts on the gate
+	check(h.visible and h.lock == 0 and h.left < before - 3.0, "a wrong mark on the tumbler costs time")
 	press(KEY_ESCAPE)
 	check(not h.visible and p.cooldown == 0.0, "and backing away is free")
+	_tumbler(p)
+
+## The tumbler lock, stepped by hand so that hundreds fit in a moment.
+func _tumbler(p: Panel3D) -> void:
+	var h := g.hack
+	h.set_process(false)
+	var step := 1.0 / 60.0
+	var opened := 0
+	var slowest := 99.0
+	for go in 200: # somebody who sees the needle leap a quarter of a second late
+		g.open_hack(p)
+		var way := "right" if randf() < 0.5 else "left"
+		var seen := 0
+		var solved := false
+		while h.left > 0.1 and not solved:
+			var leaps := h.trace.slice(-6).count(1.0) > 0 or Array(h.trace.slice(-6)).any(func(v: float) -> bool: return absf(v) > HackUI.BREAKS)
+			seen = seen + 1 if leaps else 0
+			Input.action_release("left")
+			Input.action_release("right")
+			if seen < 15:
+				Input.action_press(way)
+			elif absf(h.trace[-1]) > HackUI.BREAKS and absf(h.spin) < 1.0:
+				solved = h.lock == h.locks() - 1
+				if not solved:
+					h.press()
+				seen = 0
+			elif absf(h.trace[-1]) <= HackUI.BREAKS and absf(h.spin) < 1.0: # went past: back the other way
+				way = "left" if way == "right" else "right"
+				seen = 0
+			h._process(step)
+		opened += int(solved)
+		slowest = minf(slowest, h.left)
+		h.close()
+	Input.action_release("left")
+	Input.action_release("right")
+	check(opened == 200 and slowest < 18.0 and HackUI.Kind.TUMBLER == 3, "the tumbler always opens for slow reactions (%d of 200, %.1f s to spare at worst)" % [opened, slowest])
+	var lucky := 0
+	for go in 300: # turning steadily and hammering Space
+		g.open_hack(p)
+		Input.action_press("right")
+		var n := 0
+		while h.left > 0.1:
+			h._process(step)
+			n += 1
+			if n % 8 == 0:
+				if h.lock == h.locks() - 1 and h._marks_from(h.gate) < HackUI.GATE_HALF:
+					lucky += 1
+					break
+				h.press()
+		h.close()
+	Input.action_release("right")
+	check(lucky <= 6, "hammering it does not work (%d of 300)" % lucky)
+	# Too fast is loud, and shows nothing even on the gate
+	g.open_hack(p)
+	var heard := []
+	var ear := func(_pos: Vector3, radius: float, _by: bool) -> void: heard.append(radius)
+	NoiseBus.noise_made.connect(ear)
+	Input.action_press("right")
+	for i in 60:
+		h._process(step)
+	var quiet := heard.is_empty()
+	Input.action_press("sprint")
+	for i in 60:
+		h._process(step)
+	Input.action_release("sprint")
+	Input.action_release("right")
+	h.dial = h.gate
+	check(quiet and heard.has(Tuning.NOISE_TUMBLER) and h.too_fast() and h.reading() < HackUI.BREAKS, "spinning it is loud and blind, turning it is neither")
+	NoiseBus.noise_made.disconnect(ear)
+	h.spin = 0.0
+	h.dial = h.gate - 20.0
+	var from := h.dial
+	var nudge := InputEventMouseMotion.new()
+	nudge.relative = Vector2(50, 0)
+	h._unhandled_input(nudge)
+	h._process(step)
+	check(absf(wrapf(h.dial - from, -50, 50) - 50 * Tuning.TUMBLER_MOUSE) < 0.01, "the mouse turns it too")
+	h.close()
+	h.set_process(true)
 
 ## One frame of somebody competent, using only what is on the screen.
 func _play_lock(h: HackUI) -> void:
@@ -866,9 +1198,10 @@ func _play_lock(h: HackUI) -> void:
 					Input.action_press(a[0])
 				else:
 					Input.action_release(a[0])
-		HackUI.Kind.CODE:
-			if h.clock > 0.62 * 5: # has seen every digit once
-				press((KEY_0 + int(h.code[h.entered])) as Key)
+		HackUI.Kind.TUMBLER:
+			Input.action_press("right")
+			if h.trace.size() and absf(h.trace[-1]) > HackUI.BREAKS:
+				press(KEY_SPACE)
 		HackUI.Kind.CIRCUIT:
 			var want := h.at
 			for i in h.tiles.size():
@@ -909,8 +1242,18 @@ func _story() -> void:
 	var start := f.cell_pos(f.exit_cell)
 	var lair := g.monster.global_position
 	await frames(10)
-	check(f.outside.visible and g.player.global_position.z < start.z - 10.0, "walking towards an open hatch")
+	check(f.outside.visible and g.player.global_position.z < start.z - 10.0, "running towards an open hatch")
+	check(await until(func() -> bool: return g.intro.clock > Intro.SHUT + 0.6, 5.0) and f.outside.visible and f.door.rotation.y > Facility.HATCH_OPEN and g.intro.rush > 0.95, "still running flat out as it closes")
+	check(await until(func() -> bool: return g.intro.clock > Intro.HIT, 3.0) and g.player.global_position.z > start.z + 0.8 and g.intro.shock > 0.8, "it shuts in your face")
 	check(await until(func() -> bool: return g.intro.clock > Intro.SLAM + 0.1, 8.0) and not f.outside.visible and f.door.rotation.y == 0.0, "it slams shut")
+	# Nobody ends up inside anything, wherever they stood in co-op
+	var clear := true
+	var jumped := 0.0
+	for i in int(Intro.END * 60):
+		var d := Intro.distance(i / 60.0)
+		clear = clear and d < Intro.START + 1.1 # the hatch wheel is 1.6 m past the middle of the cell
+		jumped = maxf(jumped, absf(Intro.distance((i + 1) / 60.0) - d))
+	check(clear and jumped < 0.11 and is_equal_approx(Intro.distance(Intro.TURN), Intro.START), "never through the hatch, no jumps, and back in place before turning")
 	check(await until(func() -> bool: return g.intro.clock > Intro.RAISE - 0.5, 8.0) and g.quiet == 1.0 and not g.intro.hum.playing and g.look_env.ambient_light_source == Environment.AMBIENT_SOURCE_DISABLED and not f.lights_on, "lights out, dead silent")
 	check(g.player.lidar.count == 0, "nothing scanned yet")
 	check(await until(func() -> bool: return g.state == Game.State.PLAY, 6.0) and g.player.lidar.count > 1000 and g.player.lidar.charge == 1.0, "one flash of the lidar, and the game begins")
@@ -958,3 +1301,117 @@ func _story() -> void:
 	g.request_speaker(0, true)
 	await frames(2)
 	check(f.speakers[0].dead or f.speakers[0].blaring < 0.1, "switching one off starts the count again")
+
+func click() -> void:
+	Input.action_press("use_tool")
+	await frames(2)
+	Input.action_release("use_tool")
+	await frames(2)
+
+func _tracker() -> void:
+	await fresh()
+	g.monster.set_physics_process(false)
+	var f := g.facility
+	var p := g.player
+	# In reach of somebody standing in the chamber, and not in the way
+	var t := g.tracker
+	check(t != null and g.tracker_holder == 0 and f.kind_at(f.cell_of(t.global_position)) == Facility.Kind.CONTAINMENT, "the tracker lies in the entity's chamber")
+	g.monster.global_position = f.cell_pos(f.exit_cell)
+	press(KEY_5)
+	check(p.tool == Player.Tool.LIDAR, "5 does nothing before you have it")
+	var seen := {}
+	for i in 6:
+		press(KEY_Q)
+		seen[p.tool] = true
+	check(not seen.has(Player.Tool.TRACKER) and seen.size() == 3, "Q skips it too")
+	await click()
+	g._tracker_pressed()
+	check(g.tracker_uses == Tuning.TRACKER_USES and g.tracker_left == 0.0, "nobody can set the collar off without it")
+	var from := Vector3.INF
+	for i in 24: # some side of it has room to stand
+		var at := t.global_position * Vector3(1, 0, 1) + Vector3.FORWARD.rotated(Vector3.UP, i * TAU / 24) * 1.1
+		await face(t, at)
+		if p.global_position.distance_to(at) < 0.05 and p.find_interactable() == t:
+			from = at
+			break
+	check(from != Vector3.INF, "you can stand beside it and reach it")
+	press(KEY_E)
+	check(g.tracker == null and p.has_tracker(), "E picks it up")
+	g.request_tracker()
+	check(g.tracker_holder == 1 and g.tracker == null, "asking again for a tracker that is gone does nothing")
+	press(KEY_5)
+	check(p.tool == Player.Tool.TRACKER, "5 holds it")
+	press(KEY_Q)
+	check(p.tool == Player.Tool.LIDAR, "Q goes on from it")
+	for i in 3:
+		press(KEY_Q)
+	check(p.tool == Player.Tool.TRACKER, "and comes round to it")
+	await frames(60)
+	# Holding the button is one use; pressing again while it sounds is none
+	Input.action_press("use_tool")
+	await frames(30)
+	check(g.tracker_uses == 2 and g.tracker_left > 4.0, "a click sets the collar off")
+	Input.action_release("use_tool")
+	await frames(2)
+	await click()
+	g._tracker_pressed.rpc_id(1)
+	check(g.tracker_uses == 2, "no second use while it sounds")
+	await until(func() -> bool: return g.tracker_left <= 0.0, 6.0)
+	Input.action_press("use_tool")
+	await frames(2)
+	Input.action_release("use_tool")
+	check(g.tracker_uses == 1, "ready again afterwards")
+	await until(func() -> bool: return g.tracker_left <= 0.0, 6.0)
+	await click()
+	check(g.tracker_uses == 0 and g.tracker_left > 0.0, "the third use still sounds")
+	await until(func() -> bool: return g.tracker_left <= 0.0, 6.0)
+	check(g.message.begins_with("SIGNAL LOST"), "then the signal is lost")
+	await click()
+	g._tracker_pressed.rpc_id(1)
+	check(g.tracker_uses == 0 and g.tracker_left == 0.0, "a fourth use does nothing")
+	p.select(Player.Tool.LIDAR)
+	for i in 3:
+		press(KEY_Q)
+	check(p.tool == Player.Tool.LIDAR, "Q skips a dead tracker")
+	# A dead teammate drops it, uses and all
+	await fresh()
+	g.monster.set_physics_process(false)
+	f = g.facility
+	p = g.player
+	check(g.tracker != null and g.tracker_uses == Tuning.TRACKER_USES and not p.has_tracker(), "a new run starts with a new tracker")
+	var mate := Player.new()
+	mate.game = g
+	mate.peer_id = 2
+	mate.number = 2
+	mate.local = false
+	g.players[2] = mate
+	g.world.add_child(mate)
+	mate.set_physics_process(false)
+	mate.global_position = f.cell_pos(f.exit_cell + Vector2i.UP)
+	g._tracker_taken(2)
+	g._tracker_pressed.rpc_id(1)
+	check(g.tracker_uses == 3, "only whoever holds it can use it")
+	g._tracker_sounds(2)
+	g.catch_player(mate)
+	check(g.state == Game.State.PLAY and g.tracker != null and g.tracker.global_position.distance_to(mate.global_position) < 0.1 and g.tracker_holder == 0, "a dead player drops it where they died")
+	p.global_position = mate.global_position + Vector3(0, 0, 1.2)
+	p.rotation = Vector3.ZERO
+	await frames(2)
+	press(KEY_E)
+	check(p.has_tracker() and g.tracker_uses == 2, "a teammate takes it, with the uses it had left")
+	# Not during the escape
+	g.tracker_left = 0.0
+	g.escaping = true
+	g._tracker_pressed.rpc_id(1)
+	check(g.tracker_uses == 2 and g.tracker_left == 0.0 and g.message.begins_with("NO SIGNAL"), "it is jammed during the escape")
+	g.escaping = false
+	g.god = true
+	g._tracker_pressed.rpc_id(1)
+	check(g.tracker_uses == 2 and g.tracker_left > 0.0, "god mode never runs out")
+	g.god = false
+	# Late requests, once the run is over
+	g.tracker_left = 0.0
+	g.catch_player(p)
+	g.request_tracker()
+	g._tracker_pressed.rpc_id(1)
+	check(g.state == Game.State.DEAD and g.tracker_holder == 0 and g.tracker_left == 0.0, "requests after the run do nothing")

@@ -2,14 +2,14 @@ class_name HackUI
 extends Control
 ## Breaking into a panel. Every panel has one of six locks, each with its own
 ## clock. Run out of time (or miss the needle) and the panel screams.
-enum Kind { NEEDLE, MEMORY, SIGNAL, CODE, CIRCUIT, PRESSURE }
+enum Kind { NEEDLE, MEMORY, SIGNAL, TUMBLER, CIRCUIT, PRESSURE }
 
-const TITLES := ["ROTARY LOCK", "SEQUENCE KEY", "CARRIER SIGNAL", "ACCESS CODE", "BYPASS CIRCUIT", "PRESSURE SEAL"]
+const TITLES := ["ROTARY LOCK", "SEQUENCE KEY", "CARRIER SIGNAL", "TUMBLER LOCK", "BYPASS CIRCUIT", "PRESSURE SEAL"]
 const HELP := [
 	"[Space] or click: stop the needle in the zone",
 	"Watch, then repeat it with [W] [A] [S] [D]",
 	"[A] [D] stretch, [W] [S] height: lay your wave over the other and hold it",
-	"Digits show for a moment. Type them in order with [0]-[9]",
+	"Turn it slowly, [A] [D] or mouse. [Space] or click where the trace breaks the lines",
 	"[W] [A] [S] [D] choose, [Space] turns: carry the power from left to right",
 	"Hold [Space] or click to pump. Keep the mark inside the band",
 ]
@@ -36,9 +36,17 @@ var showing := 0.0 ## time into the demonstration; below 0 once it is your turn
 var wanted := Vector2.ZERO
 var mine := Vector2.ZERO
 var steady := 0.0
-# Code
-var code := ""
-var order: Array[int] = []
+# Tumbler: a dial of 100 marks, felt through a needle. See reading()
+var dial := 0.0
+var gate := 0.0 ## where this wheel drops
+var worn := -1.0 ## a worn spot that shakes a little too; below 0 if there is none
+var spin := 0.0 ## marks per second, smoothed
+var held := 0.0 ## how long a key has been turning it
+var pull := 0.0 ## marks the mouse still has to turn it
+var tick_wait := 0.0
+var rattle := 0.0
+var trace := PackedFloat32Array() ## the needle's last moves, newest at the end; 0 to 1
+var _ink_wait := 0.0
 # Circuit: which sides of each tile conduct, as bits in the order of STEPS
 var tiles: Array[int] = []
 var solution: Array[int] = []
@@ -70,7 +78,7 @@ func close() -> void:
 			game.player.busy = false
 
 func locks() -> int:
-	return [Tuning.HACK_LOCKS, 3, 2, 1, 1, 1][kind]
+	return [Tuning.HACK_LOCKS, 3, 2, 3, 1, 1][kind]
 
 func _next_lock() -> void:
 	match kind:
@@ -88,13 +96,16 @@ func _next_lock() -> void:
 			wanted = mine
 			while absf(wanted.x - 0.5) < 0.2 or absf(wanted.y - 0.5) < 0.15:
 				wanted = Vector2(randf_range(0.08, 0.92), randf_range(0.15, 0.95))
-		Kind.CODE:
-			code = ""
-			for i in 5:
-				code += str(randi() % 10)
-			order.assign(range(5))
-			order.shuffle()
-			entered = 0
+		Kind.TUMBLER:
+			if lock == 0:
+				dial = randf() * 100.0
+				trace.resize(TRACE)
+				trace.fill(0.0)
+			spin = 0.0
+			held = 0.0
+			pull = 0.0
+			gate = fposmod(dial + randf_range(22.0, 78.0), 100.0)
+			worn = -1.0 if lock == 0 else fposmod(gate + randf_range(32.0, 68.0), 100.0)
 		Kind.CIRCUIT:
 			_lay_circuit()
 		Kind.PRESSURE:
@@ -172,10 +183,52 @@ func band() -> float:
 
 const BAND_HALF := 0.115
 
-## Which digit of the code is showing, or -1.
-func digit_shown() -> int:
-	var step := clock / 0.62
-	return order[int(step) % 5] if fmod(step, 1.0) < 0.7 else -1
+const TRACE := 130 ## needle moves kept on the paper
+const GATE_HALF := 2.4 ## marks either side of the gate where the wheel will drop
+const BREAKS := 0.8 ## only the gate itself pushes the needle past this
+
+func _marks_from(a: float) -> float:
+	return absf(wrapf(dial - a, -50.0, 50.0))
+
+func too_fast() -> bool:
+	return absf(spin) > Tuning.TUMBLER_FEEL
+
+## How hard the needle shakes, 0 to 1. It grows as the gate comes near and leaps
+## when it is there. A worn spot shakes it too, but never past the lines. Turned
+## too fast, the dial only rattles and tells you nothing.
+func reading() -> float:
+	if too_fast():
+		return 0.62
+	if _marks_from(gate) < GATE_HALF:
+		return 1.0
+	var near := 0.68 * pow(clampf(1.0 - _marks_from(gate) / 16.0, 0.0, 1.0), 1.4)
+	if worn >= 0.0:
+		near = maxf(near, 0.46 * pow(clampf(1.0 - _marks_from(worn) / 11.0, 0.0, 1.0), 1.4))
+	return maxf(near, 0.04)
+
+func _turn_dial(dt: float) -> void:
+	var way := Input.get_axis("left", "right")
+	held = held + dt if way else 0.0
+	# A tap moves it by a hair; held down, it settles into a steady turn
+	var by_key := way * (Tuning.TUMBLER_FAST if Input.is_action_pressed("sprint") else lerpf(4.0, Tuning.TUMBLER_SLOW, minf(1.0, held / 0.35)))
+	var moved := by_key * dt + pull
+	pull = 0.0
+	dial = fposmod(dial + moved, 100.0)
+	spin = lerpf(spin, moved / maxf(dt, 0.001), minf(1.0, dt * 14.0))
+	var shake := reading()
+	_ink_wait -= dt
+	while _ink_wait <= 0.0:
+		_ink_wait += 1.0 / 60.0
+		trace.remove_at(0)
+		trace.append(shake * randf_range(0.82, 1.0) * -signf(trace[-1] + 0.0001) * (1.0 if shake == 1.0 or randf() < 0.6 else randf_range(0.2, 0.7)))
+	tick_wait -= dt
+	if tick_wait <= 0.0 and shake > 0.1:
+		tick_wait = lerpf(0.32, 0.055, shake)
+		Sfx.play("tick", lerpf(-26.0, -8.0, shake), 0.7 if shake == 1.0 else 1.1)
+	rattle -= dt
+	if too_fast() and rattle <= 0.0: # and something else may hear that
+		rattle = 0.4
+		game.player.make_noise(Tuning.NOISE_TUMBLER)
 
 func _process(dt: float) -> void:
 	if not visible or (game.state != Game.State.PLAY or game.paused):
@@ -203,6 +256,8 @@ func _process(dt: float) -> void:
 			steady = steady + dt if absf(mine.x - wanted.x) < 0.035 and absf(mine.y - wanted.y) < 0.07 else 0.0
 			if steady > 0.7:
 				_unlock()
+		Kind.TUMBLER:
+			_turn_dial(dt)
 		Kind.PRESSURE:
 			var pump := Input.is_action_pressed("use_tool") or Input.is_physical_key_pressed(KEY_SPACE)
 			rise = clampf(rise + (1.9 if pump else -1.7) * dt, -0.7, 0.7)
@@ -224,16 +279,20 @@ func _unhandled_input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		close()
 		return
+	if kind == Kind.TUMBLER:
+		if e is InputEventMouseMotion:
+			pull += e.relative.x * Tuning.TUMBLER_MOUSE
+			get_viewport().set_input_as_handled()
+			return
+		for w: Array in [["spread_up", 0.7], ["spread_down", -0.7]]:
+			if e.is_action_pressed(w[0]):
+				pull += w[1]
+				get_viewport().set_input_as_handled()
+				return
 	var k := (e as InputEventKey).keycode if e is InputEventKey and e.pressed and not e.echo else KEY_NONE
 	if k == KEY_SPACE or e.is_action_pressed("use_tool"):
 		get_viewport().set_input_as_handled()
 		press()
-	elif k >= KEY_0 and k <= KEY_9:
-		get_viewport().set_input_as_handled()
-		type(k - KEY_0)
-	elif k >= KEY_KP_0 and k <= KEY_KP_9:
-		get_viewport().set_input_as_handled()
-		type(k - KEY_KP_0)
 	else:
 		var names := ["forward", "right", "back", "left"]
 		var arrows := [KEY_UP, KEY_RIGHT, KEY_DOWN, KEY_LEFT]
@@ -250,6 +309,11 @@ func press() -> void:
 			_fail()
 		else:
 			_unlock()
+	elif kind == Kind.TUMBLER:
+		if _marks_from(gate) < GATE_HALF and not too_fast():
+			_unlock()
+		else:
+			_slip()
 	elif kind == Kind.CIRCUIT:
 		tiles[_tile(at)] = _turned(tiles[_tile(at)])
 		Sfx.play("key", -8.0)
@@ -269,18 +333,6 @@ func steer(way: int) -> void:
 		entered += 1
 		if entered == sequence.size():
 			_unlock()
-
-func type(digit: int) -> void:
-	if kind != Kind.CODE:
-		return
-	if str(digit) != code[entered]:
-		entered = 0
-		_slip()
-		return
-	Sfx.play("key", -6.0)
-	entered += 1
-	if entered == code.length():
-		_unlock()
 
 func _tone(way: int) -> void:
 	Sfx.play("ping", -16.0, [1.0, 1.25, 0.75, 0.6][way])
@@ -329,7 +381,7 @@ func _draw() -> void:
 		Kind.NEEDLE: _draw_needle(c)
 		Kind.MEMORY: _draw_memory(c)
 		Kind.SIGNAL: _draw_signal(c)
-		Kind.CODE: _draw_code(c, font)
+		Kind.TUMBLER: _draw_tumbler(c, font)
 		Kind.CIRCUIT: _draw_circuit(c)
 		Kind.PRESSURE: _draw_pressure(c)
 
@@ -383,17 +435,44 @@ func _draw_signal(c: Vector2) -> void:
 	draw_polyline(_wave(c, mine, 0.0), Color.WHITE if steady > 0.0 else GREEN, 2.0, true)
 	draw_rect(Rect2(c + Vector2(-270, 116), Vector2(540 * clampf(steady / 0.7, 0, 1), 5)), GREEN)
 
-func _draw_code(c: Vector2, font: Font) -> void:
-	var shown := digit_shown()
-	for i in 5:
-		var p := c + Vector2(-230 + i * 95, -65)
-		draw_rect(Rect2(p, Vector2(80, 100)), DIM)
-		if i == shown:
-			draw_string(font, p + Vector2(0, 74), code[i], HORIZONTAL_ALIGNMENT_CENTER, 80, 66, Color(1, 0.7, 0.3))
-		else: # noise
-			for k in 9:
-				draw_rect(Rect2(p + Vector2(randf_range(4, 60), randf_range(6, 92)), Vector2(randf_range(3, 16), 2)), GREEN * Color(0.3, 0.3, 0.3))
-		draw_string(font, p + Vector2(0, 138), code[i] if i < entered else "_", HORIZONTAL_ALIGNMENT_CENTER, 80, 30, GREEN)
+func _draw_tumbler(c: Vector2, font: Font) -> void:
+	var shake := reading()
+	var hub := c + Vector2(-172, 12) + Vector2(randf_range(-1, 1), randf_range(-1, 1)) * 2.2 * shake * shake
+	var soft := GREEN * Color(0.5, 0.5, 0.5)
+	# The dial turns under a fixed mark at the top
+	draw_circle(hub, 96, DIM)
+	for i in 50:
+		var d := Vector2.from_angle(-PI / 2 + (i * 2 - dial) / 100.0 * TAU)
+		var ten := i % 5 == 0
+		draw_line(hub + d * (78 if ten else 86), hub + d * 94, GREEN if ten else soft, 2.0 if ten else 1.0, true)
+		if ten:
+			draw_string(font, hub + d * 65 + Vector2(-12, 5), str(i * 2), HORIZONTAL_ALIGNMENT_CENTER, 24, 12, GREEN * Color(0.75, 0.75, 0.75))
+	# Three wheels inside: each stops with its notch at the top once it has dropped
+	for i in locks():
+		var r := 48.0 - i * 13.0
+		var down := i < lock
+		var notch := -PI / 2 if down else -PI / 2 + (dial * (1.0 + i * 0.37) + 31.0 * (i + 1)) / 100.0 * TAU
+		draw_arc(hub, r, notch + 0.35, notch + TAU - 0.35, 40, GREEN if down else (soft if i == lock else soft * Color(0.6, 0.6, 0.6)), 7)
+	draw_colored_polygon(PackedVector2Array([hub + Vector2(0, -92), hub + Vector2(-8, -108), hub + Vector2(8, -108)]), Color.WHITE)
+	# What the needle has written
+	var paper := Rect2(c + Vector2(-40, -78), Vector2(315, 150))
+	draw_rect(paper, DIM * Color(0.7, 0.7, 0.7))
+	for i in 9:
+		draw_line(paper.position + Vector2(i * 39.4, 0), paper.position + Vector2(i * 39.4, paper.size.y), DIM, 1.0)
+	var middle := paper.position.y + paper.size.y / 2
+	var tall := paper.size.y / 2 - 6
+	for s: float in [-1.0, 1.0]:
+		var y := middle + s * tall * (BREAKS - 0.05)
+		draw_dashed_line(Vector2(paper.position.x, y), Vector2(paper.end.x, y), Color(1, 0.7, 0.3, 0.8), 1.5, 7.0)
+	var line := PackedVector2Array()
+	for i in trace.size():
+		var p := Vector2(paper.position.x + i * (paper.size.x - 14) / (TRACE - 1), middle + trace[i] * tall)
+		if i > 1: # in pairs: a polyline breaks up on strokes this steep
+			line.append(line[-1])
+		line.append(p)
+	draw_multiline(line, RED if too_fast() else (Color.WHITE if shake == 1.0 else GREEN), 2.0)
+	draw_circle(line[-1], 4, Color.WHITE)
+	draw_string(font, paper.position + Vector2(0, 172), "TOO FAST: nothing but rattle" if too_fast() else "[Shift] spins it faster: loud, and blind", HORIZONTAL_ALIGNMENT_LEFT, 315, 13, RED if too_fast() else soft)
 
 func _draw_circuit(c: Vector2) -> void:
 	var live := _powered()

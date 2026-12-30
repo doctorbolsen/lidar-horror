@@ -2,7 +2,7 @@ class_name Player
 extends CharacterBody3D
 ## A survivor. The local one reads input; teammates are moved by network updates.
 
-enum Tool { LIDAR, RADAR, PINGER, FLASH }
+enum Tool { LIDAR, RADAR, PINGER, FLASH, TRACKER }
 
 var game: Game
 var peer_id := 1
@@ -27,6 +27,7 @@ var step_dist := 0.0
 var bump_cool := 0.0
 var crank_noise := 0.0
 var wet := false
+var warned_wet := false ## told once a run why water gives you away
 var loudness := 0.0 ## last noise made, fades out; shown on the HUD
 var body_mesh := Node3D.new()
 # Latest network state, for teammates
@@ -87,12 +88,14 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif e.is_action_pressed("tool_pinger") and game.co_op():
 		select(Tool.PINGER)
 	elif e.is_action_pressed("tool_swap"):
-		var next := (tool + 1) % 4
-		if next == Tool.PINGER and not game.co_op():
-			next += 1
+		var next := (tool + 1) % Tool.size()
+		while not _in_reach(next):
+			next = (next + 1) % Tool.size()
 		select(next as Tool)
 	elif e.is_action_pressed("tool_flash"):
 		select(Tool.FLASH)
+	elif e.is_action_pressed("tool_tracker") and has_tracker():
+		select(Tool.TRACKER)
 	elif e.is_action_pressed("spread_up"):
 		lidar.spread = minf(0.75, lidar.spread + 0.08)
 	elif e.is_action_pressed("spread_down"):
@@ -104,6 +107,18 @@ func _unhandled_input(e: InputEvent) -> void:
 			# and close again at once.
 			get_viewport().set_input_as_handled()
 			target.call("interact", game)
+
+func has_tracker() -> bool:
+	return game.tracker_holder == peer_id
+
+## Whether swapping tools stops at this one.
+func _in_reach(t: int) -> bool:
+	match t:
+		Tool.PINGER:
+			return game.co_op()
+		Tool.TRACKER: # once its signal is gone it is dead weight
+			return has_tracker() and game.tracker_uses > 0
+	return true
 
 func select(t: Tool) -> void:
 	if t == tool:
@@ -148,6 +163,8 @@ func _physics_process(dt: float) -> void:
 	if using and tool == Tool.PINGER and ping_cool <= 0.0:
 		ping_cool = Tuning.PINGER_COOLDOWN
 		game.ping_team()
+	if can_use and tool == Tool.TRACKER and Input.is_action_just_pressed("use_tool"):
+		game.press_tracker()
 
 ## One shot at the emergency lights, then a long and noisy crank.
 func _flash_tool(dt: float, using: bool) -> void:
@@ -191,7 +208,7 @@ func _follow_network(dt: float) -> void:
 	if step_dist > 1.6:
 		step_dist = 0.0
 		var splash := game.facility.in_puddle(global_position)
-		Sfx.play_at("splash" if splash else ("grate" if game.facility.on_catwalk(global_position) else "step"), self, global_position, -4.0 if splash else (-24.0 if crouching else -12.0), 18.0)
+		Sfx.play_at(_water_sound() if splash else ("grate" if game.facility.on_catwalk(global_position) else "step"), self, global_position, (-12.0 if crouching else -4.0) if splash else (-24.0 if crouching else -12.0), 18.0)
 
 func _move(dt: float) -> void:
 	var input := Vector2.ZERO
@@ -226,6 +243,10 @@ func _move(dt: float) -> void:
 			make_noise(maxf(Tuning.NOISE_SCRAPE, Tuning.NOISE_BUMP * strength))
 	_footsteps(from.distance_to(global_position), sprinting)
 
+## A splash, or a slow slosh if you ease your feet in.
+func _water_sound() -> String:
+	return (["wade1", "wade2", "wade3", "wade4"] if crouching else ["splash", "splash2", "splash3", "splash4"]).pick_random()
+
 func _footsteps(moved: float, sprinting: bool) -> void:
 	step_dist += moved
 	var was_wet := wet
@@ -233,7 +254,10 @@ func _footsteps(moved: float, sprinting: bool) -> void:
 	# Water gives you away however carefully you step.
 	if wet and (step_dist > 0.9 or not was_wet):
 		step_dist = 0.0
-		Sfx.play("splash", -8.0, randf_range(0.9, 1.1))
+		Sfx.play(_water_sound(), -12.0 if crouching else (-3.0 if sprinting else -7.0), randf_range(0.88, 1.12))
+		if not warned_wet:
+			warned_wet = true
+			game.say("Water. It makes a noise however carefully you step.", 5.0)
 		make_noise(Tuning.NOISE_SPRINT if sprinting else Tuning.NOISE_PUDDLE)
 	elif step_dist > (2.0 if sprinting else 1.5):
 		step_dist = 0.0

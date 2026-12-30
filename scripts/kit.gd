@@ -141,6 +141,13 @@ func screen(at: Vector3, size: Vector2, mat: Material, turn := Basis()) -> void:
 		return m)
 	_place(arrays, Transform3D(turn * Basis.from_scale(Vector3(size.x, size.y, 1.0)), at), mat)
 
+## A splinter of something flat, seen from both sides.
+func shard(a: Vector3, b: Vector3, c: Vector3, mat: Material) -> void:
+	var n := (c - a).cross(b - a).normalized()
+	var uv := PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN])
+	_add(mat, [a, b, c], [n, n, n], uv, [0, 1, 2])
+	_add(mat, [a, b, c], [-n, -n, -n], uv, [0, 2, 1])
+
 func mesh() -> ArrayMesh:
 	var m := ArrayMesh.new()
 	for mat: Material in _parts:
@@ -154,6 +161,28 @@ func mesh() -> ArrayMesh:
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
 		m.surface_set_material(m.get_surface_count() - 1, mat)
 	return m
+
+## The exact outline of a mesh, for the lidar and nothing else (layer 16).
+## Surfaces that a shader pushes about are left out: see Facility._drape.
+static func outline(built: ArrayMesh) -> ConcavePolygonShape3D:
+	var still := ArrayMesh.new()
+	for i in built.get_surface_count():
+		if not Looks.is_displaced(built.surface_get_material(i)):
+			still.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, built.surface_get_arrays(i))
+	return still.create_trimesh_shape() if still.get_surface_count() > 0 else null
+
+static func scannable(node: Node3D, shape: Shape3D) -> void:
+	if shape == null:
+		return
+	var body := StaticBody3D.new()
+	body.collision_layer = 16
+	body.collision_mask = 0
+	var c := CollisionShape3D.new()
+	c.shape = shape
+	body.add_child(c)
+	node.add_child(body)
+	if node is CollisionObject3D:
+		node.set_meta("stand_in", true)
 
 ## Put a finished mesh and its shapes on a node.
 static func fit(body: Node3D, built: ArrayMesh, shapes: Array[Array]) -> MeshInstance3D:

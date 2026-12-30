@@ -53,6 +53,10 @@ static func paint(color: Color, rough := 0.45, metal_share := 0.0) -> StandardMa
 		_paints[key] = m
 	return _paints[key]
 
+## A screen with the power off.
+static func dead_glass() -> StandardMaterial3D:
+	return paint(Color(0.006, 0.008, 0.009), 0.08)
+
 ## Something that shows in the dark: lamps, dials, screens.
 static func glow(color: Color) -> StandardMaterial3D:
 	var key := ["glow", color]
@@ -92,6 +96,57 @@ static func displaced(settings: Dictionary) -> ShaderMaterial:
 	for k: String in settings:
 		m.set_shader_parameter(k, settings[k])
 	return m
+
+static func is_displaced(m: Material) -> bool:
+	return m is ShaderMaterial and (m as ShaderMaterial).shader.resource_path.ends_with("displaced.gdshader")
+
+static var _heights: Array[PackedByteArray] = []
+
+## Where displaced.gdshader really puts these points (all facing the same way if
+## there is one normal), so that the lidar can hit what you see.
+static func pushed(m: ShaderMaterial, points: PackedVector3Array, normals: PackedVector3Array) -> PackedVector3Array:
+	if _heights.is_empty():
+		noise()
+		var full: Image = (_noise.noise as FastNoiseLite).get_seamless_image(512, 512)
+		full.generate_mipmaps()
+		for level: int in [2, 1]: # as blurred as the shader reads them
+			var wide := 512 >> level
+			var at := full.get_mipmap_offset(level)
+			var map := Image.create_from_data(wide, wide, false, Image.FORMAT_L8, full.get_data().slice(at, at + wide * wide))
+			map.resize(512, 512, Image.INTERPOLATE_BILINEAR)
+			_heights.append(map.get_data())
+	var big_map := _heights[0]
+	var fine_map := _heights[1]
+	var amount: float = m.get_shader_parameter("amount")
+	var by: float = float(m.get_shader_parameter("scale")) * 512.0
+	var set_quilt: Variant = m.get_shader_parameter("quilt")
+	var quilt: float = set_quilt if set_quilt != null else 0.0
+	var ice: bool = m.get_shader_parameter("ice") != null
+	var out := points.duplicate()
+	for i in points.size():
+		var w := points[i]
+		var n := normals[i] if normals.size() > 1 else normals[0]
+		var ax := absf(n.x)
+		var ay := absf(n.y)
+		var az := absf(n.z)
+		var x := w.x
+		var y := w.y
+		if ay > ax and ay > az:
+			y = w.z
+		elif ax > az:
+			x = w.z
+		var u := x * by
+		var v := y * by
+		var big := big_map[(floori(u) & 511) + ((floori(v) & 511) << 9)] / 255.0
+		var fine := fine_map[(floori(u * 3.1 + 204.8) & 511) + ((floori(v * 3.1 + 204.8) & 511) << 9)] / 255.0
+		var h := (big - 0.5) * 1.4 + (fine - 0.5) * 0.5
+		if ice:
+			h = absf(h) * 1.6
+		h *= amount
+		if quilt > 0.0:
+			h += quilt * pow(absf(sin(x * TAU) * sin(y * TAU)), 0.35)
+		out[i] = w + n * h
+	return out
 
 ## An ice crust, for anything holding liquid nitrogen.
 static func frost() -> ShaderMaterial:

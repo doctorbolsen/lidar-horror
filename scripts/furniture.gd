@@ -19,9 +19,11 @@ static func make(kind: String, variant := 0) -> StaticBody3D:
 		rng.seed = hash(key)
 		var k := Kit.new()
 		_call(kind, k, rng, variant)
-		_made[key] = [k.mesh(), k.solids]
+		var built := k.mesh()
+		_made[key] = [built, k.solids, Kit.outline(built)]
 	var body := StaticBody3D.new()
 	Kit.fit(body, _made[key][0], _made[key][1])
+	Kit.scannable(body, _made[key][2])
 	return body
 
 ## Give an existing node the looks (and shapes) of a kind.
@@ -30,6 +32,8 @@ static func dress(node: Node3D, kind: String) -> void:
 	for child in donor.get_children():
 		donor.remove_child(child)
 		node.add_child(child)
+	if node is CollisionObject3D:
+		node.set_meta("stand_in", true)
 	donor.free()
 
 static func _call(kind: String, k: Kit, rng: RandomNumberGenerator, v: int) -> void:
@@ -74,6 +78,8 @@ static func _call(kind: String, k: Kit, rng: RandomNumberGenerator, v: int) -> v
 		"panel": _panel(k)
 		"horn": _horn(k)
 		"portal": _portal(k)
+		"console": _console(k, v)
+		"chair": _chair(k, Vector3.ZERO, 0.0)
 
 # Shared looks
 static func _white() -> Material: return Looks.paint(Color(0.72, 0.74, 0.75), 0.35)
@@ -129,12 +135,12 @@ static func _tubes(k: Kit, p: Vector3) -> void:
 	for i in 7:
 		k.cyl(p + Vector3(-0.1 + i * 0.033, 0.07, 0), 0.009, 0.13, _red() if i % 3 == 0 else _glass(), false, Basis(), -1.0, 6)
 
-static func _monitor(k: Kit, p: Vector3, turn: float, number: float, ink := Color(0.10, 0.30, 0.34)) -> void:
+static func _monitor(k: Kit, p: Vector3, turn: float) -> void:
 	var b := Basis(Vector3.UP, turn)
 	k.box(p + Vector3(0, 0.012, 0), Vector3(0.24, 0.02, 0.17), _dark(), false, b)
 	k.box(p + b * Vector3(0, 0.12, -0.03), Vector3(0.05, 0.2, 0.03), _dark(), false, b)
 	k.box(p + b * Vector3(0, 0.33, 0), Vector3(0.56, 0.35, 0.04), _dark(), false, b)
-	k.screen(p + b * Vector3(0, 0.335, 0.0215), Vector2(0.52, 0.30), Looks.crt(ink, number), b)
+	k.screen(p + b * Vector3(0, 0.335, 0.0215), Vector2(0.52, 0.30), Looks.dead_glass(), b)
 
 static func _bench(k: Kit, rng: RandomNumberGenerator) -> void:
 	_cupboards(k, -1.4, 1.4, 0.68)
@@ -152,14 +158,14 @@ static func _bench(k: Kit, rng: RandomNumberGenerator) -> void:
 		k.pipe(Vector3(-0.8, 1.2, 0.12), Vector3(-0.8, 1.2, 0.32), 0.014, _steel())
 		k.pipe(Vector3(-0.8, 1.2, 0.32), Vector3(-0.8, 1.14, 0.32), 0.016, _steel())
 	else:
-		_monitor(k, Vector3(-0.85, 0.915, 0.28), 0.2, 11.0)
+		_monitor(k, Vector3(-0.85, 0.915, 0.28), 0.2)
 		k.box(Vector3(-0.85, 0.925, 0.53), Vector3(0.42, 0.02, 0.14), _dark())
 	_microscope(k, Vector3(0.05, 0.915, 0.36))
 	_tubes(k, Vector3(0.45, 0.915, 0.42))
 	k.box(Vector3(0.98, 1.06, 0.33), Vector3(0.5, 0.29, 0.42), _white()) # analyser
 	k.box(Vector3(0.92, 1.09, 0.545), Vector3(0.28, 0.14, 0.012), _dark())
 	for i in 3:
-		k.box(Vector3(1.13, 1.14 - i * 0.05, 0.545), Vector3(0.05, 0.025, 0.014), Looks.glow(Color(0.25, 0.11, 0.02)) if i == 0 else _teal())
+		k.box(Vector3(1.13, 1.14 - i * 0.05, 0.545), Vector3(0.05, 0.025, 0.014), _dark() if i == 0 else _teal())
 
 static func _island(k: Kit, rng: RandomNumberGenerator) -> void:
 	_cupboards(k, -0.95, 0.95, 0.5, 0.0)
@@ -179,7 +185,7 @@ static func _island(k: Kit, rng: RandomNumberGenerator) -> void:
 	# Centrifuge
 	k.cyl(Vector3(0.6, 1.02, 0.24), 0.17, 0.2, _white(), false, Basis(), -1.0, 20)
 	k.ball(Vector3(0.6, 1.12, 0.24), Vector3(0.165, 0.05, 0.165), _pale())
-	_monitor(k, Vector3(0.45, 0.915, -0.25), PI, 23.0)
+	_monitor(k, Vector3(0.45, 0.915, -0.25), PI)
 	_glassware(k, Vector3(-0.7, 0.915, -0.3), rng, 7)
 
 static func _cabinet(k: Kit, rng: RandomNumberGenerator) -> void:
@@ -248,8 +254,7 @@ static func _rack(k: Kit, rng: RandomNumberGenerator, z0: float, flip := false) 
 			for d in 5: # vents or drives
 				k.box(t * Vector3(x - 0.2 + d * 0.085, y + tall / 2, z0 + 0.851), Vector3(0.066, tall * 0.55, 0.008), _dark(), false, Basis(), 0.002)
 			if rng.randf() < 0.55:
-				var on := [Color(0.03, 0.22, 0.10), Color(0.03, 0.14, 0.26), Color(0.30, 0.13, 0.02)]
-				k.box(t * Vector3(x + 0.25, y + tall / 2, z0 + 0.853), Vector3(0.012, 0.012, 0.01), Looks.glow(on[rng.randi() % 3]), false, Basis(), 0.0)
+				k.box(t * Vector3(x + 0.25, y + tall / 2, z0 + 0.853), Vector3(0.012, 0.012, 0.01), _white(), false, Basis(), 0.0)
 			y += tall
 		k.box(t * Vector3(x + 0.305, 1.06, z0 + 0.84), Vector3(0.03, 2.0, 0.04), _steel())
 
@@ -375,12 +380,33 @@ static func _desk(k: Kit, v: int) -> void:
 		k.box(Vector3(-0.58, 0.58 - d * 0.22, 0.345), Vector3(0.4, 0.2, 0.02), _white())
 		k.box(Vector3(-0.58, 0.62 - d * 0.22, 0.36), Vector3(0.14, 0.014, 0.02), _steel())
 	k.box(Vector3(0.8, 0.36, 0), Vector3(0.05, 0.7, 0.7), _pale(), true)
-	_monitor(k, Vector3(0.1, 0.763, -0.15), 0.0, 40.0 + v)
-	_monitor(k, Vector3(-0.52, 0.763, -0.1), 0.45, 52.0 + v)
+	_monitor(k, Vector3(0.1, 0.763, -0.15), 0.0)
+	_monitor(k, Vector3(-0.52, 0.763, -0.1), 0.45)
 	k.box(Vector3(0.1, 0.775, 0.17), Vector3(0.42, 0.02, 0.14), _dark())
 	k.box(Vector3(0.45, 0.768, 0.12), Vector3(0.21, 0.008, 0.297), _white(), false, Basis(Vector3.UP, 0.3), 0.0)
 	k.cyl(Vector3(0.68, 0.81, -0.1), 0.04, 0.09, _teal(), false, Basis(), -1.0, 12)
 	_chair(k, Vector3(0.2, 0, 0.62), 0.5 + v)
+
+## A control desk under the observation window. Variant 1 has been smashed.
+static func _console(k: Kit, v: int) -> void:
+	k.box(Vector3(0, 0.36, 0.34), Vector3(2.9, 0.72, 0.52), _pale(), true)
+	k.box(Vector3(0, 0.05, 0.36), Vector3(2.8, 0.1, 0.56), _dark())
+	var slope := Basis(Vector3.RIGHT, 0.28)
+	k.box(Vector3(0, 0.76, 0.36), Vector3(3.0, 0.05, 0.68), _white(), true, slope, 0.02)
+	for i in 3:
+		var x := -0.95 + i * 0.95
+		if v == 1 and i == 1: # torn open, wires out
+			k.box(Vector3(x, 0.785, 0.36), Vector3(0.62, 0.03, 0.4), _dark(), false, slope)
+			k.box(Vector3(x + 0.1, 0.98, 0.44), Vector3(0.6, 0.02, 0.4), _steel(), false, Basis(Vector3.BACK, 0.75) * slope)
+			for j in 5:
+				k.pipe(Vector3(x - 0.2 + j * 0.09, 0.78, 0.36), Vector3(x - 0.26 + j * 0.13, 0.95 + (j % 3) * 0.06, 0.46), 0.007, [_red(), _dark(), _yellow()][j % 3])
+			continue
+		k.box(Vector3(x, 0.79, 0.27), Vector3(0.6, 0.02, 0.26), _dark(), false, slope)
+		k.box(Vector3(x, 0.802, 0.27), Vector3(0.54, 0.01, 0.21), Looks.dead_glass(), false, slope, 0.002)
+		for j in 14:
+			k.box(Vector3(x - 0.27 + (j % 7) * 0.09, 0.775 - (j / 7) * 0.025, 0.47 + (j / 7) * 0.09), Vector3(0.05, 0.04, 0.05), _red() if j == 3 * i else _dark(), false, slope, 0.006)
+	for x: float in [-1.2, 0.0, 1.2]:
+		k.box(Vector3(x, 0.4, 0.605), Vector3(0.7, 0.5, 0.02), _white())
 
 static func _seats(k: Kit) -> void:
 	for i in 3:
@@ -416,7 +442,7 @@ static func _bin(k: Kit) -> void:
 
 static func _screens(k: Kit, v: int) -> void:
 	k.box(Vector3(0, 1.65, 0.05), Vector3(1.5, 0.86, 0.08), _dark())
-	k.screen(Vector3(0, 1.65, 0.092), Vector2(1.42, 0.78), Looks.crt(Color(0.10, 0.28, 0.32), 70.0 + v))
+	k.screen(Vector3(0, 1.65, 0.092), Vector2(1.42, 0.78), Looks.dead_glass())
 	k.box(Vector3(0, 1.16, 0.06), Vector3(0.3, 0.06, 0.1), _steel())
 
 static func _counter(k: Kit, v: int) -> void:
@@ -428,7 +454,7 @@ static func _counter(k: Kit, v: int) -> void:
 		k.box(c + Vector3.UP * (s.y + 0.02), s * Vector3(1, 0, 1) + Vector3(0.06, 0.05, 0.06), _dark())
 		k.box(c + Vector3.UP * 0.55, s * Vector3(1, 0, 1) + Vector3(0.012, 0.1, 0.012), _teal())
 	k.box(Vector3(0, 0.74, 0.32), Vector3(1.4, 0.04, 0.36), _pale())
-	_monitor(k, Vector3(-0.3, 0.76, 0.33), PI, 80.0 + v)
+	_monitor(k, Vector3(-0.3, 0.76, 0.33), PI)
 	_chair(k, Vector3(0.1, 0, -0.15), PI + 0.4)
 
 static func _column(k: Kit) -> void:
@@ -464,7 +490,7 @@ static func _cryo(k: Kit, v: int) -> void:
 	k.ring(Vector3(0, 2.45, 0), 0.1, 0.025, _steel())
 	k.pipe(Vector3(0.3, 2.2, 0), Vector3(0.3, 2.7, 0), 0.025, _steel())
 	k.box(Vector3(0, 1.25, r + 0.05), Vector3(0.36, 0.44, 0.06), _dark())
-	k.box(Vector3(0, 1.36, r + 0.085), Vector3(0.24, 0.09, 0.008), Looks.glow(Color(0.05, 0.45, 0.5)))
+	k.box(Vector3(0, 1.36, r + 0.085), Vector3(0.24, 0.09, 0.008), Looks.dead_glass())
 	_gauge(k, Vector3(-0.08, 1.15, r + 0.09))
 	_valve(k, Vector3(0, 0.7, r + 0.16), 0.11)
 	k.solid_box(Vector3(0, 0.3, 0), Vector3(0.9, 0.6, 0.9))
@@ -491,7 +517,7 @@ static func _generator(k: Kit) -> void:
 		for j in 6:
 			k.box(t * Vector3(2.4, 1.05 + j * 0.2, 0), Vector3(0.06, 0.1, 0.28), Looks.paint(Color(0.50, 0.21, 0.07), 0.3, 0.8), false, t, 0.02)
 		if i % 2 == 0:
-			k.box(t * Vector3(2.42, 0.86, 0.0), Vector3(0.03, 0.03, 0.2), Looks.glow(Color(0.55, 0.20, 0.03)), false, t, 0.0)
+			k.box(t * Vector3(2.42, 0.86, 0.0), Vector3(0.03, 0.03, 0.2), _dark(), false, t, 0.0)
 	for i in 8:
 		var a := i * TAU / 8 + 0.2
 		var d := Vector3(cos(a), 0, sin(a))

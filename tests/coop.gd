@@ -61,12 +61,14 @@ func _host() -> void:
 	check(await until(func() -> bool: return not f.lit_zones.is_empty(), 6.0), "guest's emergency flash lights a room here")
 	if not f.airlocks.is_empty():
 		check(await until(func() -> bool: return f.blast_doors[f.airlocks[0][1].index].closed, 6.0) and await until(func() -> bool: return not f.airlocks[0][2].closed, 6.0), "guest cycled an airlock")
+	check(await until(func() -> bool: return g.tracker_holder == second.peer_id and g.tracker_uses == 2, 6.0), "guest took the tracker and set the collar off")
 	g.break_system("doors")
 	g.break_system("sprinklers")
 	print("PUDDLES ", hash(f.puddles))
 	await wait(1.0)
 	g.catch_player(second)
 	check(g.state == Game.State.PLAY and not second.alive, "one death does not end the run")
+	check(g.tracker != null and g.tracker_holder == 0, "the dead guest dropped the tracker")
 	for p in f.panels:
 		g.report_hack(p.index, true)
 	await wait(3.5)
@@ -104,12 +106,16 @@ func _guest() -> void:
 		await wait(1.0)
 		if not f.airlocks.is_empty():
 			g.request_airlock(0, f.airlocks[0][2].index)
+		g.request_tracker()
+		check(await until(func() -> bool: return g.player.has_tracker(), 3.0), "picked up the tracker")
+		g.press_tracker()
 	check(await until(func() -> bool: return not f.puddles.is_empty() and g.events.door_faults > 0, 12.0), "sprinkler and door failures reached guest")
 	await wait(0.4)
 	print("PUDDLES ", hash(f.puddles))
 	# The failed hack may have broken the doors as well, and a faulty door moves.
 	check(f.blast_doors[1].closed or g.events.door_faults > 1, "door closed here too")
 	check(await until(func() -> bool: return not g.player.alive, 12.0), "caught by the host's entity")
+	check(g.tracker_uses == 2 and g.tracker_holder == 0 and g.tracker != null, "the tracker was used once, and dropped")
 	check(await until(func() -> bool: return g.state == Game.State.WON, 12.0), "sees the win")
 	check(await until(func() -> bool: return g.state == Game.State.PLAY and g.player.alive, 6.0), "in the next run")
 	check(await until(func() -> bool: return g.state == Game.State.MENU, 10.0), "host leaving returns guest to the menu")

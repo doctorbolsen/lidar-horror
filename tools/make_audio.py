@@ -60,7 +60,7 @@ x = t(3.5); save("radio", band(noise(x), 400, 4000) * (0.5 + 0.5 * (sine(2.3, x)
 x = t(0.4); save("heart", sine(52, x) * (np.exp(-x * 22) + 0.7 * np.exp(-np.abs(x - 0.18) * 30) * (x > 0.18)), 0.9)
 x = t(2); save("spray", band(noise(x), 700, 6000), 0.5, True)
 save("hiss", band(noise(x), 2500, 9000) + 0.4 * band(noise(x), 80, 300), 0.5, True)
-x = t(0.45); save("splash", band(noise(x), 300, 3500) * np.exp(-x * 11) + 0.5 * sweep(500 - 600 * x) * np.exp(-x * 16), 0.8)
+noise(t(0.45))  # the splash moved to the end of this file; this keeps every later sound as it was
 x = t(0.35); save("chirp", sine(np.where(x < 0.12, 1250, 1650), x) * np.exp(-((x % 0.12) * 12)) * (x < 0.3), 0.6)
 x = t(2.2); save("caught", sine(46, x) * np.exp(-x * 1.8) + 0.35 * band(noise(x), 40, 260) * np.exp(-x * 2.5), 0.7)
 x = t(0.4); save("flicker", band(noise(x), 90, 2500) * ((x * 25) % 1 < 0.4) * np.exp(-x * 5), 0.6)
@@ -86,13 +86,7 @@ def throat(x, f, grit=70):
     return voice * flutter + 0.9 * band(noise(x), 700, 6500) * flutter
 
 
-x = t(1.5); f = 620 + 560 * np.exp(-x * 2.5) + 90 * sine(37, x) + 50 * noise(x)
-scare = np.tanh(6 * throat(x, f) * np.minimum(1, x * 400)) * (0.75 + 0.25 * np.exp(-x * 3))
-scare += 0.9 * np.tanh(4 * sine(44, x) * np.exp(-x * 2)) + 0.5 * np.tanh(5 * band(noise(x), 60, 900))
-save("jumpscare", np.tanh(1.6 * scare) * np.exp(-np.maximum(0, x - 0.9) * 6), 0.98)
-x = t(1.5); rise = (x / 1.5) ** 2
-save("grab", np.tanh(3 * band(noise(x), 60, 700) * np.exp(-x * 16) * 3 + rise * (0.7 * sweep(70 + 150 * rise) + 0.6 * throat(x, 120 + 90 * rise, 24))
-     + 0.6 * band(noise(x), 300, 2400) * (0.25 + rise) * (0.5 + 0.5 * np.sign(sine(17, x)))), 0.9)
+for i in range(6): noise(t(1.5))  # the screams moved to the end of this file; this keeps every later sound as it was
 x = t(1.3); cracks = sum(np.exp(-np.abs(x - d) * 130) * (x >= d) * g for d, g in ((0, 1), (.07, .7), (.12, .9), (.31, .6), (.36, .8), (.62, .5)))
 save("bite", np.tanh(3 * (band(noise(x), 300, 5000) * cracks + 0.8 * sine(58, x) * np.exp(-x * 9) + 0.35 * band(noise(x), 150, 900) * np.exp(-x * 2.6) * (0.6 + 0.4 * sine(11, x)))), 0.95)
 x = t(0.22); save("snap", band(noise(x), 900, 5500) * (np.exp(-x * 90) + 0.6 * np.exp(-np.abs(x - .045) * 200) * (x > .045)) + 0.5 * sine(130, x) * np.exp(-x * 40), 0.9)
@@ -142,3 +136,87 @@ x = t(1.2); f = 95 + 60 * x; save("hatch_groan", (sweep(f) + .6 * sweep(f * 2.76
 x = t(16)  # a slow chord that never settles, in whole cycles over 16 s
 pad = sum(g * sine(n / 16, x + 0.3 * k) * (0.6 + 0.4 * sine((1 + k % 3) / 16, x + k)) for k, (n, g) in enumerate(((587, 1), (591, .8), (880, .5), (698, .45), (1175, .3), (1183, .3), (1863, .16), (2217, .1))))
 save("title", pad + 0.9 * band(noise(x), 30, 120) * (0.5 + 0.5 * sine(2 / 16, x)) + 0.25 * band(noise(x), 300, 700) * np.clip(sine(3 / 16, x), 0, 1) ** 2, 0.6, True)
+
+# --- Version 8: screams, and water that sounds like water ---
+older, rng = rng, np.random.default_rng(81)  # its own dice, so sounds can be added before or after
+
+
+def formants(x, peaks):
+    """The resonances of a mouth: (Hz, width, loudness) each."""
+    hz = np.fft.rfftfreq(len(x), 1 / SR)
+    return np.fft.irfft(np.fft.rfft(x) * (0.04 + sum(g / (1 + ((hz - f) / w) ** 2) for f, w, g in peaks)), len(x))
+
+
+def wobble(x, rate, depth):
+    """Smooth random drift, about +-depth."""
+    return depth * np.interp(x, np.arange(0, x[-1] + 2 / rate, 1 / rate), rng.normal(0, 0.6, len(np.arange(0, x[-1] + 2 / rate, 1 / rate))))
+
+
+def scream(x, f, mouth, rough=75, tear=0.6):
+    """Vocal cords pushed until they tear: jittering harmonics, broken up by a rasp, through a mouth."""
+    ph = np.cumsum(f * (1 + wobble(x, 24, 0.05) + wobble(x, 190, 0.035))) / SR
+    cords = sum(np.sin(2 * np.pi * ph * k + k * k) / k ** 0.75 * (f * k < 9500) for k in range(1, 22))
+    cords = cords + tear * sum(np.sin(np.pi * ph * k) / k ** 0.5 * (f * k < 15000) for k in (1, 3, 5, 7, 9))  # the voice cracks an octave down
+    rasp = np.clip(1 + tear * np.sin(2 * np.pi * np.cumsum(rough * (1 + wobble(x, 40, 0.35))) / SR) + wobble(x, 130, 0.5), 0.1, 2.5)
+    return formants(np.tanh(1.1 * (cords + 1.6 * tear * noise(x)) * rasp), mouth)
+
+
+AH, EE = ((950, 170, 1), (1500, 220, .8), (2900, 350, .75), (3900, 500, .4)), ((520, 130, .5), (2350, 260, 1), (3200, 320, .9), (4600, 600, .4))
+unit = lambda x: x / np.sqrt(np.mean(x ** 2))
+x = t(1.1); hold = np.minimum(1, x * 180) * np.exp(-np.maximum(0, x - .45) * 5)  # straight in, no build-up
+save("grab", np.tanh(1.5 * (.75 * hold * unit(scream(x, 560 + 520 * np.minimum(1, x * 7) + 90 * x, AH, 68, .7))
+     + .4 * hold * unit(scream(x, 205 + 60 * x, AH, 37, .9)) + 2.6 * sine(52, x) * np.exp(-x * 9) + 1.6 * band(noise(x), 60, 900) * np.exp(-x * 22))), 0.93)
+x = t(1.6); hold = np.minimum(1, x * 250) * np.exp(-np.maximum(0, x - .85) * 5)
+mouth = np.clip(x / .5, 0, 1)  # it opens as it screams
+f = 980 + 640 * np.minimum(1, x * 9) - 330 * np.clip((x - .3) / .8, 0, 1)
+high = (1 - mouth) * unit(scream(x, f, EE, 82, .65)) + mouth * unit(scream(x, f * 1.03, AH, 71, .8))
+pig = unit(scream(x, 1750 + 700 * np.sin(np.pi * np.clip(x / .7, 0, 1)) + 130 * sine(27, x), EE, 118, .5))
+low = unit(scream(x, 150 + 75 * np.exp(-x * 4), AH, 29, 1))
+save("jumpscare", np.tanh(1.5 * (hold * (.8 * high + .5 * pig * (1 - .5 * mouth) + .55 * low) + .45 * hold * unit(band(noise(x), 2200, 7500)) * (.6 + .4 * np.sign(sine(43, x)))
+     + 1.7 * sine(41, x) * np.exp(-x * 3))), 0.95)
+
+
+def bubbles(x, density, lo, hi, long=1.0):
+    """Air caught under water: each bubble rings at the pitch of its size, bending up as it rises."""
+    y = np.zeros(len(x))
+    for at in np.flatnonzero(rng.random(len(x)) < density / SR):
+        f = lo * (hi / lo) ** (rng.random() ** 1.5)
+        n = np.arange(min(len(x) - at, int(SR * .16 * long))) / SR
+        ring_down = (22 + f * .045) / long
+        y[at:at + len(n)] += (450 / f) ** .5 * rng.uniform(.25, 1) * np.sin(2 * np.pi * (f * n + f * rng.uniform(.5, 3) * n ** 2)) * np.exp(-n * ring_down) * np.minimum(1, n * 900)
+    return y
+
+
+def water(long, hit, slosh, gloop, count, top, drips):
+    """A foot going in (hit), the water closing round it (slosh, gloop), bubbles, then drips."""
+    x = t(long)
+    wash = np.sin(np.pi * np.clip((x - .03) / (long * .72), 0, 1)) ** 1.6 * (1 + wobble(x, 16, .55))
+    y = hit * band(noise(x), 250, 5200) * np.exp(-x * 30) * np.minimum(1, x * 350)
+    y += slosh * (band(noise(x), 180, 900) + .4 * band(noise(x), 900, 2600) * np.clip(1 + wobble(x, 30, .9), 0, 3)) * wash
+    lump = np.maximum(0, x - .05)
+    y += gloop * np.sin(2 * np.pi * (150 * lump + 330 * lump ** 2)) * np.minimum(1, lump * 60) * np.exp(-lump * 15)
+    y += bubbles(x, count * (np.exp(-np.abs(x - .13) * 7) + .12), 330, top)
+    for d in np.sort(rng.uniform(.3, .85, drips)) * long:  # drops falling back in
+        n = np.maximum(0, x - d); f = rng.uniform(1100, 2300)
+        y += .32 * (x >= d) * np.sin(2 * np.pi * (f * n + 2.2 * f * n ** 2)) * np.exp(-n * 55) * np.minimum(1, n * 700)
+    return y * np.minimum(1, (long - x) * 12)
+
+
+for i in range(4):
+    save("splash" if i == 0 else f"splash{i + 1}", water(.95, .8, .6, .7, 120, 2600, 4), 0.85)
+    save(f"wade{i + 1}", water(.85, .06, .42, .5, 60, 1500, 2), 0.5)  # eased in: no slap, but still water
+rng = older
+# --- The tracker: its own random numbers, so it does not depend on the sounds above ---
+static = np.random.default_rng(81)
+fuzz = lambda x: static.uniform(-1, 1, len(x))
+x = t(5.0)  # Tuning.TRACKER_TIME. Wide band and hard edges: easy to place by ear
+beep = (x * 6) % 1
+gate = np.minimum(1, beep * 40) * (beep < 0.62) * np.minimum(1, np.maximum(0, 0.62 - beep) * 40)
+pitch = np.where((x * 3) % 1 < 0.5, 1870, 2490) + 260 * beep
+save("tracker", np.tanh(2.2 * (np.sign(sweep(pitch)) * 0.7 + 0.5 * sweep(pitch * 1.51) + 0.35 * saw(311, x)) + 0.9 * band(fuzz(x), 500, 9500)) * gate + 0.05 * band(fuzz(x), 1000, 8000), 0.9)
+x = t(0.2); save("tracker_button", band(fuzz(x), 900, 6000) * np.exp(-x * 140) + 0.5 * sine(np.where(x < 0.08, 1320, 1760), x) * (x > 0.02) * np.exp(-x * 14), 0.6)
+x = t(0.9); save("tracker_dead", band(fuzz(x), 700, 5000) * (fuzz(x) > 0.2) * np.exp(-x * 5) + 0.7 * np.sign(sweep(520 * np.exp(-x * 1.8) + 90)) * np.minimum(1, (0.9 - x) * 5) * ((x * 14) % 1 < 0.7), 0.6)
+
+# --- Version 8: it leaps ---
+x = t(0.5); save("leap", band(noise(x), 250, 1800) * np.sin(np.pi * np.minimum(1, x / 0.45)) ** 2 * (0.4 + x) + 0.7 * band(noise(x), 900, 4000) * np.exp(-x * 45) + 0.4 * sine(70, x) * np.exp(-x * 25), 0.7)
+x = t(0.6); save("land", sine(50, x) * np.exp(-x * 13) + 0.6 * band(noise(x), 60, 700) * np.exp(-x * 20) + 0.35 * sum(clack(x, d, 2300, g) for d, g in ((0.01, .6), (.035, .5), (.06, .4), (.17, .3))), 0.85)

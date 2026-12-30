@@ -54,8 +54,18 @@ func _ready() -> void:
 		await get_tree().create_timer(0.15).timeout
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(out.path_join("model_%s.png" % v[0]))
+	for v: Array in [["hunch", 0.4], ["fly", 0.65], ["land", 1.0]]:
+		body.fury = 1.0
+		for i in 3:
+			body.leap = v[1]
+			body.walk(0.0, 0.016, true, false)
+		cam.look_at_from_position(Vector3(4.4, 1.2, -1.6), Vector3(0, 0.8, -0.1))
+		await get_tree().create_timer(0.15).timeout
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(out.path_join("model_leap_%s.png" % v[0]))
+	body.leap = -1.0
 	body.up = 1.0
-	for t: float in [0.4, 1.2, 1.5, 1.66]:
+	for t: float in [0.1, 0.35, 0.55, 0.85]:
 		body.fury = 1.0
 		body.kill = t
 		body.walk(0.0, 0.016, true, false)

@@ -40,7 +40,12 @@ var dead_for := 0.0
 var net_tick := 0
 var broken := {} ## secondary system -> how often it has failed
 var cycling := {} ## airlocks part-way through a cycle (host only)
+var tracker: Tracker ## lying about; null while somebody has it
+var tracker_holder := 0 ## peer id, or 0
+var tracker_uses := 0 ## before the entity tears its collar off
+var tracker_left := 0.0 ## seconds the collar will go on sounding
 var fear := ColorRect.new() ## full-screen tunnel vision
+var grain := ColorRect.new() ## film grain, over the picture but under the HUD
 var dread := 0.0 ## 0 calm, 1 about to die
 var jolt := 0.0 ## a short camera shake, fading
 var breathing: AudioStreamPlayer
@@ -74,6 +79,19 @@ func _ready() -> void:
 	layer.add_child(fear)
 	fear.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	fear.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mat.set_shader_parameter("tunnel", Tuning.DREAD_TUNNEL)
+	var fresh := BackBufferCopy.new() # so the grain goes on top of the fear, not instead of it
+	fresh.copy_mode = BackBufferCopy.COPY_MODE_VIEWPORT
+	grain.add_child(fresh)
+	fresh.show_behind_parent = true
+	var film := ShaderMaterial.new()
+	film.shader = load("res://shaders/grain.gdshader")
+	film.set_shader_parameter("strength", Tuning.FILM_GRAIN)
+	grain.material = film
+	grain.visible = false
+	layer.add_child(grain)
+	grain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	grain.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	breathing = Sfx.loop("breath", self, -60.0)
 	# The scare is meant to be loud, not to hurt or crackle.
 	if AudioServer.get_bus_effect_count(0) == 0:
@@ -109,7 +127,7 @@ func _bind_keys() -> void:
 	var keys := {
 		"forward": [KEY_W, KEY_UP], "back": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
 		"sprint": [KEY_SHIFT], "crouch": [KEY_CTRL, KEY_C], "crank": [KEY_R], "interact": [KEY_E],
-		"tool_lidar": [KEY_1], "tool_radar": [KEY_2], "tool_pinger": [KEY_3], "tool_flash": [KEY_4], "tool_swap": [KEY_Q], "pause": [KEY_ESCAPE],
+		"tool_lidar": [KEY_1], "tool_radar": [KEY_2], "tool_pinger": [KEY_3], "tool_flash": [KEY_4], "tool_tracker": [KEY_5], "tool_swap": [KEY_Q], "pause": [KEY_ESCAPE],
 	}
 	for action: String in keys:
 		if InputMap.has_action(action):
@@ -200,6 +218,10 @@ func _clear_world() -> void:
 	jolt = 0.0
 	broken = {}
 	cycling = {}
+	tracker = null
+	tracker_holder = 0
+	tracker_uses = 0
+	tracker_left = 0.0
 
 @rpc("authority", "call_local", "reliable")
 func _begin(map_seed: int, ids: PackedInt32Array, opening: bool) -> void:
@@ -232,6 +254,9 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool) -> void:
 	monster.fac = facility
 	monster.position = facility.cell_pos(facility.lair)
 	world.add_child(monster)
+	tracker_uses = Tuning.TRACKER_USES
+	var spot := facility.tracker_spot
+	_lay_tracker(spot if spot != Vector3.ZERO else facility.cell_pos(facility.lair) + Vector3(0.9, 0, 0.7))
 	events = RandomEvents.new()
 	events.game = self
 	world.add_child(events)
@@ -355,15 +380,16 @@ func _process(dt: float) -> void:
 		return
 	run_time += dt
 	message_left = maxf(0.0, message_left - dt)
+	_run_tracker(dt)
 	if not player.alive or player.escaped:
 		_spectate(dt)
 		return
-	# Your own heartbeat quickens as the entity closes in.
+	# Your own heartbeat, once the entity is nearly on top of you.
 	var d := player.global_position.distance_to(monster.global_position)
 	heartbeat -= dt
-	if d < 16.0 and heartbeat <= 0.0 and kill_clock < 0.0:
-		heartbeat = lerpf(0.45, 1.2, d / 16.0)
-		Sfx.play("heart", lerpf(-4.0, -22.0, d / 16.0))
+	if d < Tuning.HEART_RANGE and heartbeat <= 0.0 and kill_clock < 0.0:
+		heartbeat = lerpf(0.5, 1.2, d / Tuning.HEART_RANGE)
+		Sfx.play("heart", lerpf(-11.0, -28.0, d / Tuning.HEART_RANGE))
 	if escaping and player.global_position.z > Facility.GH * Facility.CELL + Tuning.WAY_OUT:
 		_player_out.rpc()
 
@@ -386,7 +412,7 @@ func _physics_process(_dt: float) -> void:
 	if player.alive and not player.escaped:
 		_player_moved.rpc(player.global_position, player.rotation.y, player.cam.rotation.x, player.crouching)
 	if multiplayer.is_server():
-		_monster_moved.rpc(monster.global_position, monster.rotation.y, monster.state, monster.surface, monster.body.wants_up)
+		_monster_moved.rpc(monster.global_position, monster.rotation.y, monster.state, monster.surface, monster.body.wants_up, monster.leap)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _player_moved(pos: Vector3, yaw: float, pitch: float, crouch: bool) -> void:
@@ -398,13 +424,14 @@ func _player_moved(pos: Vector3, yaw: float, pitch: float, crouch: bool) -> void
 		p.crouching = crouch
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _monster_moved(pos: Vector3, yaw: float, s: int, surface: int, rears: bool) -> void:
+func _monster_moved(pos: Vector3, yaw: float, s: int, surface: int, rears: bool, leap: float) -> void:
 	if world:
 		monster.net_pos = pos
 		monster.net_yaw = yaw
 		monster.state = s as Monster.S
 		monster.surface = clampi(surface, 0, 3)
 		monster.body.wants_up = rears
+		monster.leap = leap
 
 # --- Sound and noise ---
 
@@ -667,6 +694,85 @@ func _battery_taken(index: int, by: int) -> void:
 		player.radar.battery = minf(1.0, player.radar.battery + Tuning.BATTERY_PICKUP)
 		Sfx.play("pickup", -8.0)
 
+# --- Tracker ---
+# It sets off the collar the entity wears. The uses belong to the collar, so they
+# stay with the remote whoever carries it. The host decides; everybody counts along.
+
+## Put the remote down on a surface.
+func _lay_tracker(pos: Vector3) -> void:
+	tracker = Tracker.new()
+	world.add_child(tracker)
+	tracker.position = pos + Vector3.UP * 0.035
+	tracker.rotation.y = 0.6
+
+func request_tracker() -> void:
+	_tracker_wanted.rpc_id(1)
+
+@rpc("any_peer", "call_local", "reliable")
+func _tracker_wanted() -> void:
+	var p: Player = players.get(multiplayer.get_remote_sender_id())
+	if state == State.PLAY and tracker and p in living():
+		_tracker_taken.rpc(p.peer_id)
+
+@rpc("authority", "call_local", "reliable")
+func _tracker_taken(by: int) -> void:
+	if tracker:
+		tracker.queue_free()
+		tracker = null
+	tracker_holder = by
+	if by == player.peer_id:
+		Sfx.play("pickup", -8.0)
+		say("A tracker for the collar round its neck. [5] to hold it.", 5.0)
+
+## The local player pushes the button.
+func press_tracker() -> void:
+	if tracker_left > 0.0:
+		return
+	if tracker_uses <= 0:
+		Sfx.play("tracker_dead", -12.0)
+		return
+	Sfx.play("tracker_button", -8.0)
+	_tracker_pressed.rpc_id(1)
+
+@rpc("any_peer", "call_local", "reliable")
+func _tracker_pressed() -> void:
+	var id := multiplayer.get_remote_sender_id()
+	var p: Player = players.get(id)
+	if state != State.PLAY or id != tracker_holder or p not in living() or tracker_uses <= 0 or tracker_left > 0.0:
+		return
+	if escaping: # by now it is racing you to the exit, and nothing turns it aside
+		_tell.rpc_id(id, "NO SIGNAL: the alarm is jamming it.")
+		return
+	if monster.state == Monster.S.KILL:
+		return
+	_tracker_sounds.rpc(tracker_uses - (0 if god and p == player else 1))
+
+@rpc("authority", "call_local", "reliable")
+func _tracker_sounds(uses: int) -> void:
+	tracker_uses = uses
+	tracker_left = Tuning.TRACKER_TIME
+	if monster.has_method("sound_tracker"):
+		monster.call("sound_tracker", uses <= 0)
+
+func _run_tracker(dt: float) -> void:
+	if tracker_left <= 0.0:
+		return
+	tracker_left = maxf(0.0, tracker_left - dt)
+	if tracker_left <= 0.0 and tracker_uses <= 0 and tracker_holder == player.peer_id and player.alive:
+		Sfx.play("tracker_dead", -8.0)
+		say("SIGNAL LOST. It has torn the collar off.")
+
+## Host only: somebody is out of the run, and what they carried is not.
+func _lose_tracker(p: Player) -> void:
+	if state == State.PLAY and tracker_holder == p.peer_id:
+		_tracker_dropped.rpc(Vector3(p.global_position.x, 0, p.global_position.z))
+
+@rpc("authority", "call_local", "reliable")
+func _tracker_dropped(pos: Vector3) -> void:
+	tracker_holder = 0
+	if tracker_uses > 0: # a dead one is not worth finding
+		_lay_tracker(pos)
+
 # --- Secondary systems and faults ---
 
 func _maybe_break(chance: float) -> void:
@@ -727,6 +833,7 @@ func catch_player(p: Player) -> void:
 	if god and p == player:
 		_grab() # the whole scene, but you walk away from it
 		return
+	_lose_tracker(p)
 	_player_caught.rpc(p.peer_id)
 	_check_over()
 
@@ -764,9 +871,9 @@ func _grab() -> void:
 	kill_lamp.omni_range = 4.5
 	kill_lamp.shadow_enabled = true
 	world.add_child(kill_lamp)
-	Sfx.play("grab", 1.0)
+	Sfx.play("grab", 3.0) # it is screaming before you know what has hold of you
 
-## Dragged in, held there, then bitten.
+## Snatched, screamed at, bitten.
 func _play_kill(dt: float) -> void:
 	var before := kill_clock
 	kill_clock += dt
@@ -777,28 +884,28 @@ func _play_kill(dt: float) -> void:
 		elif is_instance_valid(kill_lamp):
 			kill_lamp.queue_free()
 		return
-	var scream := Tuning.KILL_BITE - 0.32
+	var scream := Tuning.KILL_SCREAM
 	if before < scream and k >= scream:
-		Sfx.play("jumpscare", 5.0)
+		Sfx.play("jumpscare", 6.0)
 	if before < Tuning.KILL_BITE and k >= Tuning.KILL_BITE:
 		Sfx.play("bite", 4.0)
 	var m := monster.global_transform
 	var ahead := -m.basis.z
-	var grabbed := smoothstep(0.0, 0.22, k)
-	var drawn := smoothstep(0.3, scream, k)
-	var strike := smoothstep(Tuning.KILL_BITE - 0.12, Tuning.KILL_BITE, k)
+	var grabbed := smoothstep(0.0, 0.10, k)
+	var drawn := smoothstep(0.08, scream, k)
+	var strike := smoothstep(Tuning.KILL_BITE - 0.09, Tuning.KILL_BITE, k)
 	var mouth := monster.body.mouth()
 	var held := m.origin + ahead * lerpf(1.25, 1.02, drawn) + Vector3.UP * lerpf(1.62, 2.04, drawn)
-	held = held.lerp(mouth + ahead * 0.13, strike)
-	var rough := lerpf(0.004, 0.014, drawn) + 0.05 * smoothstep(scream, scream + 0.05, k) + 0.10 * (1.0 - smoothstep(0.0, 0.3, k))
+	held = held.lerp(mouth + ahead * 0.13, maxf(strike, monster.body.lunge(k) * 0.35))
+	var rough := lerpf(0.004, 0.014, drawn) + 0.05 * smoothstep(scream, scream + 0.05, k) + 0.12 * (1.0 - smoothstep(0.0, 0.2, k))
 	held += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * rough
-	var at := monster.body.face().lerp(mouth, smoothstep(scream - 0.2, scream + 0.1, k))
+	var at := monster.body.face().lerp(mouth, smoothstep(scream - 0.12, scream + 0.06, k))
 	var want := Transform3D(Basis(), held).looking_at(at + Vector3(0.0001, 0, 0))
-	want.basis = want.basis * Basis(Vector3.BACK, sin(k * 5.0) * 0.07 * drawn + randf_range(-1, 1) * rough)
+	want.basis = want.basis * Basis(Vector3.BACK, sin(k * 11.0) * 0.08 * drawn + randf_range(-1, 1) * rough)
 	player.cam.global_transform = kill_from.interpolate_with(want, grabbed)
 	# A failing lamp somewhere: you only see it in pieces, until you see all of it.
 	var steady := smoothstep(scream - 0.05, scream, k)
-	var flutter := 1.0 if fmod(k * 11.0 + sin(k * 23.0), 1.0) > 0.35 else 0.3
+	var flutter := 1.0 if fmod(k * 17.0 + sin(k * 31.0), 1.0) > 0.35 else 0.3
 	kill_lamp.light_energy = grabbed * lerpf(1.7 * flutter, 3.6, steady)
 	kill_lamp.global_position = held + Vector3(0.25, -0.45, 0.0) - ahead * 0.05
 
@@ -823,31 +930,32 @@ func _feel_fear(dt: float) -> void:
 		else:
 			want = maxf(0.0, near - 0.35) * 0.75
 	if kill_clock >= 0.0:
-		dread = lerpf(1.0, 0.30, smoothstep(0.2, Tuning.KILL_BITE - 0.3, kill_clock))
+		dread = lerpf(1.0, 0.30, smoothstep(0.05, Tuning.KILL_SCREAM, kill_clock))
 	else:
 		dread = move_toward(dread, want, dt * (0.9 if want > dread else 0.35))
 	jolt = move_toward(jolt, 0.0, dt * 0.9)
 	fear.visible = dread > 0.01 and state in [State.PLAY, State.DEAD]
+	grain.visible = state in [State.INTRO, State.PLAY, State.DEAD, State.WON]
 	var mat: ShaderMaterial = fear.material
 	mat.set_shader_parameter("dread", dread)
 	mat.set_shader_parameter("blood", smoothstep(Tuning.KILL_BITE - 0.04, Tuning.KILL_BITE + 0.05, kill_clock))
 	var loud := dread > 0.08 and state == State.PLAY and kill_clock < 0.0
 	if loud != breathing.playing:
 		breathing.playing = loud
-	breathing.volume_db = lerpf(-34.0, -8.0, dread)
+	breathing.volume_db = lerpf(-38.0, -14.0, dread)
 	breathing.pitch_scale = lerpf(0.9, 1.5, dread)
 	if player and kill_clock < 0.0 and player.alive:
-		var shake := dread * dread * 0.022 + jolt * 0.05
+		var shake := dread * dread * 0.013 + jolt * 0.05
 		player.cam.h_offset = randf_range(-1, 1) * shake
 		player.cam.v_offset = randf_range(-1, 1) * shake
-		player.cam.rotation.z = sin(Time.get_ticks_msec() * 0.0031) * 0.035 * dread + randf_range(-1, 1) * shake * 0.35
-		player.cam.fov = lerpf(75.0, 61.0, dread)
+		player.cam.rotation.z = sin(Time.get_ticks_msec() * 0.0031) * 0.022 * dread + randf_range(-1, 1) * shake * 0.35
+		player.cam.fov = 75.0 - Tuning.DREAD_ZOOM * dread
 	elif player:
 		player.cam.h_offset = 0.0
 		player.cam.v_offset = 0.0
 		# Nothing left in the world but its face
-		var stare := smoothstep(0.2, Tuning.KILL_BITE - 0.35, kill_clock)
-		player.cam.fov = lerpf(lerpf(68.0, 46.0, stare), 80.0, smoothstep(Tuning.KILL_BITE - 0.15, Tuning.KILL_BITE, kill_clock)) if kill_clock >= 0.0 else 75.0
+		var stare := smoothstep(0.04, Tuning.KILL_SCREAM, kill_clock)
+		player.cam.fov = lerpf(lerpf(68.0, 46.0, stare), 80.0, smoothstep(Tuning.KILL_BITE - 0.10, Tuning.KILL_BITE, kill_clock)) if kill_clock >= 0.0 else 75.0
 
 # --- Cheats ---
 
@@ -890,6 +998,7 @@ func _on_peer_left(id: int) -> void:
 	var p: Player = players.get(id)
 	if p == null or not multiplayer.is_server():
 		return
+	_lose_tracker(p)
 	_player_gone.rpc(id)
 	_check_over()
 

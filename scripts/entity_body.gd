@@ -13,6 +13,7 @@ const THIGH := 0.55
 const SHIN := 0.58
 
 const HEIGHT := 0.66 ## of its back while crawling
+const LEAP_HEIGHT := 0.75 ## how far that rises in a leap
 const LIMBS := [["thighR", "shinR", "footR", 0.0], ["uparmL", "forearmL", "handL", 0.08], ["thighL", "shinL", "footL", 0.5], ["uparmR", "forearmR", "handR", 0.58]]
 
 var climb := 0.0
@@ -24,6 +25,8 @@ var phase := 0.0 ## crawling steps taken; one per full cycle of all four limbs
 var fury := 0.0 ## 0 shambling, 1 lunging
 var creep := 0.0 ## 1 when stalking: low, slow, head cocked
 var kill := -1.0 ## seconds into killing someone; below 0 if it is not
+var leap := -1.0 ## seconds into a leap; below 0 if it is not leaping
+var collar: Node3D ## the collar and its chain, until it tears them off
 var snapped := false ## true on the frame its jaws clack shut in a chase
 var gait := 0.0 ## metres walked
 var pace := 0.0 ## metres per second, smoothed
@@ -67,6 +70,7 @@ func setup(shapes_on: Node3D) -> void:
 func _restraints() -> void:
 	var steel := Looks.metal(Color(0.16, 0.16, 0.17))
 	var neck := _hold("neck")
+	collar = neck
 	var tilt := Basis(Vector3.RIGHT, -0.90)
 	var o := Vector3(0, 2.150, -0.090) - _rest("neck")
 	_band(neck, o, tilt, 0.064, 0.082, 0.055, steel)
@@ -121,6 +125,22 @@ func _hold(id: String) -> BoneAttachment3D:
 ## Where the body goes for the surface it is on. The origin stays on the floor.
 func _cling() -> void:
 	transform = Transform3D(Basis(Vector3.BACK, climb), Vector3(wall_gap * sin(climb), ceiling / 2 * (1.0 - cos(climb)), 0))
+	var air := (leap - Tuning.LEAP_WIND) / Tuning.LEAP_AIR
+	if air > 0.0 and air < 1.0: # up in an arc, nose first
+		var middle := Vector3(0, HEIGHT, 0)
+		var tip := Basis(Vector3.RIGHT, 0.36 * sin(air * TAU) * absf(cos(climb)))
+		transform = transform * Transform3D(tip, middle - tip * middle + Vector3(0, LEAP_HEIGHT * 4.0 * air * (1.0 - air) * absf(cos(climb)), 0))
+
+## How far it is into each part of a leap: hunched, stretched out, landing.
+func _leap_shape() -> Vector3:
+	if leap < 0.0:
+		return Vector3.ZERO
+	var off := leap - Tuning.LEAP_WIND
+	var down := off - Tuning.LEAP_AIR
+	return Vector3(
+		smoothstep(0.0, Tuning.LEAP_WIND * 0.7, leap) * (1.0 - smoothstep(0.0, 0.08, off)),
+		smoothstep(0.0, 0.1, off) * (1.0 - smoothstep(-0.12, 0.03, down)),
+		smoothstep(-0.04, 0.05, down) * (1.0 - smoothstep(0.2, Tuning.LEAP_LAND, down)))
 
 ## Returns true on each footfall.
 func walk(moved: float, dt: float, wants_fury: bool, wants_creep: bool) -> bool:
@@ -173,9 +193,11 @@ func pose(moving: float, dt: float) -> void:
 func _crawl_pose(moving: float) -> void:
 	var breath := sin(clock * (1.6 + 5.0 * fury))
 	var wave := phase * TAU
-	var low := HEIGHT - 0.14 * creep - 0.05 * fury + 0.025 * sin(wave * 2.0) * moving
-	skel.set_bone_pose_position(bone.hips, Vector3(0.05 * sin(wave) * moving, low, 0.42))
-	_turn("hips", -1.42, 0.0, 0.13 * sin(wave) * moving)
+	var jump := _leap_shape()
+	moving *= 1.0 - maxf(jump.x, maxf(jump.y, jump.z))
+	var low := HEIGHT - 0.14 * creep - 0.05 * fury + 0.025 * sin(wave * 2.0) * moving - 0.24 * jump.x - 0.28 * jump.z
+	skel.set_bone_pose_position(bone.hips, Vector3(0.05 * sin(wave) * moving, low, 0.42 + 0.16 * jump.x))
+	_turn("hips", -1.42 - 0.10 * jump.x, 0.0, 0.13 * sin(wave) * moving)
 	_turn("spine", -0.24 + breath * 0.02, 0.05 * sin(wave) * moving, -0.10 * sin(wave) * moving)
 	_turn("chest", 0.16 + breath * 0.03, -0.06 * sin(wave) * moving, -0.16 * sin(wave) * moving)
 	# The neck folds right back so the face points where it is going. On the
@@ -199,6 +221,10 @@ func _crawl_pose(moving: float) -> void:
 		var reach := minf(stride, 0.78 if arm else 0.66)
 		var goal := Vector3(s * (0.50 if arm else 0.40), 0.07 if arm else 0.11, (-0.72 if arm else 0.42) + along * reach)
 		goal.y += lift * lerpf(0.10, 0.26, fury)
+		if jump != Vector3.ZERO: # gather, fly with claws out in front, then hit the ground splayed
+			goal = goal.lerp(Vector3(s * (0.42 if arm else 0.44), goal.y, -0.50 if arm else 0.30), jump.x)
+			goal = goal.lerp(Vector3(s * 0.30, 0.78, -1.45) if arm else Vector3(s * 0.20, 0.50, 1.40), jump.y)
+			goal = goal.lerp(Vector3(s * 0.68, 0.07, -0.80) if arm else Vector3(s * 0.55, 0.11, 0.40), jump.z)
 		_limb(limb, goal, Vector3(s * (0.75 if arm else 0.55), 1.0, 0.45 if arm else -0.55), arm)
 		if arm:
 			_aim(limb[2], Basis(Vector3.UP, -s * 0.25) * Basis(Vector3.RIGHT, lerpf(1.38, 0.55, lift)))
@@ -287,15 +313,21 @@ func _stand_pose(moving: float) -> void:
 	if kill >= 0.0:
 		_kill_pose()
 
-## Seize, draw close, rear back, bite. Timed with Game._play_kill.
+## How far it is into one of its two jabs at your face while it screams, 0 to 1.
+func lunge(k: float) -> float:
+	var share := (k - Tuning.KILL_SCREAM) / (Tuning.KILL_BITE - 0.09 - Tuning.KILL_SCREAM)
+	return absf(sin(share * TAU)) ** 3 if share > 0.0 and share < 1.0 else 0.0
+
+## Seize, draw close, scream, bite. Timed with Game._play_kill.
 func _kill_pose() -> void:
-	var scream := Tuning.KILL_BITE - 0.32
-	var grab := smoothstep(0.0, 0.18, kill)
-	var drawn := smoothstep(0.3, scream, kill)
-	var rear := smoothstep(scream - 0.12, scream + 0.06, kill)
-	var strike := smoothstep(Tuning.KILL_BITE - 0.12, Tuning.KILL_BITE, kill)
+	var scream := Tuning.KILL_SCREAM
+	var grab := smoothstep(0.0, 0.09, kill)
+	var drawn := smoothstep(0.08, scream, kill)
+	var rear := smoothstep(scream - 0.10, scream + 0.03, kill)
+	var jab := lunge(kill)
+	var strike := smoothstep(Tuning.KILL_BITE - 0.09, Tuning.KILL_BITE, kill)
 	var shut := smoothstep(Tuning.KILL_BITE - 0.02, Tuning.KILL_BITE + 0.07, kill)
-	var shiver := sin(clock * 53.0) * lerpf(0.012, 0.05, rear)
+	var shiver := sin(clock * 53.0) * lerpf(0.02, 0.075, rear)
 	for side in 2:
 		var s := 1.0 if side == 0 else -1.0
 		var n := "R" if side == 0 else "L"
@@ -308,14 +340,15 @@ func _kill_pose() -> void:
 		for i in 4:
 			_turn("finger%d%s" % [i, n], 0.25 + 0.5 * grab + 0.05 * sin(clock * 20.0 + i), 0, -s * 0.25 * grab)
 	skel.set_bone_pose_position(bone.hips, _rest("hips") - Vector3(0, 0.05, 0))
-	var lean := 0.10 + 0.22 * drawn - 0.42 * rear + 0.85 * strike
+	var lean := 0.10 + 0.22 * drawn - 0.42 * rear + 0.35 * jab + 0.85 * strike
 	_turn("hips", 0, 0, 0)
 	_turn("spine", -lean * 0.5, 0, shiver * 0.5)
 	_turn("chest", -lean * 0.5 + shiver * 0.4, 0, 0)
-	var curious := sin(kill * 2.6) * 0.55 * drawn * (1.0 - rear) # it tilts its head at you
+	var curious := sin(kill * 8.0) * 0.55 * drawn * (1.0 - rear) # it tilts its head at you
 	_turn("neck", lean * 0.4 - 0.12 * drawn + 0.30 * rear - 0.45 * strike, 0, curious * 0.35)
-	_turn("head", lean * 0.4 - 0.16 - 0.10 * drawn + 0.34 * rear - 0.30 * strike + shiver, 0, curious + shiver * 1.5)
-	var agape := rear * (1.0 - shut)
+	_turn("head", lean * 0.4 - 0.16 - 0.10 * drawn + 0.34 * rear - 0.30 * strike + shiver, 0, curious + shiver * 1.5 + sin(clock * 31.0) * 0.16 * rear * (1.0 - strike))
+	# Open from the first moment, and then much too far
+	var agape := maxf(rear, 0.45 * grab) * (1.0 - shut)
 	_jaw(lerpf(0.30, 0.04, drawn) - 0.30 * agape + 0.25 * shut + shiver, 0.03 * drawn + 0.125 * agape)
 
 ## It opens past what a jaw should do: the whole bone drops away from the skull.

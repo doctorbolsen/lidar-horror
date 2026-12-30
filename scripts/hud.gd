@@ -6,8 +6,8 @@ var font: Font
 
 const CONTROLS := [
 	"WASD  move          Shift  sprint (loud)          Ctrl / C  crouch (silent)",
-	"1  lidar     2  radar     3  pinger (co-op)     4  emergency flash     Q  swap          Hold left mouse  use tool",
-	"Hold R  crank the lidar or the flash (noisy)          Mouse wheel  beam spread",
+	"1  lidar     2  radar     3  pinger (co-op)     4  emergency flash     5  tracker (if found)     Q  swap",
+	"Hold left mouse  use tool          Hold R  crank the lidar or the flash (noisy)          Mouse wheel  beam spread",
 	"E  interact (hold to crank blast doors)          Esc  pause          F1  god mode (testing)",
 ]
 
@@ -140,6 +140,13 @@ func _draw_play() -> void:
 		var amber := Color(1.0, 0.65, 0.25)
 		draw_string(font, base + Vector2(0, -30), "EMERGENCY FLASH", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, amber)
 		_bar(base, "ready: one shot" if p.flash_charge >= 1.0 else "spent: hold R to crank", p.flash_charge, amber)
+	elif p.tool == Player.Tool.TRACKER:
+		var green := Color(0.62, 0.95, 0.35)
+		var left := game.tracker_uses
+		var dead := left <= 0 and game.tracker_left <= 0.0
+		draw_string(font, base + Vector2(0, -30), "TRACKER", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.5, 0.5, 0.5) if dead else green)
+		var reads := "SIGNAL LOST" if dead else ("SOUNDING" if game.tracker_left > 0.0 else "collar signals left: %d" % left)
+		_bar(base, reads, float(left) / Tuning.TRACKER_USES, green)
 	elif p.tool == Player.Tool.PINGER:
 		draw_string(font, base + Vector2(0, -30), "PINGER", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.45, 0.7, 1.0))
 		_bar(base, "ready: everyone's device will chirp" if p.ping_cool <= 0.0 else "recharging", 1.0 - p.ping_cool / Tuning.PINGER_COOLDOWN, Color(0.45, 0.7, 1.0))

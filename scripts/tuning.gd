@@ -59,16 +59,20 @@ const PINGER_DOT_LIFE := 10.0
 const TOOL_SWAP_TIME := 0.8
 
 # --- Entity ---
-const ENTITY_WANDER_SPEED := 1.3
-const ENTITY_SLOW := 1.4
-const ENTITY_FAST := 4.4
-## A chase starts slower than your sprint and ends faster: break away early.
-const ENTITY_CHASE_SPEED := 3.8
-const ENTITY_CHASE_GAIN := 0.2 ## metres per second, every second
-const ENTITY_CHASE_TOP := 5.6
+const ENTITY_WANDER_SPEED := 1.9
+const ENTITY_SLOW := 2.0
+const ENTITY_FAST := 5.2
+const ENTITY_SEARCH_FAST := 3.6
+## A chase starts just under your sprint (5.0) and passes it after 2.7 seconds.
+## Your stamina lasts 6, so a straight race is lost: break away early, turn a
+## corner, or make it leap and miss (see below), which costs it about 3 m on a sprinter.
+const ENTITY_CHASE_SPEED := 4.4
+const ENTITY_CHASE_GAIN := 0.22 ## metres per second, every second
+const ENTITY_CHASE_TOP := 6.2
 ## Once the exit is open it holds one speed instead.
-const ENTITY_ESCAPE_CHASE := 4.5
-const ENTITY_RAMPAGE_SPEED := 5.2
+const ENTITY_ESCAPE_CHASE := 4.8
+const ENTITY_TO_EXIT := 4.2
+const ENTITY_RAMPAGE_SPEED := 6.2
 ## Seconds for a full aggression bar to calm down to nothing.
 const ENTITY_CALM_TIME := 100.0
 ## It is blind. Every few seconds it clicks, and the echo finds people this close:
@@ -76,6 +80,12 @@ const ENTITY_CALM_TIME := 100.0
 const CLICK_CALM := 1.7
 const CLICK_ANGRY := 0.9
 const CLICK_CHASE := 0.3
+## Hardly any of those clicks can be heard, and only from close by: finding it is
+## the radar's job. Seconds between audible ones, idle and in a chase.
+const CLICK_HEARD := Vector2(18.0, 40.0)
+const CLICK_HEARD_CHASE := Vector2(1.6, 3.2)
+## Seconds before it will screech again.
+const SCREECH_REST := 25.0
 const ECHO_CALM := 5.0
 const ECHO_ANGRY := 7.0
 const ECHO_CROUCHED := 0.6
@@ -98,9 +108,30 @@ const WANDER_OFFICE := 0.25
 ## below this much aggression.
 const MENACE_AGGRESSION := 0.45
 
-# --- Stalking: it goes silent, its heart stops, and it comes to wait near you ---
+# --- Leaping: it hunches, flies in a straight line, and needs a moment to get up ---
+## Seconds hunched, in the air, and recovering. It aims as it takes off and cannot
+## turn after that, so stepping aside when it hunches saves you. While recovering
+## it cannot grab anybody.
+const LEAP_WIND := 0.45
+const LEAP_AIR := 0.5
+const LEAP_LAND := 0.75
+const LEAP_MAX := 7.0
+## It only hunches with its prey between these distances, in a straight clear hall.
+const POUNCE_NEAR := 2.4
+const POUNCE_FAR := 5.5
+## In the air it has to hit you squarely (compare KILL_RANGE).
+const LEAP_HIT := 1.0
+## Seconds between leaps: in a chase, and just getting about.
+const LEAP_REST_CHASE := Vector2(3.5, 6.5)
+const LEAP_REST := Vector2(12.0, 28.0)
+
+# --- What it crawls on: seconds at a stretch on the floor, and on anything else ---
+const SURFACE_FLOOR := Vector2(12.0, 26.0)
+const SURFACE_HIGH := Vector2(7.0, 15.0)
+
+# --- Stalking: it goes silent and comes to wait near you. Only the radar tells ---
 const STALK_RANGE := 40.0
-const STALK_SPEED := 2.0
+const STALK_SPEED := 2.6
 const STALK_TIME := 32.0
 ## Seconds between stalks: with every panel up, and with only one left.
 const STALK_REST := 60.0
@@ -121,11 +152,19 @@ const SPEAKER_PATIENCE := 120.0
 const PANELS_MIN := 3
 const PANELS_MAX := 5
 const HACK_COOLDOWN := 20.0
-## Seconds allowed: needle, memory, signal, code, circuit, pressure.
-const HACK_TIMES: Array[float] = [12.0, 24.0, 18.0, 18.0, 26.0, 15.0]
-## A slip in the memory or code puzzle costs this much time. A needle miss fails.
+## Seconds allowed: needle, memory, signal, tumbler, circuit, pressure.
+const HACK_TIMES: Array[float] = [12.0, 24.0, 18.0, 26.0, 26.0, 15.0]
+## A slip in the memory or tumbler puzzle costs this much time. A needle miss fails.
 const HACK_SLIP := 4.0
 const HACK_LOCKS := 3
+## The tumbler dial, in marks per second (100 to a turn): by key, with Shift, and
+## the fastest you can still feel anything. Then marks per pixel of mouse.
+const TUMBLER_SLOW := 16.0
+const TUMBLER_FAST := 55.0
+const TUMBLER_FEEL := 26.0
+const TUMBLER_MOUSE := 0.04
+## Spun faster than that, it rattles.
+const NOISE_TUMBLER := 10.0
 
 # --- Blast doors ---
 const BLAST_DOORS := 8
@@ -175,15 +214,32 @@ const TUNNELS := 4
 ## Rooms with pressure plates, reported on one office's board.
 const SENSOR_ROOMS := 4
 ## Seconds between background noises. They are only for show.
-const AMBIENT_MIN := 5.0
-const AMBIENT_MAX := 16.0
+const AMBIENT_MIN := 16.0
+const AMBIENT_MAX := 45.0
 
 # --- Fear ---
 ## The entity closer than this starts to get to you, sooner if it is after you.
-const DREAD_RANGE := 13.0
-## Being caught: seconds from the grab to the bite, and until it is over.
-const KILL_BITE := 1.75
-const KILL_TIME := 3.0
+const DREAD_RANGE := 10.0
+## How much of your sight fear takes: how far it closes in (0 to 1), and how many
+## degrees the view narrows.
+const DREAD_TUNNEL := 0.8
+const DREAD_ZOOM := 8.0
+## Your own heart only speaks up when it is this close.
+const HEART_RANGE := 8.0
+## Being caught: seconds from the grab to the full scream, to the bite, and until it is over.
+const KILL_SCREAM := 0.42
+const KILL_BITE := 0.95
+const KILL_TIME := 2.1
+## Film grain over the picture, 0 for none.
+const FILM_GRAIN := 0.075
 const ESCAPE_HEAD_START := 6.0
 ## Metres past the hatch before you are out: through the tunnel, onto the snow.
 const WAY_OUT := 7.0
+
+# --- Tracker ---
+const TRACKER_USES := 3
+const TRACKER_TIME := 5.0
+## Being blared at enrages it: for this long it is faster and hears further.
+const RAGE_TIME := 15.0
+const RAGE_SPEED := 1.2
+const RAGE_ECHO := 1.5

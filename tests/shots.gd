@@ -1,6 +1,6 @@
 extends Node
 ## Takes screenshots. Run: godot --path . res://tests/shots.tscn -- /output/folder part
-## Parts: looks, kill, new, tour, locks, fps
+## Parts: looks, kill, fear, new, tour, building, locks, fps
 var g := Game.new()
 var out := OS.get_cmdline_user_args()[0]
 
@@ -141,11 +141,30 @@ func _kill() -> void:
 	g.monster.global_position = start + Vector3(0.2, 0, -1.2)
 	g.monster.set_physics_process(true)
 	g.catch_player(g.player)
-	for t: float in [0.12, 0.5, 0.95, 1.38, 1.5, 1.62, 1.7, 1.76]:
+	for t: float in [0.06, 0.15, 0.3, 0.45, 0.55, 0.65, 0.8, 0.9, 0.95]:
 		while g.kill_clock < t:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(out.path_join("kill_%03d.png" % int(t * 100)))
+
+## Fear at several strengths, over a lit hall and in the dark, with the grain.
+func _fear() -> void:
+	await begin()
+	var start := g.facility.cell_pos(g.facility.exit_cell)
+	await stand(start, start + Vector3(0, 0, -8))
+	g.monster.global_position = g.facility.cell_pos(g.facility.lair)
+	await wait(0.3)
+	await snap("fear_dark")
+	scan(5000)
+	await snap("fear_dots")
+	g.facility.set_red_lights(true)
+	g.message_left = 0.0
+	g.set_process(false)
+	for d: float in [0.0, 0.3, 0.6, 1.0]:
+		g.fear.visible = d > 0.0
+		(g.fear.material as ShaderMaterial).set_shader_parameter("dread", d)
+		g.player.cam.fov = 75.0 - Tuning.DREAD_ZOOM * d
+		await snap("fear_%03d" % int(d * 100))
 
 func _new() -> void:
 	await begin()
@@ -271,7 +290,7 @@ func _fps() -> void:
 	g.skip_intro = false
 	seed(5)
 	g.start()
-	for t: float in [4.0, 8.0]:
+	for t: float in [2.6, 6.2]:
 		while g.intro.clock < t:
 			await get_tree().process_frame
 		print("fps opening at %d s  %d" % [t, Engine.get_frames_per_second()])
@@ -300,6 +319,69 @@ func _fps() -> void:
 	await wait(1.6)
 	print("fps outside  ", Engine.get_frames_per_second())
 
+## Offices from inside and from next door, the coolant room, a tunnel, the entity's
+## chamber, all as you would meet them and then by lidar.
+func _building() -> void:
+	seed(5)
+	await begin()
+	var f := g.facility
+	var lit := f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind in [Facility.Kind.SECURITY, Facility.Kind.COOLANT])
+	for i in lit.size():
+		var r: Rect2i = lit[i].rect
+		await stand(f.cell_pos(r.position), f.cell_pos(r.end - Vector2i.ONE))
+		g.player.cam.rotation.x = -0.25
+		await snap("b_lit%d" % i)
+		g.player.cam.rotation.x = 0.0
+		var n := 0
+		for c in f.cells: # the other side of every wall
+			if r.has_point(c) or n >= 4:
+				continue
+			for d: Vector2i in Facility.DIRS:
+				if r.has_point(c + d) and not f.is_open(c, c + d) and not f.tunnels.has(c):
+					var way := Vector3(d.x, 0, d.y)
+					await stand(f.cell_pos(c) - way * 0.8 + way.cross(Vector3.UP) * 1.2, f.cell_pos(c) + way * 1.5)
+					await wait(0.3)
+					await snap("b_lit%d_outside%d" % [i, n])
+					n += 1
+					break
+		for c in f.cells: # and through its doorway
+			for d: Vector2i in Facility.DIRS:
+				if r.has_point(c + d) and not r.has_point(c) and f.is_open(c, c + d):
+					var way := Vector3(d.x, 0, d.y)
+					await stand(f.cell_pos(c) - way * 0.8 + way.cross(Vector3.UP) * 1.4, f.cell_pos(c) + way * 2.0)
+					await wait(0.3)
+					await snap("b_lit%d_door" % i)
+	g.monster.global_position = f.cell_pos(f.exit_cell) # out of the picture
+	var views := {}
+	var t: Vector2i = f.tunnels.keys()[0]
+	var along := Vector3(f.tunnels[t].x, 0, f.tunnels[t].y)
+	views["tunnel"] = [f.cell_pos(t) - along * 1.5, f.cell_pos(t) + along * 4.0]
+	views["mouth"] = [f.cell_pos(t) - along * 4.5, f.cell_pos(t)]
+	var lair := f.cell_pos(f.lair)
+	for i in 4:
+		var a := i * PI / 2
+		views["lair%d" % i] = [lair + Vector3(cos(a), 0, sin(a)) * 4.4, lair + Vector3(cos(a + 0.5), 0, sin(a + 0.5)) * -3.0]
+	var out := Vector3(f.deck_way.x, 0, f.deck_way.y)
+	views["deck_in"] = [lair + out * 8.4, lair]
+	views["deck_along"] = [lair + out * 8.4 + out.cross(Vector3.UP) * 4.5, lair + out * 7.4]
+	views["deck_from_chamber"] = [lair + out * 1.0, lair + out * 8.0]
+	views["breach"] = [lair + (f.cell_pos(f.breach) - lair) * Vector3(1, 0, 0.1), f.cell_pos(f.breach)]
+	views["tracker"] = [lair + Vector3(0.6, 0, 0.6), f.tracker_spot]
+	for id: String in views:
+		await stand(views[id][0], views[id][1])
+		g.player.cam.rotation.x = 0.35 if id == "breach" else 0.0
+		g.god = true
+		g._cheat_key(KEY_F2)
+		await wait(0.2)
+		await snap("b_%s_seen" % id)
+		scan(12000)
+		await snap("b_%s_dots" % id)
+		g._cheat_key(KEY_F2)
+		await snap("b_%s_dark" % id)
+		g.player.lidar.mm.visible_instance_count = 0
+		g.player.lidar.count = 0
+		g.player.lidar.next = 0
+
 ## Every kind of panel lock, part way through.
 func _locks() -> void:
 	await begin()
@@ -308,9 +390,14 @@ func _locks() -> void:
 		p.puzzle = kind as HackUI.Kind
 		g.open_hack(p)
 		await wait(0.65 if kind == HackUI.Kind.MEMORY else 1.0)
-		if kind == HackUI.Kind.CODE:
-			g.hack.type(int(g.hack.code[0]))
+		if kind == HackUI.Kind.TUMBLER: # one wheel down, the next one near
+			g.hack.dial = g.hack.gate
+			g.hack.press()
+			g.hack.dial = g.hack.gate - 11.0
+			Input.action_press("right")
+			await wait(0.7)
 		await snap("lock_%d" % kind)
+		Input.action_release("right")
 		g.hack.close()
 
 ## The title screen, the opening scene, and what is outside.
@@ -324,7 +411,7 @@ func _story() -> void:
 	g.skip_intro = false
 	seed(3)
 	g.start()
-	for t: float in [2.0, 4.6, 5.7, 6.6, 7.2, 8.4, 9.4, 11.5, 13.15, 13.45, 14.0]:
+	for t: float in [1.5, 2.6, 3.0, 3.3, 3.6, 3.75, 3.85, 3.95, 4.1, 4.4, 4.9, 5.4, 6.1, 7.6, 9.7, 11.35, 11.65, 12.2]:
 		while g.intro and g.intro.clock < t:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
