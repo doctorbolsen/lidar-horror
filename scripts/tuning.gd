@@ -1,5 +1,6 @@
 class_name Tuning
-## Every balance number worth fiddling with lives here.
+## Every balance number worth fiddling with lives here, but for what differs between
+## easy, medium and hard: that is in Levels.
 ## Distances are metres, times are seconds. One maze cell is 4 m.
 
 # --- Player ---
@@ -57,6 +58,10 @@ const RADAR_DOT_LIFE := 8.0
 ## Chance per sweep that the radar also picks up a panel or an office board.
 const RADAR_INSTALLATION_CHANCE := 0.35
 const RADAR_INSTALLATION_LIFE := 20.0
+## Docked in the lidar test room it sweeps by itself, further, and lasts longer: seconds
+## from a full battery to an empty one.
+const DOCK_RADAR_RANGE := 48.0
+const DOCK_RADAR_TIME := 120.0
 
 # --- Pinger (co-op only) ---
 const PINGER_COOLDOWN := 4.0
@@ -160,6 +165,14 @@ const ROAM_STALE := 5.0
 ## Chance that it trots all the way to the next place, and how much faster that is.
 const ROAM_TROT := 0.4
 const ROAM_TROT_SPEED := 1.6
+## On its rounds (see Levels): chance that it looks at a panel after a room (after
+## a panel it is always a room), how many corners of a room it looks into, and seconds of
+## sniffing in each.
+const PATROL_PANEL := 0.7
+const PATROL_CORNERS := 3
+const PATROL_SNIFF := Vector2(1.0, 2.0)
+## How much faster it goes from one stop to the next. Still slower than your sprint.
+const PATROL_TROT := 2.0
 ## Seconds between its habits, and how long each lasts.
 ## The worse it gets, the less it dawdles: how fast the first three of these come round.
 const HABITS := Vector2(1.0, 0.4)
@@ -234,11 +247,6 @@ const FIND_PATH := 10.0
 const SPEAKER_PATIENCE := 120.0
 
 # --- Panels ---
-const PANELS_MIN := 3
-const PANELS_MAX := 5
-## One panel (two of five) has no speaker within this many metres along the hallways,
-## and the entity cannot break it.
-const LONE_PATH := 28.0
 const HACK_COOLDOWN := 20.0
 ## Seconds allowed: needle, memory, signal, tumbler, circuit, pressure.
 const HACK_TIMES: Array[float] = [12.0, 24.0, 18.0, 26.0, 26.0, 15.0]
@@ -255,7 +263,6 @@ const TUMBLER_MOUSE := 0.04
 const NOISE_TUMBLER := 10.0
 
 # --- Blast doors ---
-const BLAST_DOORS := 8
 ## Heard whenever a door moves, whoever or whatever moved it.
 const NOISE_DOOR := 26.0
 const NOISE_DOOR_CRANK := 12.0
@@ -271,7 +278,6 @@ const DOOR_FAULT_MAX := 40.0
 const DOOR_FAULT_FASTEST := 3.0
 
 # --- Airlocks: two doors, never both open ---
-const AIRLOCKS := 2
 const AIRLOCK_CYCLE := 3.2
 
 # --- Emergency lighting tool: overloads every lamp and speaker in the building ---
@@ -315,12 +321,6 @@ const EVENT_MIN := 35.0
 const EVENT_MAX := 80.0
 ## Share of the blue floor strips in an office that still work.
 const OFFICE_LIT := 0.3
-const BATTERIES := 10
-## Security offices. They share the speakers and the blast doors between them.
-const OFFICES := 2
-const MACHINES := 3
-## Stretches of hallway squeezed into a tunnel.
-const TUNNELS := 4
 ## Seconds between background noises. They are only for show.
 const AMBIENT_MIN := 16.0
 const AMBIENT_MAX := 45.0

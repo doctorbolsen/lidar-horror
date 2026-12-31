@@ -11,13 +11,18 @@ if grep -E -A1 'SCRIPT ERROR|ERROR:' "$out/compile"; then echo "DOES NOT COMPILE
 for who in host join join2; do
 	timeout 60 godot --headless --path . res://tests/coop.tscn -- $who >"$out/coop_$who" 2>&1 &
 done
+for who in host escape quit crash; do
+	timeout 75 godot --headless --path . res://tests/leave.tscn -- $who >"$out/leave_$who" 2>&1 &
+done
 parts="crawl hunt maps player entity systems doors finish rooms kill puzzles story tracker building depths"
 for f in tests/part_*.gd; do
 	[ -e "$f" ] && f=${f#tests/part_} && parts="$parts ${f%.gd}"
 done
-echo $parts | tr ' ' '\n' | OUT="$out" xargs -P 10 -I{} sh -c 'timeout 170 godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn -- {} >"$OUT/{}" 2>&1'
+# The slowest go first, so that none of them is left running alone at the end.
+slow="ranging rounds maps hunt layout puzzles careless_late chamber careless opening entity crawl opening_skip building systems"
+{ echo $slow $parts | tr ' ' '\n' | awk '!seen[$0]++'; } | OUT="$out" xargs -P 10 -I{} sh -c 'timeout 170 godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn -- {} >"$OUT/{}" 2>&1'
 wait
-want=$(($(echo $parts | wc -w) + 3))
+want=$(($(echo $parts | wc -w) + 7))
 grep -hE '^(PASS|FAIL|RESULT|  [a-z])|ERROR|at: .*gd' "$out"/*
 echo "Same map, puddles, cold rooms and dots on the test room's screen for all three players (expect 3 of each):"
 grep -hE '^(MAP|PUDDLES|COLD|SCREEN)' "$out"/coop_* | sort | uniq -c

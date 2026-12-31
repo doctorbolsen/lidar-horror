@@ -109,15 +109,12 @@ func _unhandled_input(e: InputEvent) -> void:
 		cam.rotation.x = clampf(cam.rotation.x - e.relative.y * Tuning.MOUSE_SENS * Settings.mouse, -1.5, 1.5)
 	elif e.is_action_pressed("tool_lidar") and has_lidar():
 		select(Tool.LIDAR)
-	elif e.is_action_pressed("tool_radar"):
+	elif e.is_action_pressed("tool_radar") and has_radar():
 		select(Tool.RADAR)
 	elif e.is_action_pressed("tool_pinger") and game.co_op():
 		select(Tool.PINGER)
 	elif e.is_action_pressed("tool_swap"):
-		var next := (tool + 1) % Tool.size()
-		while not _in_reach(next):
-			next = (next + 1) % Tool.size()
-		select(next as Tool)
+		next_tool()
 	elif e.is_action_pressed("tool_flash"):
 		select(Tool.FLASH)
 	elif e.is_action_pressed("tool_tracker") and has_tracker():
@@ -141,11 +138,22 @@ func has_tracker() -> bool:
 func has_lidar() -> bool:
 	return game.dock_holder != peer_id
 
+func has_radar() -> bool:
+	return game.radar_holder != peer_id
+
+func next_tool() -> void:
+	var next := (tool + 1) % Tool.size()
+	while not _in_reach(next):
+		next = (next + 1) % Tool.size()
+	select(next as Tool)
+
 ## Whether swapping tools stops at this one.
 func _in_reach(t: int) -> bool:
 	match t:
 		Tool.LIDAR:
 			return has_lidar()
+		Tool.RADAR:
+			return has_radar()
 		Tool.PINGER:
 			return game.co_op()
 		Tool.TRACKER: # once its signal is gone it is dead weight

@@ -5,6 +5,7 @@ extends Control
 const TITLE_SIZE := Vector2(1000, 170)
 const ITEMS := ["PLAY", "TUTORIAL", "HOST CO-OP", "JOIN CO-OP", "OPTIONS", "CONTROLS", "QUIT"]
 const NOTES := ["One person", "Induction", "Up to four, anywhere", "With a code", "", "", ""]
+const BACK := "BACK"
 const ROW := Vector2(236, 32)
 const CYCLE := 26.0 ## seconds between the lamp failing
 
@@ -16,6 +17,7 @@ var guest: EntityBody ## something on the roof
 var music: AudioStreamPlayer
 var letters := ColorRect.new()
 var choice := 0
+var picking := false ## PLAY was chosen: now for how hard
 var age := 0.0
 var _mouse := Vector2.ZERO
 var _starts: Array[float] = []
@@ -68,6 +70,7 @@ func sync() -> void:
 		return
 	age = 0.0
 	choice = 0
+	picking = false
 	music.play()
 	backdrop = Node3D.new()
 	game.add_child(backdrop)
@@ -119,7 +122,7 @@ func _process(dt: float) -> void:
 	# Choosing by mouse
 	if MenuRows.pointer != _mouse:
 		_mouse = MenuRows.pointer
-		for i in ITEMS.size():
+		for i in items().size():
 			if _row(i).has_point(_mouse) and i != choice and not covered() and game.state == Game.State.MENU:
 				_move_to(i)
 	queue_redraw()
@@ -127,8 +130,19 @@ func _process(dt: float) -> void:
 func _row(i: int) -> Rect2:
 	return Rect2(MenuRows.left(size), floorf(size.y * 0.45) + i * (ROW.y + Style.GAP), ROW.x, ROW.y)
 
+## What the rows say at the moment, and what is on the tape beside them.
+func items() -> Array:
+	return Levels.NAMES + [BACK] if picking else ITEMS
+
+func notes() -> Array:
+	return Levels.NOTES + [""] if picking else NOTES
+
+func _pick(on: bool) -> void:
+	picking = on
+	choice = Settings.level if on else 0
+
 func _move_to(i: int) -> void:
-	choice = posmod(i, ITEMS.size())
+	choice = posmod(i, items().size())
 	MenuRows.tick(self)
 
 ## The options are open in front of it.
@@ -144,12 +158,15 @@ func _unhandled_input(e: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				game.join_near(game.reach.nearby[i])
 				return
-		for i in ITEMS.size():
+		for i in items().size():
 			if _row(i).has_point(MenuRows.pointer) and not game.address.visible:
 				get_viewport().set_input_as_handled()
 				choice = i
 				choose()
 				break
+	elif picking and e.is_action_pressed("pause"):
+		get_viewport().set_input_as_handled()
+		_pick(false)
 	elif MenuRows.enter(e):
 		get_viewport().set_input_as_handled()
 		choose()
@@ -159,8 +176,15 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func choose() -> void:
 	MenuRows.tick(self, "key")
+	if picking:
+		if choice < Levels.NAMES.size():
+			game.choose_level(choice)
+			game.start()
+		else:
+			_pick(false)
+		return
 	match choice:
-		0: game.start()
+		0: _pick(true)
 		1: game.start_tutorial()
 		2: game.host_game()
 		3: game.ask_address()
@@ -182,17 +206,17 @@ func _draw() -> void:
 		return
 	var left := _row(0).position.x
 	for i in 2: # the angle iron they are bolted to
-		var last := _row(ITEMS.size() - 1).end.y
+		var last := _row(items().size() - 1).end.y
 		Style.plate(self, Rect2(left + 26 + i * (ROW.x - 68), _row(0).position.y - 11, 16, last - _row(0).position.y + 22), 0.34, 8 + i)
-	for i in ITEMS.size():
+	for i in items().size():
 		var drop := (age - 0.9 - i * 0.06) / 0.07 # they are slammed on one after another
 		if drop > 0.0:
 			var r := _row(i)
 			r.position.y -= 10.0 * (1.0 - minf(1.0, drop))
-			MenuRows.row(self, r, ITEMS[i], i == choice, "" if game.address.visible else NOTES[i], -1.0, 21)
+			MenuRows.row(self, r, items()[i], i == choice, "" if game.address.visible else notes()[i], -1.0, 21)
 	MenuRows.words(self, Vector2(left, size.y - Style.MARGIN - 4), "Arrows or mouse to choose     [Enter] select", Style.SMALL, MenuRows.PALE)
 	if game.menu_note != "":
-		Style.tape(self, Vector2(left + ROW.x + Style.ASIDE, _row(ITEMS.size() - 1).position.y + 3), game.menu_note, 16)
+		Style.tape(self, Vector2(left + ROW.x + Style.ASIDE, _row(items().size() - 1).position.y + 3), game.menu_note, 16)
 	if game.address.visible:
 		var r := game.address.get_rect()
 		var near := game.reach.nearby

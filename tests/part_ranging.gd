@@ -6,6 +6,7 @@ static func run(t: Node) -> void:
 	await _rooms(t)
 	await _docking(t)
 	await _changes(t)
+	await _radar(t)
 	await _ends(t)
 	_shared(t)
 	await _without(t)
@@ -15,7 +16,9 @@ static func _rooms(t: Node) -> void:
 	var nearest := INF
 	var blank := 0
 	var turns := {}
-	for go in 40:
+	for go in 42:
+		if t.g:
+			t.g.level = go % 3
 		await t.fresh()
 		var g: Game = t.g
 		var f := g.facility
@@ -57,8 +60,9 @@ static func _rooms(t: Node) -> void:
 		if f.panels.any(func(p: Panel3D) -> bool: return cells.has(f.cell_of(p.global_position))):
 			ok = false
 			print("  a panel in there")
-	t.check(ok, "40 maps: one lidar test room each, reachable, with nothing in the way")
-	t.check(blank == 40, "always a blank wall for the screen (%d)" % blank)
+	t.g.level = Levels.MEDIUM
+	t.check(ok, "42 maps, easy to hard: one lidar test room each, reachable, with nothing in the way")
+	t.check(blank == 42, "always a blank wall for the screen (%d)" % blank)
 	t.check(nearest >= 24.0, "never close to the exit (%d m at the nearest)" % nearest)
 	t.check(turns.size() == 4, "and it faces every way")
 	seed(77) # the same map twice
@@ -200,6 +204,93 @@ static func _changes(t: Node) -> void:
 	g.request_dock(false)
 	await t.frames(3)
 	t.check(p.frost(Player.Tool.LIDAR) == 1.0, "and is still there when you take it")
+
+## The stand beside the cradle: the radar sweeps by itself, into the same picture.
+static func _radar(t: Node) -> void:
+	await _enter(t)
+	var g: Game = t.g
+	var r := g.facility.ranging
+	var p := g.player
+	var m := g.monster
+	var at := r.to_global(Vector3(0, 0, 2.2)) * Vector3(1, 0, 1)
+	var spots := g.facility.cells.filter(func(c: Vector2i) -> bool: # within reach, and not where the hand starts
+		var to := g.facility.cell_pos(c) - r.global_position
+		return to.length() > 12.0 and to.length() < 28.0 and absf(to.x) > 8.0)
+	m.global_position = g.facility.cell_pos(spots.pick_random())
+	_scan(t, 400)
+	var had := p.lidar.kept().size()
+	await t.face(r.stand, at)
+	t.check(p.find_interactable() == r.stand and r.stand.prompt() == "[E] DOCK RADAR", "look at the stand, and it offers to take the radar")
+	await t.face(r.cradle, at)
+	t.check(p.find_interactable() == r.cradle and r.cradle.prompt() == "[E] DOCK LIDAR", "look at the cradle, and it is the lidar")
+	# The radar alone
+	await t.face(r.stand, at)
+	p.select(Player.Tool.RADAR)
+	p.radar.battery = 0.5
+	t.press(KEY_E)
+	await t.frames(3)
+	t.check(g.radar_holder == p.peer_id and g.dock_holder == 0 and r.radar_in and r.on and r._scope.visible and not r._unit.visible, "E puts it in, and the projector starts for it alone")
+	t.check(p.tool == Player.Tool.FLASH and not p.has_radar() and p.has_lidar(), "it is out of your hands, the lidar is not")
+	t.press(KEY_2)
+	t.check(p.tool == Player.Tool.FLASH, "2 does nothing without it")
+	var marks := p.radar.contacts.size()
+	await t.frames(60 * 10)
+	var it := r.echoes.filter(func(e: Dictionary) -> bool: return e.kind == Radar.PULSE and e.at.distance_to(m.global_position) < 2.5)
+	t.check(it.size() >= 1 and p.radar.contacts.size() == marks, "it finds the entity by itself, on the screen and not in your eyes (%d echoes)" % r.echoes.size())
+	var used := 0.5 - p.radar.battery
+	t.check(absf(used - 10.0 / Tuning.DOCK_RADAR_TIME) < 0.01 and Tuning.DOCK_RADAR_TIME > Tuning.RADAR_BATTERY_TIME * 2, "and uses its battery slowly (%.3f in 10 seconds)" % used)
+	t.check(r.shown == 0, "with no dots there")
+	# Both together
+	await t.face(r.cradle, at)
+	t.press(KEY_E)
+	await t.frames(3)
+	t.check(g.dock_holder == p.peer_id and g.radar_holder == p.peer_id and r.shown == had and not r.echoes.is_empty(), "with the lidar too, the echoes lie over its %d dots" % r.shown)
+	var tools := {}
+	for i in 4:
+		t.press(KEY_Q)
+		tools[p.tool] = true
+	t.check(tools.keys() == [Player.Tool.FLASH], "and Q finds nothing but the bypass board")
+	var inside := true
+	for s: float in [0.0, 4.0, 8.9, 24.0, 31.0]:
+		r.aim(s)
+		var half := tan(deg_to_rad(r.cam.fov / 2))
+		for e in r.echoes:
+			var v: Vector3 = e.at * Vector3(1, 0.7, 1) * r.cam.transform
+			inside = inside and absf(v.y) < -v.z * half and absf(v.x) < -v.z * half * Ranging.PIXELS.x / Ranging.PIXELS.y
+	t.check(inside, "all of them within the picture")
+	# Its battery runs down
+	p.radar.battery = 0.002
+	await t.frames(60 * 2)
+	t.check(p.radar.battery == 0.0 and r.radar_dead and r.on, "flat, it stops sweeping and stays where it is")
+	await t.frames(int(60 * Tuning.RADAR_INSTALLATION_LIFE) + 60)
+	t.check(r.echoes.is_empty(), "its echoes fade")
+	p.radar.battery = 0.4
+	await t.frames(60 * 6)
+	t.check(not r.radar_dead and not r.echoes.is_empty(), "a fresh battery starts it again")
+	# The lidar out, the radar still in
+	await t.face(r.cradle, at)
+	t.press(KEY_E)
+	await t.frames(3)
+	t.check(p.has_lidar() and p.tool == Player.Tool.LIDAR and r.on and r.shown == 0 and r.radar_in, "take the lidar, and the radar goes on")
+	await t.face(r.stand, at)
+	t.check(r.stand.prompt() == "[E] TAKE RADAR", "it offers to give it back")
+	t.press(KEY_E)
+	await t.frames(3)
+	t.check(p.has_radar() and p.tool == Player.Tool.RADAR and not r.on and r.echoes.is_empty() and not r._scope.visible, "and the last one out stops the projector")
+	Input.action_press("use_tool")
+	await t.frames(60 * 7)
+	Input.action_release("use_tool")
+	t.check(p.radar.contacts.any(func(c: Dictionary) -> bool: return c.pos.distance_to(m.global_position) < 2.5), "in your hands it works as ever")
+	# Caught with both in
+	g.request_dock(true)
+	g.request_dock(true, true)
+	await t.frames(3)
+	t.check(g.dock_holder == 1 and g.radar_holder == 1, "both in again")
+	g.catch_player(p)
+	await t.frames(5)
+	t.check(g.dock_holder == 0 and g.radar_holder == 0 and not r.on and not r.is_in_group("radar_contact"), "being caught frees both")
+	await t.fresh()
+	t.check(g.radar_holder == 0 and g.player.has_radar(), "and a new run has them in your bag")
 
 ## Everything that can end it.
 static func _ends(t: Node) -> void:

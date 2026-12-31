@@ -7,7 +7,7 @@ extends Node
 signal changed
 
 const FILE := "user://settings.cfg"
-const KEPT := ["fullscreen", "volumes", "mouse", "tips", "keys"]
+const KEPT := ["fullscreen", "volumes", "mouse", "tips", "keys", "level"]
 ## The volume controls, in the order to show them. Which sound is on which: Sfx.CHANNEL.
 const CHANNELS := [["master", "Master"], ["ambience", "Ambience"], ["entity", "Entity"], ["tools", "Tools and player"], ["facility", "Facility"], ["interface", "Interface"], ["music", "Music"]]
 const MOUSE_RANGE := Vector2(0.2, 3.0)
@@ -26,6 +26,7 @@ const BUTTONS := {MOUSE_BUTTON_LEFT: "Left mouse", MOUSE_BUTTON_RIGHT: "Right mo
 var fullscreen := false
 var volumes := {} ## channel -> 0 to 1; every one of CHANNELS is always in it
 var mouse := 1.0 ## times Tuning.MOUSE_SENS
+var level: int = Levels.MEDIUM ## the difficulty last played
 var tips := true ## explain the tools at the start of a run
 var keys := {} ## action -> its key, as in DEFAULTS, only where it differs from the default
 var persist := true ## the tests turn this off
@@ -52,6 +53,7 @@ func load_file(path := FILE) -> void:
 		volumes = {"master": f.get_value("settings", "volume", 1.0)}
 	_check_volumes()
 	mouse = clampf(mouse, MOUSE_RANGE.x, MOUSE_RANGE.y)
+	level = clampi(level, 0, Levels.ALL.size() - 1)
 	for action: Variant in keys.keys():
 		if not DEFAULTS.has(action) or not keys[action] is int or not bindable(keys[action]):
 			keys.erase(action)

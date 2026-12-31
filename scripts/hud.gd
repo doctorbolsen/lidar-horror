@@ -3,6 +3,7 @@ extends Control
 var game: Game
 var end_time := 0.0
 var font: Font
+var _levels: Array[Rect2] = [] ## where the difficulties are in the lobby
 var gauges := Gauges.new() ## the instruments, drawn over this
 
 func _ready() -> void:
@@ -13,6 +14,16 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	end_time += dt
 	queue_redraw()
+
+## The host can also click on a difficulty in the lobby.
+func _unhandled_input(e: InputEvent) -> void:
+	if game.state != Game.State.LOBBY or game.reach.way == Reach.Way.NONE or game.address.visible or not MenuRows.click(e):
+		return
+	for i in _levels.size():
+		if _levels[i].has_point(MenuRows.pointer) and i != game.level:
+			get_viewport().set_input_as_handled()
+			MenuRows.tick(self)
+			game.choose_level(i)
 
 func _text(s: String, y: float, px: int, col: Color) -> void:
 	draw_string_outline(font, Vector2(0, y), s, HORIZONTAL_ALIGNMENT_CENTER, size.x, px, 10, Color(0, 0, 0, col.a))
@@ -39,7 +50,7 @@ func _draw() -> void:
 		Game.State.WON:
 			var soft := clampf((end_time - 3.0) / 1.5, 0.0, 1.0)
 			Style.banner(self, size.y * 0.73, size.x, "YOU GOT OUT", 72, Color(0.86, 0.85, 0.80, soft), Color(0.05, 0.06, 0.09))
-			Style.typed(self, size.y * 0.81, size.x, "%d:%02d     %s" % [int(game.run_time) / 60, int(game.run_time) % 60, _again()], 19, Color(0.80, 0.80, 0.76, soft))
+			Style.typed(self, size.y * 0.81, size.x, "%s   %d:%02d     %s" % [Levels.NAMES[game.level], int(game.run_time) / 60, int(game.run_time) % 60, _again()], 19, Color(0.80, 0.80, 0.76, soft))
 
 ## Waiting for the others: a cabinet with the code in its window.
 func _draw_lobby() -> void:
@@ -61,7 +72,8 @@ func _draw_lobby() -> void:
 	elif code:
 		lines = ["No answer yet. Tell the host this code.", "They press [R] and type it in."]
 	var well := 58.0 if host or code else 0.0
-	var tall := 126.0 + (well + 24.0 if well else 0.0) + lines.size() * 24.0 + (52.0 if typing else 0.0) + 30.0 + (26.0 if host else 0.0) + Style.PAD + 18.0
+	var joined := host or game.multiplayer.multiplayer_peer is ENetMultiplayerPeer and not game.multiplayer.get_peers().is_empty()
+	var tall := 126.0 + (52.0 if joined else 0.0) + (well + 24.0 if well else 0.0) + lines.size() * 24.0 + (52.0 if typing else 0.0) + 30.0 + (26.0 if host else 0.0) + Style.PAD + 18.0
 	var r := Rect2(((size - Vector2(560, tall)) / 2).floor(), Vector2(560, tall))
 	Style.panel(self, r)
 	Style.stencil(self, r.position + Vector2(Style.PAD + 4, Style.PAD + 38), "CO-OP", MenuRows.HEAD_PX, Style.BONE, Color(0.22, 0.22, 0.21))
@@ -70,6 +82,12 @@ func _draw_lobby() -> void:
 			Style.lamp(self, r.position + Vector2(r.size.x - Style.PAD - 12 - (Game.MAX_PLAYERS - 1 - i) * 32, Style.PAD + 22), 1.0 if i < game.lobby_size() else 0.0, 8.0, Color(0.25, 0.5, 0.2))
 	_centred(r, 112, game.menu_note if game.menu_note or not host else "%d / %d" % [game.lobby_size(), Game.MAX_PLAYERS], 20, Style.BONE)
 	var y := 126.0
+	_levels.clear()
+	if joined: # how hard it will be: the host's to choose, and everybody's to see
+		for i in Levels.NAMES.size():
+			_levels.append(Rect2(r.position + Vector2((r.size.x - 440) / 2 + i * 150, y), Vector2(140, 32)))
+			MenuRows.row(self, _levels[i], Levels.NAMES[i], i == game.level, "", -1.0, 18)
+		y += 52.0
 	if well:
 		var glass := Rect2(r.position + Vector2((r.size.x - 440) / 2, y), Vector2(440, well))
 		draw_rect(glass, Color(0.02, 0.022, 0.02))

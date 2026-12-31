@@ -86,7 +86,7 @@ func _doors() -> void:
 	check(g.hack.visible, "E starts a panel hack")
 	press(KEY_ESCAPE)
 	check(not g.hack.visible and not g.paused, "Esc backs away without pausing")
-	check(f.boards.filter(func(b: SecurityBoard) -> bool: return not b.doors.is_empty()).size() == 2 and f.blast_doors.size() == Tuning.BLAST_DOORS + f.airlocks.size() * 2, "8 blast doors, on both boards")
+	check(f.boards.all(func(b: SecurityBoard) -> bool: return not b.doors.is_empty()) and f.blast_doors.size() == g.rules.doors + f.airlocks.size() * 2, "%d blast doors, on every board" % g.rules.doors)
 	# Close a door from a board
 	var board: SecurityBoard = f.boards[0]
 	var d := board.doors[0]
@@ -370,21 +370,23 @@ func _maps() -> void:
 	var locks := 0
 	var cell_count := 0
 	var tunnel_count := 0
-	for i in 40:
+	for i in 42:
+		if g:
+			g.level = i % 3
 		await fresh()
 		var f := g.facility
 		sizes[f.bounds().size] = true
 		var start := f.cell_pos(f.exit_cell)
 		var connected := f.cells.all(func(c: Vector2i) -> bool: return not f.path_cells(start, f.cell_pos(c)).is_empty())
-		var offices := f.boards.size() == 2 and f.boards.all(func(b: SecurityBoard) -> bool: return f.in_office(b.global_position))
+		var offices: bool = f.boards.size() == g.rules.offices and f.boards.all(func(b: SecurityBoard) -> bool: return f.in_office(b.global_position))
 		var wired := f.boards.reduce(func(n: int, b: SecurityBoard) -> int: return n + b.speakers.size(), 0) as int
 		shafts += f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SHAFT).size()
 		locks += f.airlocks.size()
 		cell_count += f.cells.size()
 		for kind: int in [Facility.Kind.GENERATOR, Facility.Kind.COOLANT, Facility.Kind.LOBBY]:
-			if not f.rooms.any(func(r: Facility.Room) -> bool: return r.kind == kind):
+			if f.rooms.any(func(r: Facility.Room) -> bool: return r.kind == kind) != (kind != Facility.Kind.GENERATOR or g.rules.generator):
 				ok = false
-				print("  no ", Facility.KIND_NAMES[kind])
+				print("  none, or one too many: ", Facility.KIND_NAMES[kind])
 		for room in f.rooms: # catwalks and lobbies have to lead somewhere
 			var doors := 0
 			for c in f.cells:
@@ -397,7 +399,7 @@ func _maps() -> void:
 		if f.path_distance(start, f.cell_pos(f.lair)) < 40.0:
 			ok = false
 			print("  lair too close")
-		if not connected or not offices or f.panels.size() < 3 or f.panels.size() > 5 or wired != f.speakers.size():
+		if not connected or not offices or f.panels.size() != g.rules.panels or wired != f.speakers.size():
 			ok = false
 			print("  bad map: connected %s, offices %s" % [connected, offices])
 		if i < 12:
@@ -410,10 +412,10 @@ func _maps() -> void:
 				if g.player.find_interactable() != n:
 					ok = false
 					print("  cannot reach ", n)
-	check(ok, "40 maps: connected, 2 office rooms, 3-5 panels, everything reachable")
-	check(shafts >= 40 and locks >= 40, "every map has a shaft; %d airlocks in 40 maps" % locks)
-	check(tunnel_count >= 120, "%d tunnel cells in 40 maps" % tunnel_count)
-	check(sizes.size() > 10, "outlines vary (%d different sizes, %d cells on average)" % [sizes.size(), cell_count / 40])
+	check(ok, "42 maps, easy to hard: connected, with the offices and panels they should have, everything reachable")
+	check(shafts >= 42 and locks >= 42, "every map has a shaft; %d airlocks in 42 maps" % locks)
+	check(tunnel_count >= 120, "%d tunnel cells in 42 maps" % tunnel_count)
+	check(sizes.size() > 10, "outlines vary (%d different sizes, %d cells on average)" % [sizes.size(), cell_count / 42])
 
 ## The entity's chamber and its deck, and whether the lidar reads what you see.
 func _building() -> void:
@@ -1256,6 +1258,7 @@ func _story() -> void:
 	for i in 5:
 		press(KEY_W)
 	check(g.options.page == OptionsUI.Page.NONE and g.title.choice == 0, "and back up to PLAY")
+	press(KEY_ENTER) # PLAY, and then how hard
 	press(KEY_ENTER)
 	check(g.state == Game.State.INTRO and g.title.backdrop == null, "Enter starts the opening scene")
 	var f := g.facility
@@ -1446,7 +1449,7 @@ func _depths() -> void:
 		g.monster.set_physics_process(false)
 		g.player.set_physics_process(false)
 		var still := f.cells.filter(func(c: Vector2i) -> bool: return f.kind_at(c) == Facility.Kind.ANECHOIC)
-		if still.size() < 6 or f.batteries.size() != Tuning.BATTERIES:
+		if still.size() < 6 or f.batteries.size() != g.rules.batteries:
 			ok = false
 			print("  missing: %d cells" % still.size())
 		# Every way through it can be walked

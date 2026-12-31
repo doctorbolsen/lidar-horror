@@ -27,7 +27,7 @@ static func run(t: Node) -> void:
 	g.look_env.ambient_light_energy = 0.55
 	g.look_env.volumetric_fog_enabled = false
 	g.player.lidar.mm.visible_instance_count = 0
-	for at: Array in [["leave", Vector2i(4, 10), Vector2i(5, 11)], ["puddle", Vector2i(6, 11), Vector2i(9, 11)], ["battery", Vector2i(12, 11), Vector2i(11, 10)], ["office", Vector2i(13, 13), Vector2i(11, 13)], ["clear", Vector2i(13, 15), Vector2i(13, 18)], ["panel", Vector2i(14, 19), Vector2i(15, 18)], ["last", Vector2i(12, 21), Vector2i(11, 20)], ["run", Vector2i(14, 22), Vector2i(14, 26)]]:
+	for at: Array in [["leave", TutorialMap.O + Vector2i(4, 10), TutorialMap.O + Vector2i(5, 11)], ["puddle", TutorialMap.O + Vector2i(6, 11), TutorialMap.O + Vector2i(9, 11)], ["battery", TutorialMap.O + Vector2i(12, 11), TutorialMap.O + Vector2i(11, 10)], ["office", TutorialMap.O + Vector2i(13, 13), TutorialMap.O + Vector2i(11, 13)], ["clear", TutorialMap.O + Vector2i(13, 15), TutorialMap.O + Vector2i(13, 18)], ["panel", TutorialMap.O + Vector2i(14, 19), TutorialMap.O + Vector2i(15, 18)], ["last", TutorialMap.O + Vector2i(12, 21), TutorialMap.O + Vector2i(11, 20)], ["run", TutorialMap.O + Vector2i(14, 22), TutorialMap.O + Vector2i(14, 26)]]:
 		go.call(at[0])
 		await t.stand(f.cell_pos(at[1]), f.cell_pos(at[2]))
 		await t.wait(0.4)

@@ -41,7 +41,7 @@ func _ready() -> void:
 	dots.multimesh = mm
 	dots.top_level = true
 	dots.layers = Looks.DATA_LAYER
-	dots.custom_aabb = AABB(Vector3(-10, -10, -10), Vector3(170, 20, 170))
+	dots.custom_aabb = AABB(Vector3(-10, -10, -10), Vector3(190, 20, 200))
 	dots.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(dots)
 	var bm := BoxMesh.new()

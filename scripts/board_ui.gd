@@ -186,17 +186,20 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 
 func _draw_controls(o: Vector2) -> void:
-	_box(Rect2(o, Vector2(LEFT, 160)), "PUBLIC ADDRESS")
+	# Three speakers have all the room they like. More have to move up, and the doors down.
+	var step := 42.0 if board.speakers.size() <= 3 else 33.0
+	var tall := 160.0 if board.speakers.size() <= 3 else 28.0 + step * board.speakers.size()
+	_box(Rect2(o, Vector2(LEFT, tall)), "PUBLIC ADDRESS")
 	for i in board.speakers.size():
 		var s := board.speakers[i]
 		var col := GREY if s.dead else (RED if s.on else TEAL)
-		var y := 42 + i * 42
+		var y := (42.0 if step > 40.0 else 38.0) + i * step
 		_write(o + Vector2(12, y), "[%d]  %s" % [i + 1, s.label], 18, col)
 		_write(o + Vector2(160, y), "DESTROYED" if s.dead else ("BROADCASTING" if s.on else "STANDBY"), 15, col)
 		if s.near_panel:
-			_write(o + Vector2(46, y + 17), "PANEL ADJACENT", 12, col * 0.8)
-	o.y += 160 + BETWEEN
-	_box(Rect2(o, Vector2(LEFT, TALL - 160 - BETWEEN)), "BLAST DOORS")
+			_write(o + Vector2(46, y + (17 if step > 40.0 else 14)), "PANEL ADJACENT", 12, col * 0.8)
+	o.y += tall + BETWEEN
+	_box(Rect2(o, Vector2(LEFT, TALL - tall - BETWEEN)), "BLAST DOORS")
 	if board.doors.is_empty():
 		_write(o + Vector2(12, 44), "NO CIRCUIT AT THIS STATION", 14, RED * 0.8)
 		_write(o + Vector2(12, 66), "SEE OTHER STATION", 13, TEAL * 0.6)

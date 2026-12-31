@@ -68,6 +68,11 @@ var plan := S.WANDER ## what it means to do once it gets there
 var vat := Vector3.ZERO ## the one it means to chew on
 var chewed := 0.0 ## seconds of chewing the coolant bay has had
 var arena: Facility.Room ## the room it throws itself about in
+# On hard it goes through the rooms one by one, and keeps an eye on the panels
+var searched := {} ## index of a room -> when it last set out to search it
+var sweep: Array[Vector2i] = [] ## the corners of this one it has still to look into
+var _at_panel := false ## its last stop was a panel, so the next one is a room
+var _nosed := false ## it has had a sniff round where it is standing
 var _maze: AStar2D ## its own map, on which it likes some ways better than others
 var _last_cell := Vector2i(-99, -99)
 var sniff_wait := randf_range(Tuning.SNIFF_REST.x, Tuning.SNIFF_REST.y)
@@ -103,13 +108,13 @@ func _ready() -> void:
 
 ## 0 at the start of a run, 1 with one panel left. The same for everyone in co-op.
 func threat() -> float:
-	if game.escaping:
-		return 1.0
-	if threat_set >= 0.0:
+	if threat_set >= 0.0 and not game.escaping:
 		return threat_set
+	if game.escaping:
+		return game.rules.threat
 	var all := fac.panels.size()
 	var lost := float(all - game.panels_left) / maxi(1, all - 1)
-	return clampf(lost + Tuning.THREAT_TIME * minf(1.0, game.run_time / Tuning.THREAT_TIME_FULL), 0.0, 1.0)
+	return clampf(lost + Tuning.THREAT_TIME * minf(1.0, game.run_time / Tuning.THREAT_TIME_FULL), 0.0, 1.0) * game.rules.threat
 
 ## A number from Tuning written as Vector2(calm, late), as it is now.
 func _now(v: Vector2) -> float:
@@ -117,7 +122,7 @@ func _now(v: Vector2) -> float:
 
 ## The start of a run, when it keeps away and does not hunt.
 func grace() -> bool:
-	return threat_set < 0.0 and not woken and game.run_time < Tuning.GRACE_TIME and game.panels_left == fac.panels.size()
+	return threat_set < 0.0 and not woken and game.run_time < Tuning.GRACE_TIME * game.rules.grace and game.panels_left == fac.panels.size()
 
 # --- Senses ---
 
@@ -126,7 +131,7 @@ func hear(pos: Vector3, radius: float, _by_player: bool) -> void:
 		return
 	if fac.dead_air(pos) or fac.dead_air(global_position):
 		return # the echo test chamber lets no sound in or out
-	if global_position.distance_to(pos) > radius * _now(Tuning.HEARING):
+	if global_position.distance_to(pos) > radius * _now(Tuning.HEARING) * game.rules.hearing:
 		return # too far away for a noise this quiet
 	aggression = minf(1.0, aggression + (0.02 + radius / 150.0) * _now(Tuning.ANGER))
 	if state == S.STALK:
@@ -158,7 +163,7 @@ func look() -> Player:
 
 ## Light means nothing to it. Being small, still or behind something does.
 func can_see(p: Player) -> bool:
-	if global_position.distance_to(p.global_position) > echo_reach(p):
+	if global_position.distance_to(p.global_position) > echo_reach(p) * game.rules.echo:
 		return false
 	return _clear_to(p)
 
@@ -435,7 +440,7 @@ func _physics_process(dt: float) -> void:
 		S.WANDER:
 			if stalk_rest <= 0.0 and _start_stalk():
 				pass
-			elif _roam(_now(Tuning.ENTITY_FAST if rage > 0.0 else Tuning.ENTITY_WANDER_SPEED) * (Tuning.ROAM_TROT_SPEED if trot and rage <= 0.0 else 1.0), dt):
+			elif _roam(_now(Tuning.ENTITY_FAST if rage > 0.0 else Tuning.ENTITY_WANDER_SPEED) * ((Tuning.PATROL_TROT if game.rules.rounds else Tuning.ROAM_TROT_SPEED) if trot and rage <= 0.0 else 1.0), dt):
 				_arrive()
 			elif not _busy():
 				_fancy()
@@ -515,7 +520,7 @@ func _physics_process(dt: float) -> void:
 				speaker = null
 				_start_search()
 		S.TO_EXIT:
-			if move_to(fac.cell_pos(fac.exit_cell), Tuning.ENTITY_TO_EXIT, dt):
+			if move_to(fac.cell_pos(fac.exit_cell), Tuning.ENTITY_TO_EXIT * game.rules.speed, dt):
 				state = S.CAMP
 		S.CAMP:
 			rotation.y += dt * 0.8
@@ -596,6 +601,11 @@ func _busy() -> bool:
 ## It has got where it was wandering to.
 func _arrive() -> void:
 	var here := fac.cell_of(global_position)
+	if plan == S.SEARCH and not _nosed and surface == 0 and not _busy():
+		_nosed = true # a good sniff in every corner; the next time round it moves on
+		state = S.SNIFF
+		timer = randf_range(Tuning.PATROL_SNIFF.x, Tuning.PATROL_SNIFF.y)
+		return
 	if not _busy():
 		if plan == S.CHEW and not game.frozen and Vector2(global_position.x - vat.x, global_position.z - vat.z).length() < Facility.CELL:
 			state = S.CHEW
@@ -765,7 +775,7 @@ func _leap_rate() -> float:
 ## It rears up and lets you know. Everyone near hears it, even if it has only just
 ## screeched at somebody else.
 func _warn() -> void:
-	warning = _now(Tuning.CHASE_WARNING) * (1.0 if calm_for > Tuning.CHASE_WARNED else 0.5)
+	warning = _now(Tuning.CHASE_WARNING) * game.rules.warning * (1.0 if calm_for > Tuning.CHASE_WARNED else 0.5)
 	calm_for = 0.0
 	if leap < Tuning.LEAP_WIND:
 		leap = -1.0 # not in the air yet
@@ -775,7 +785,7 @@ func _warn() -> void:
 
 ## Tired of the chase: it leaves, and lets everybody be for a while.
 func _give_up() -> void:
-	tired = _now(Tuning.CHASE_TIRED)
+	tired = _now(Tuning.CHASE_TIRED) * game.rules.mercy
 	aggression = 0.0
 	state = S.WANDER
 	plan = S.WANDER
@@ -843,8 +853,8 @@ func _smash_nearby_panels() -> void:
 
 func chase_speed() -> float:
 	if game.escaping:
-		return Tuning.ENTITY_ESCAPE_CHASE
-	return minf(_now(Tuning.ENTITY_CHASE_TOP), _now(Tuning.ENTITY_CHASE_SPEED) + chasing * _now(Tuning.ENTITY_CHASE_GAIN))
+		return Tuning.ENTITY_ESCAPE_CHASE * game.rules.speed
+	return minf(_now(Tuning.ENTITY_CHASE_TOP), _now(Tuning.ENTITY_CHASE_SPEED) + chasing * _now(Tuning.ENTITY_CHASE_GAIN)) * game.rules.speed
 
 ## Go quiet and head for somewhere right beside a survivor.
 func _start_stalk() -> bool:
@@ -890,22 +900,84 @@ func _new_wander() -> void:
 	if not passive and not grace():
 		_fancy_map()
 	_choose_target()
-	if not passive and not grace():
+	if game.rules.rounds and not passive and not grace(): # it goes straight there, and wastes no time between places
+		trot = fac.path_distance(global_position, target) > Facility.CELL * 2
+	elif not passive and not grace():
 		trail = _way_to(target) # if there is none, move_to knows a way round, or turns back
 		trail_to = target
 
+## Hard only: off to search a room, or past a panel that is still up.
+func _patrol() -> bool:
+	if not _at_panel and randf() < Tuning.PATROL_PANEL:
+		var up := fac.panels.filter(func(p: Panel3D) -> bool: return not p.dead)
+		var best := -1.0
+		for p: Panel3D in up:
+			var c := fac.cell_of(p.global_position)
+			var worth := 1.0 + _stale(c) + randf() * 0.15 - minf(0.9, fac.path_distance(global_position, fac.cell_pos(c)) / 300.0)
+			if worth > best and c != fac.cell_of(global_position):
+				best = worth
+				target = fac.cell_pos(c)
+		if best >= 0.0:
+			_at_panel = true
+			plan = S.SEARCH
+			return true
+	_at_panel = false
+	# The room it has left alone the longest; of those it has never searched, one nearby
+	var pick := -1
+	var best := INF
+	for i in fac.rooms.size():
+		var c := _middle(i)
+		var worth: float = searched.get(i, -1000.0) + fac.path_distance(global_position, fac.cell_pos(c)) * randf_range(0.7, 1.3)
+		if worth < best and fac.room_of[c] != fac.room_of.get(fac.cell_of(global_position), -1):
+			best = worth
+			pick = i
+	if pick < 0:
+		return false
+	searched[pick] = clock
+	sweep.assign(fac.cells.filter(func(c: Vector2i) -> bool: return fac.room_of[c] == pick))
+	sweep.shuffle()
+	sweep = sweep.slice(0, Tuning.PATROL_CORNERS)
+	target = fac.cell_pos(sweep.pop_back())
+	plan = S.SEARCH
+	return true
+
+## A cell of a room that can be stood on.
+func _middle(room: int) -> Vector2i:
+	var r := fac.rooms[room]
+	return r.rect.position + r.rect.size / 2 if r.walk.is_empty() else r.walk[r.walk.size() / 2]
+
+## Searching a room, it looks into another corner of it. Anything that has drawn it
+## away in the meantime has made it forget about the rest.
+func _go_through_room() -> bool:
+	if sweep.is_empty():
+		return false
+	if fac.room_of.get(fac.cell_of(global_position), -1) != fac.room_of[sweep.back()]:
+		sweep.clear()
+		return false
+	target = fac.cell_pos(sweep.pop_back())
+	plan = S.SEARCH
+	return true
+
 func _choose_target() -> void:
 	plan = S.WANDER
+	_nosed = false
 	if passive:
 		target = global_position
 		return
 	if grace():
 		target = _far_off()
 		return
+	if _go_through_room():
+		return
 	if _plan_habit():
 		return
 	var choices := game.living().filter(func(p: Player) -> bool: return p != game.player or not game.unseen)
-	if randf() < Tuning.WANDER_OFFICE:
+	if game.rules.rounds:
+		if randf() < _now(Tuning.WANDER_BIAS) and not choices.is_empty():
+			target = fac.cell_pos(fac.random_cell_near(fac.cell_of(choices.pick_random().global_position), 4))
+		elif not _patrol():
+			target = _somewhere()
+	elif randf() < Tuning.WANDER_OFFICE:
 		target = fac.cell_pos(fac.cell_of(fac.boards.pick_random().global_position))
 	elif randf() < _now(Tuning.WANDER_BIAS) and not choices.is_empty():
 		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(choices.pick_random().global_position), 4))

@@ -4,6 +4,9 @@ extends Node3D
 ## every dot it has kept onto a screen. Game decides who has the cradle; the rest of
 ## what happens here is worked out by every computer for itself.
 ##
+## Beside the cradle is a stand for the radar. In there it sweeps by itself, and what it
+## finds is drawn over the dots. Either works without the other.
+##
 ## The node stands where four cells meet, with the screen on the wall 4 m along -Z.
 ## Its furniture follows the same rules as Furniture: wall pieces have their back at
 ## z = 0, and nothing may touch the global random generator.
@@ -13,6 +16,8 @@ const TOP := 2.80 ## of the picture
 const SHEET_Z := -3.60
 const STAND := Vector3(0, 0, 0.8) ## the pedestal
 const DOCK := Vector3(0, 1.20, 0.8) ## where the lidar lies, lens to the screen
+const POST := Vector3(-0.95, 0, 0.8) ## the stand for the radar
+const SCOPE := Vector3(-0.95, 1.21, 0.8) ## and the radar on it, its face to you
 const LENS := Vector3(0, 2.50, 0.22)
 const PIXELS := Vector2i(1280, 588)
 const ROLLED := 0.10 ## how much of the sheet always hangs out
@@ -29,7 +34,12 @@ const PLAN_FAR := Facility.GH * Facility.CELL + 1.0 ## dots past the hatch do no
 
 var game: Game
 var cradle := Cradle.new()
-var on := false
+var stand := Cradle.new()
+var on := false ## the projector runs: either of them is in
+var lidar_in := false
+var radar_in := false
+var radar_dead := false ## its battery is empty
+var echoes: Array[Dictionary] = [] ## {node, kind, age, life}: what it has found
 var holder := 0 ## whose dots these are
 var shown := 0 ## how many are on the screen
 var fan := 0.0 ## each of these goes from 0 (off) to 1, one after the other
@@ -64,22 +74,39 @@ var _ready_lamp := StandardMaterial3D.new()
 var _noise_in := 0.0
 var _far := 1.0 ## from here to the furthest dot
 var _odd := false
+var _inner := AABB() ## round the dots alone
+var _scope := MeshInstance3D.new() ## the radar, while it is docked
+var _aerial := MeshInstance3D.new()
+var _hand := MeshInstance3D.new() ## its sweep, in the picture
+var _swept := 0.0 ## seconds it has been sweeping
+var _radar_lamp := StandardMaterial3D.new()
 var _hang := 0.0 ## where the sheet was last put
 
 ## What you put it in. It knows who may.
 class Cradle extends StaticBody3D:
 	var room: Ranging
+	var radar := false
+	var other: Cradle ## they stand side by side: the one you look at more squarely has the say
+
+	func _holder() -> int:
+		return room.game.radar_holder if radar else room.game.dock_holder
+
+	func _offers() -> bool:
+		return _holder() in [0, room.game.player.peer_id]
+
+	func _squarely() -> float:
+		var p := room.game.player
+		var to := (global_position - p.global_position).slide(Vector3.UP)
+		return to.normalized().dot(-p.global_basis.z) if to.length() < 2.4 else -1.0
 
 	func prompt() -> String:
 		var g := room.game
-		if g == null or not g.player.alive:
+		if g == null or not g.player.alive or not _offers() or (other._offers() and other._squarely() > _squarely()):
 			return ""
-		if g.dock_holder == 0:
-			return "[%s] DOCK LIDAR" % Settings.key("interact")
-		return "[%s] TAKE LIDAR" % Settings.key("interact") if g.dock_holder == g.player.peer_id else ""
+		return "[%s] %s %s" % [Settings.key("interact"), "DOCK" if _holder() == 0 else "TAKE", "RADAR" if radar else "LIDAR"]
 
 	func interact(g: Game) -> void:
-		g.request_dock(g.dock_holder == 0)
+		g.request_dock(_holder() == 0, radar)
 
 static func _look(id: String) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -198,11 +225,25 @@ func _ready() -> void:
 	_make_light()
 	cradle.room = self
 	cradle.position = STAND
-	cradle.add_to_group("interactable")
-	add_child(cradle)
+	stand.room = self
+	stand.radar = true
+	stand.position = POST
+	cradle.other = stand
+	stand.other = cradle
+	for c: Cradle in [cradle, stand]:
+		c.add_to_group("interactable")
+		add_child(c)
 	_unit.position = DOCK
 	_unit.mesh = ArrayMesh.new()
+	_unit.visible = false
 	add_child(_unit)
+	_scope.position = SCOPE
+	_scope.rotation.x = -0.35
+	_scope.mesh = ArrayMesh.new()
+	_scope.visible = false
+	add_child(_scope)
+	_aerial.position = Vector3(0, 0.10, -0.035)
+	_scope.add_child(_aerial)
 	_whir = Sfx.loop_at("projector_fan", self, -60.0, 26.0)
 	_whir.position = LENS
 	_apply()
@@ -246,6 +287,27 @@ func _model() -> void:
 	var built := post.mesh()
 	Kit.fit(cradle, built, post.solids)
 	Kit.scannable(cradle, Kit.outline(built))
+	var side := Kit.new() # the stand for the radar: thinner, bolted on later by somebody else
+	side.cyl(Vector3(0, 0.02, 0), 0.22, 0.04, iron, false, Basis(), 0.20, 24)
+	for i in 4:
+		var a := (i + 0.5) * TAU / 4
+		side.cyl(Vector3(cos(a) * 0.17, 0.05, sin(a) * 0.17), 0.018, 0.026, steel, false, Basis(), -1.0, 6)
+	side.cyl(Vector3(0, 0.48, 0), 0.045, 0.90, steel, false, Basis(), -1.0, 18)
+	side.cyl(Vector3(0, 0.62, 0), 0.056, 0.05, iron, false, Basis(), -1.0, 18)
+	side.box(Vector3(0, 0.94, 0), Vector3(0.24, 0.04, 0.20), iron, false, Basis(), 0.008)
+	for x: float in [-0.108, 0.108]: # two arms it hangs between by its case
+		side.box(Vector3(x, 1.08, -0.02), Vector3(0.022, 0.30, 0.05), steel, false, Basis(), 0.004)
+		side.box(Vector3(x * 0.90, 1.20, -0.02), Vector3(0.012, 0.07, 0.055), rubber, false, Basis(), 0.0)
+		side.cyl(Vector3(x * 1.17, 1.20, -0.02), 0.018, 0.028, ochre, false, Heavy.SIDE, -1.0, 10)
+	side.box(Vector3(0, 0.965, 0.085), Vector3(0.10, 0.05, 0.03), rubber, false, Basis(), 0.004)
+	side.box(Vector3(0, 0.970, 0.102), Vector3(0.030, 0.012, 0.006), _radar_lamp, false, Basis(), 0.0)
+	var lead: Array[Vector3] = [Vector3(0.04, 0.90, 0), Vector3(0.10, 0.45, 0.02), Vector3(0.18, 0.05, 0.02), Vector3(0.62, 0.035, 0.0)] # across to the cradle
+	for i in lead.size() - 1:
+		side.pipe(lead[i], lead[i + 1], 0.012, rubber)
+	side.solid_box(Vector3(0, 0.62, 0), Vector3(0.28, 1.24, 0.28))
+	var beside := side.mesh()
+	Kit.fit(stand, beside, side.solids)
+	Kit.scannable(stand, Kit.outline(beside))
 
 	var k := Kit.new()
 	# The cables cross to a mast, go up it, and along the ceiling to the projector
@@ -369,11 +431,47 @@ func _make_picture() -> void:
 	_ring.mesh = k.mesh()
 	_you.add_child(_ring)
 	view.add_child(_you)
+	_hand.mesh = _fan()
+	var glow := _bright()
+	glow.vertex_color_use_as_albedo = true
+	_hand.material_override = glow
+	_hand.visible = false
+	view.add_child(_hand)
 	_count.add_theme_font_override("font", Style.DIAL)
 	_count.add_theme_font_size_override("font_size", 30)
 	_count.add_theme_color_override("font_color", Color(0.50, 0.68, 0.70))
 	_count.position = Vector2(34, PIXELS.y - 62)
 	view.add_child(_count)
+
+## Something in the picture that shines, whatever lies on top of it.
+static func _bright() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.no_depth_test = true
+	return m
+
+## The hand of the sweep, lying flat and pointing along -Z, with what trails behind it;
+## and a thin circle as far as it reaches.
+static func _fan() -> ArrayMesh:
+	var s := SurfaceTool.new()
+	s.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var red: Color = Radar.LOOKS[Radar.PULSE][0]
+	var far := Vector3.FORWARD * Tuning.DOCK_RADAR_RANGE
+	for i in 31: # a bright edge, and then fainter and fainter
+		s.set_color(Color(red * (0.34 * pow(1.0 - (i - 1) / 30.0, 2.0) if i > 0 else 0.8), 1.0))
+		var from := 0.012 + (i - 1) * 0.03 if i > 0 else 0.0
+		for p: Vector3 in [Vector3.ZERO, far.rotated(Vector3.UP, from), far.rotated(Vector3.UP, 0.012 + i * 0.03)]:
+			s.add_vertex(p)
+	s.set_color(Color(red * 0.28, 1.0))
+	for i in 90:
+		var a := far.rotated(Vector3.UP, i * TAU / 90)
+		var b := far.rotated(Vector3.UP, (i + 1) * TAU / 90)
+		for p: Vector3 in [a, b, b * 0.992, a, b * 0.992, a * 0.992]:
+			s.add_vertex(p)
+	return s.commit()
 
 func _make_light() -> void:
 	# The beam: the picture on its way to the screen, seen in the dust. A stack of thin
@@ -418,6 +516,7 @@ func _make_light() -> void:
 	add_child(_leak)
 	_glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_ready_lamp.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_radar_lamp.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_seen.aabb = AABB(Vector3(-SHEET.x / 2, 0.2, SHEET_Z), Vector3(SHEET.x, 2.7, 4.0))
 	add_child(_seen)
 
@@ -425,31 +524,101 @@ func _make_light() -> void:
 
 ## Somebody has put a lidar in, or (0) it is out again.
 func dock(by: int) -> void:
-	var was := on
-	on = by != 0
-	if on:
+	var was := lidar_in
+	lidar_in = by != 0
+	if lidar_in:
 		holder = by
 		_known = -1
 		_lost.clear()
 		_of = 0
 		clock = 0.0
-		collapse = 0.0
-		lamp = 0.0
-		_noise_in = 1.0
 		_refresh()
 		if _unit.mesh.get_surface_count() == 0:
 			_unit.mesh = Research.lidar()
 		Sfx.play_at("dock", self, to_global(DOCK), -2.0, 20.0)
+	elif was:
+		if radar_in: # the picture goes on without them; otherwise they fade with it
+			_load(PackedVector3Array())
+		Sfx.play_at("dock", self, to_global(DOCK), -5.0, 18.0, 1.2)
+	_unit.visible = lidar_in
+	_power()
+
+## The same for a radar, on the stand.
+func dock_radar(by: int) -> void:
+	var was := radar_in
+	radar_in = by != 0
+	radar_dead = false
+	if radar_in:
+		_swept = 0.0
+		if not lidar_in:
+			clock = 0.0
+			_load(PackedVector3Array())
+		if _scope.mesh.get_surface_count() == 0:
+			_scope.mesh = Research.radar()
+			_aerial.mesh = Research.aerial()
+		Sfx.play_at("dock", self, to_global(SCOPE), -2.0, 20.0, 1.1)
+	elif was:
+		Sfx.play_at("dock", self, to_global(SCOPE), -5.0, 18.0, 1.3)
+		for e in echoes:
+			e.node.queue_free()
+		echoes.clear()
+	_scope.visible = radar_in
+	_frame()
+	_power()
+
+## The projector starts with the first of them, and stops after the last.
+func _power() -> void:
+	var was := on
+	on = lidar_in or radar_in
+	if on and not was:
+		collapse = 0.0
+		lamp = 0.0
+		_noise_in = 1.0
 		Sfx.play_at("projector_start", self, to_global(LENS), 0.0, 30.0)
 		add_to_group("radar_contact") # it has a motor
-	elif was:
-		Sfx.play_at("dock", self, to_global(DOCK), -5.0, 18.0, 1.2)
+	elif was and not on:
 		Sfx.play_at("projector_stop", self, to_global(LENS), -2.0, 26.0)
 		remove_from_group("radar_contact")
-	_unit.visible = on
+
+## The docked radar has found something.
+func echo(at: Vector3, kind: int) -> void:
+	if not radar_in:
+		return
+	for e in echoes.filter(func(e: Dictionary) -> bool: return e.at == at): # a panel, once more
+		e.node.queue_free()
+		echoes.erase(e)
+	var node := Node3D.new()
+	view.add_child(node)
+	node.position = at
+	var ink := _bright()
+	var pin := MeshInstance3D.new()
+	if kind == Radar.PULSE: # round and ringing for what has a pulse, square for what is bolted down
+		pin.mesh = SphereMesh.new()
+		var ring := MeshInstance3D.new()
+		ring.mesh = TorusMesh.new()
+		ring.mesh.inner_radius = 0.86
+		ring.mesh.outer_radius = 1.0
+		ring.material_override = ink
+		node.add_child(ring)
+	else:
+		pin.mesh = BoxMesh.new()
+	pin.material_override = ink
+	node.add_child(pin)
+	node.move_child(pin, 0)
+	echoes.append({"node": node, "at": at, "kind": kind, "age": 0.0, "life": Radar.life(kind), "ink": ink})
+	_draw_echo(echoes.back())
+	if kind == Radar.PULSE:
+		Sfx.play_at("ping", self, to_global(SCOPE), -8.0, 18.0)
+
+func _draw_echo(e: Dictionary) -> void:
+	var left: float = 1.0 - e.age / e.life
+	e.ink.albedo_color = Color(Radar.LOOKS[e.kind][0] * 1.3, left)
+	e.node.scale = Vector3.ONE * cam.position.distance_to(e.at) * 0.013
+	if e.kind == Radar.PULSE:
+		(e.node.get_child(1) as Node3D).scale = Vector3.ONE * lerpf(1.0, 2.8, minf(1.0, e.age / 1.2))
 
 func mine() -> bool:
-	return on and game != null and holder == game.player.peer_id
+	return lidar_in and game != null and holder == game.player.peer_id
 
 ## Our own lidar has lost dots since, or a teammate says theirs has.
 func _refresh() -> void:
@@ -466,7 +635,7 @@ func _refresh() -> void:
 	_load(survivors(game.record.others.get(holder, PackedVector3Array()), _of, _lost))
 
 func told_lost(by: int, of: int, bits: PackedByteArray) -> void:
-	if on and by == holder and not mine():
+	if lidar_in and by == holder and not mine():
 		_of = of
 		_lost = bits
 		_refresh()
@@ -488,14 +657,15 @@ static func survivors(all: PackedVector3Array, of: int, bits: PackedByteArray) -
 func _load(points: PackedVector3Array) -> void:
 	shown = points.size()
 	var here := global_position
-	box = AABB(here, Vector3.ZERO).grow(9.0)
-	box.position.y = 0.0
-	box.size.y = Facility.WALL_H
+	_inner = AABB(here, Vector3.ZERO).grow(9.0)
+	_inner.position.y = 0.0
+	_inner.size.y = Facility.WALL_H
 	_far = 20.0
 	for p in points:
 		if p.z < PLAN_FAR:
-			box = box.expand(Vector3(p.x, clampf(p.y, 0.0, Facility.WALL_H), p.z))
+			_inner = _inner.expand(Vector3(p.x, clampf(p.y, 0.0, Facility.WALL_H), p.z))
 		_far = maxf(_far, here.distance_to(p))
+	_frame()
 	_dots.mesh = ArrayMesh.new()
 	if points.is_empty():
 		return
@@ -505,6 +675,15 @@ func _load(points: PackedVector3Array) -> void:
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, a)
 	_dots.mesh = m
+
+## What the picture has to hold: the dots, and as much of the building as the radar reaches.
+func _frame() -> void:
+	box = _inner
+	if radar_in and game:
+		var all := game.facility.bounds()
+		var r := Tuning.DOCK_RADAR_RANGE
+		var reach := Rect2(global_position.x - r, global_position.z - r, r * 2, r * 2).intersection(Rect2(Vector2(all.position) * Facility.CELL, Vector2(all.size) * Facility.CELL))
+		box = box.merge(AABB(Vector3(reach.position.x, 0, reach.position.y), Vector3(reach.size.x, Facility.WALL_H, reach.size.y)))
 
 # --- While it runs ---
 
@@ -524,8 +703,18 @@ func _physics_process(dt: float) -> void:
 func _process(dt: float) -> void:
 	if on and game.state != Game.State.PLAY:
 		dock(0)
+		dock_radar(0)
 	if not on and fan <= 0.0 and drop <= 0.0:
 		return
+	if radar_in:
+		if not radar_dead:
+			_swept += dt
+			_aerial.rotation.y = -TAU * _swept / Tuning.RADAR_SWEEP_TIME
+		for e in echoes:
+			e.age += dt
+			if e.age >= e.life:
+				e.node.queue_free()
+		echoes = echoes.filter(func(e: Dictionary) -> bool: return e.age < e.life)
 	if on:
 		_refresh_own()
 		fan = move_toward(fan, 1.0, dt / 2.2)
@@ -571,7 +760,8 @@ func _apply() -> void:
 	_leak.visible = lamp > 0.01
 	_leak.light_energy = 0.35 * bright * (1.0 - gone)
 	_glass.albedo_color = Color(0.015, 0.02, 0.03).lerp(Color(0.95, 1.0, 1.0), bright * (1.0 - gone))
-	_ready_lamp.albedo_color = Color(0.30, 0.75, 0.40) if on else Color(0.62, 0.30, 0.05)
+	_ready_lamp.albedo_color = Color(0.30, 0.75, 0.40) if lidar_in else Color(0.62, 0.30, 0.05)
+	_radar_lamp.albedo_color = (Color(0.80, 0.08, 0.04) if radar_dead else Color(0.30, 0.75, 0.40)) if radar_in else Color(0.62, 0.30, 0.05)
 	if fan > 0.0:
 		if not _whir.playing:
 			_whir.play()
@@ -596,6 +786,12 @@ func _draw_picture() -> void:
 	aim(clock)
 	_dot_mat.set_shader_parameter("origin", global_position)
 	_dot_mat.set_shader_parameter("front", (_far + 6.0) * pow(progress(), 1.6) if clock < SWEEP else 1e6)
+	_hand.visible = radar_in and not radar_dead
+	_hand.position = global_position * Vector3(1, 0, 1) + Vector3.UP * 0.2
+	_hand.rotation.y = -TAU * fmod(_swept / Tuning.RADAR_SWEEP_TIME, 1.0)
+	for e in echoes:
+		_draw_echo(e)
+	_count.visible = lidar_in
 	var p := progress()
 	_count.text = str(roundi(shown * p)) if shown > 0 else "0"
 	var me := game.watched if game.watched else game.player

@@ -1,18 +1,21 @@
 extends RefCounted
-## Two offices, and a panel or two that no speaker can help with.
+## The offices, and a panel or two that no speaker can help with, at every difficulty.
 
 static func run(t: Node) -> void:
 	var ok := true
 	var nearest := INF
 	var most := 0
 	var fives := 0
-	for go in 40:
+	for go in 42:
+		if t.g:
+			t.g.level = go % 3
 		await t.fresh()
+		var rules: Dictionary = t.g.rules
 		var f: Facility = t.g.facility
 		var lone := f.panels.filter(func(p: Panel3D) -> bool: return p.lone)
 		var want := 2 if f.panels.size() == 5 else 1
 		fives += want - 1
-		if f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SECURITY).size() != 2 or f.boards.size() != 2 or lone.size() != want:
+		if f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SECURITY).size() != rules.offices or f.boards.size() != rules.offices or lone.size() != want:
 			ok = false
 			print("  offices %d, lone panels %d of %d" % [f.boards.size(), lone.size(), f.panels.size()])
 		for p in f.panels:
@@ -20,7 +23,7 @@ static func run(t: Node) -> void:
 			for s in f.speakers:
 				var d := f.path_distance(here, f.cell_pos(f.cell_of(s.global_position)))
 				if p.lone:
-					nearest = minf(nearest, d)
+					nearest = minf(nearest, d - rules.lone_path)
 			var beside := f.speakers.any(func(s: Speaker) -> bool: return s.near_panel and f.cell_of(s.global_position) == f.cell_of(p.global_position))
 			if beside == p.lone:
 				ok = false
@@ -31,14 +34,14 @@ static func run(t: Node) -> void:
 			most = maxi(most, b.speakers.size() + b.doors.size())
 			wired.append_array(b.speakers)
 			doors.append_array(b.doors)
-			if b.speakers.size() < 2 or b.speakers.size() > 3 or b.doors.size() != Tuning.BLAST_DOORS / 2:
+			if b.speakers.size() < 3 or b.doors.size() != rules.doors / rules.offices:
 				ok = false
 				print("  board with %d speakers and %d doors" % [b.speakers.size(), b.doors.size()])
-		if wired.size() != f.speakers.size() or not f.speakers.all(func(s: Speaker) -> bool: return wired.has(s)) or doors.size() != Tuning.BLAST_DOORS:
+		if wired.size() != f.speakers.size() or not f.speakers.all(func(s: Speaker) -> bool: return wired.has(s)) or doors.size() != rules.doors:
 			ok = false
 			print("  something is not wired to a board")
-	t.check(ok, "40 maps: 2 offices share every speaker and door; 1 lone panel, or 2 of 5 (%d times)" % fives)
-	t.check(nearest >= Tuning.LONE_PATH, "no speaker within %d m of a lone panel (%d m at the closest)" % [Tuning.LONE_PATH, nearest])
+	t.check(ok, "42 maps: the offices share every speaker and door; 1 lone panel, or 2 of 5 (%d times)" % fives)
+	t.check(nearest >= 0.0, "no speaker too near a lone panel (%d m to spare at the closest)" % nearest)
 	t.check(most <= 9, "a board never needs more than the 9 number keys (%d)" % most)
 	# The entity cannot do that one for you
 	var g: Game = t.g

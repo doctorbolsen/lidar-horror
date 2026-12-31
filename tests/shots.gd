@@ -176,7 +176,7 @@ func _new() -> void:
 	while g.facility.airlocks.is_empty():
 		await begin()
 	var f := g.facility
-	var third := f.boards[1]
+	var third := f.boards[-1]
 	g.break_system("ventilation")
 	g.message_left = 0
 	g.open_board(third)

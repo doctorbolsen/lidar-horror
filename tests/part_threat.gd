@@ -12,29 +12,29 @@ static func run(t: Node) -> void:
 static func _slope(t: Node) -> void:
 	var seen := {}
 	var ok := true
-	for go in 40:
-		if seen.size() == 3:
-			break
+	await t.fresh()
+	for go in 3:
+		t.g.level = go
 		await t.fresh()
 		var m: Monster = t.g.monster
 		m.set_physics_process(false)
 		m.threat_set = -1.0
 		var n: int = t.g.facility.panels.size()
-		if seen.has(n):
-			continue
+		var top: float = t.g.rules.threat
 		var steps: Array[float] = []
 		for left in range(n, 0, -1):
 			t.g.panels_left = left
 			t.g.run_time = 0.0
 			steps.append(m.threat())
 			t.g.run_time = 1e6
-			if absf(m.threat() - minf(1.0, steps[-1] + Tuning.THREAT_TIME)) > 0.001:
+			if absf(m.threat() - minf(top, steps[-1] + Tuning.THREAT_TIME * top)) > 0.001:
 				ok = false
 		seen[n] = steps
 		for i in n:
-			if absf(steps[i] - float(i) / (n - 1)) > 0.001:
+			if absf(steps[i] - top * i / (n - 1)) > 0.001:
 				ok = false
-	t.check(ok and seen.size() == 3, "threat goes from 0 to 1 with 3, 4 or 5 panels: %s" % [seen])
+	t.g.level = Levels.MEDIUM
+	t.check(ok and seen.size() == 3, "threat goes from 0 to its worst with 3, 4 or 5 panels: %s" % [seen])
 	t.check(Tuning.THREAT_TIME < Tuning.THREAT_POUNCE, "waiting alone teaches it nothing")
 
 static func _grace(t: Node) -> void:

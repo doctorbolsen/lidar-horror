@@ -102,10 +102,10 @@ func _enter(i: int) -> void:
 			_point(f.panels[0].global_position, "PANEL")
 		"stun":
 			p.flash_charge = 1.0
-			start = f.cell_pos(Vector2i(15, 19))
+			start = f.cell_pos(TutorialMap.O + Vector2i(15, 19))
 		"clear":
 			_gate(TutorialMap.Door.STORES)
-			_point(f.cell_pos(Vector2i(13, TutorialMap.LAST)) + Vector3.UP, "THIS WAY")
+			_point(f.cell_pos(TutorialMap.O + Vector2i(13, 20)) + Vector3.UP, "THIS WAY")
 		"last":
 			_point(f.panels[1].global_position, "PANEL")
 

@@ -47,6 +47,20 @@ player 2 a beanie, a respirator and a denim vest, player 3 a long coat and headp
 and player 4 dyed hair, a gas mask and a skateboard. The lidar draws their shapes too.
 Whoever is caught is left lying there.
 
+## Difficulty
+
+PLAY asks how hard it should be. In co-op the host chooses in the lobby, with the arrow
+keys or the mouse. The game remembers the last one.
+
+| | Easy | Medium | Hard |
+| --- | --- | --- | --- |
+| Building | small, without the generator hall | medium | large |
+| Panels | 3 | 4 | 5 |
+| Security offices | 1 | 1 | 2 |
+| The entity | hears and reaches less, warns you longer, can always be outrun, never breaks doors down | as described below | searches the rooms one after another and keeps passing the panels |
+
+Everything that differs is in `scripts/levels.gd`.
+
 ## The controls
 
 These are the keys to begin with; the CONTROLS page changes them.
@@ -87,7 +101,7 @@ full sweep within 32 m, stalking or not (and marks machinery just the same).
 It keeps mostly to the floor, but now and then takes to a wall or the ceiling, so
 scan up as well as ahead. It also leaps. When it hunches, step aside: it cannot
 turn in the air, and it needs a moment to get up again. Late in a run it is faster
-than you over a long straight.
+than you over a long straight, except on easy.
 
 Left alone it roams the whole building, seldom by the same way twice, and has its
 habits, all of which you can hear: it snuffles at doorways, drags its claws along a
@@ -124,11 +138,17 @@ all of it at an angle, with an amber mark where you are. The lidar slowly charge
 cools meanwhile, but you cannot use it until you take it back, and the entity can hear
 the projector from 20 m. In co-op everybody sees the screen, which holds one lidar at a time.
 
+Beside the cradle is a stand for the radar. There it sweeps by itself, out to 48 m, and
+its echoes are drawn over the dots: rings for anything with a pulse or a motor, squares for
+panels and office desks. It uses its battery slowly, about two minutes from full, and a battery
+you pick up meanwhile still goes into it. Either works without the other, and in co-op two
+people can each put in one.
+
 ## Panels and offices
 
-Two security offices share the speakers and blast doors between them. Most panels
+The security offices (two on hard, otherwise one) share the speakers and blast doors. Most panels
 have a speaker beside them, so the entity can be lured into smashing them. One panel
-(two on a map with five) is nowhere near a speaker, and the entity cannot break it:
+(two on hard) is nowhere near a speaker, and the entity cannot break it:
 somebody has to hack it.
 
 ## The cold
@@ -165,7 +185,8 @@ stops the entity from noticing you. F1 again turns everything off.
 
 ## Where things are
 
-- `scripts/tuning.gd`: every balance number (speeds, noise radii, chances, timers)
+- `scripts/levels.gd`: the three difficulties
+- `scripts/tuning.gd`: every other balance number (speeds, noise radii, chances, timers)
 - `scripts/game.gd`: menus, networking, winning and losing
 - `scripts/title.gd`, `scripts/intro.gd`: the title screen and the opening scene
 - `scripts/research.gd`: the device room the scene starts in, and the radar and lidar you hold
@@ -204,7 +225,7 @@ stops the entity from noticing you. F1 again turns everything off.
 
 ## Checks
 
-`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session.
+`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session and one that players drop out of.
 A finished build can be tried with `Detection.x86_64 -- --start`, which skips the menu.
 Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.

@@ -81,6 +81,32 @@ static func run(t: Node) -> void:
 	t.press(KEY_ESCAPE)
 	t.check(not o.visible and g.state == Game.State.MENU and g.title.choice == 4, "and back to the title")
 	Settings.mouse = 1.0
+	# How hard
+	g.title.choice = 0
+	t.press(KEY_ENTER)
+	t.check(g.title.picking and g.title.choice == Levels.MEDIUM and g.state == Game.State.MENU, "PLAY asks how hard, and suggests the last one")
+	t.press(KEY_ESCAPE)
+	t.check(not g.title.picking and g.title.choice == 0 and g.state == Game.State.MENU, "Esc takes that back")
+	for want: int in [Levels.HARD, Levels.EASY, Levels.MEDIUM]:
+		t.press(KEY_ENTER)
+		while g.title.choice != want:
+			t.press(KEY_DOWN)
+		t.press(KEY_ENTER)
+		t.check(g.state in [Game.State.PLAY, Game.State.INTRO] and g.level == want and g.facility.panels.size() == want + 3 and g.facility.boards.size() == (2 if want == Levels.HARD else 1), "%s has %d panels" % [Levels.NAMES[want], g.facility.panels.size()])
+		g.to_menu()
+		await t.frames(2)
+		t.check(not g.title.picking and Settings.level == want, "and is remembered")
+	g.state = Game.State.LOBBY
+	g.reach.way = Reach.Way.HOME
+	t.press(KEY_RIGHT)
+	t.press(KEY_RIGHT)
+	t.check(g.level == Levels.HARD, "the arrows choose in the lobby")
+	t.press(KEY_LEFT)
+	t.check(g.level == Levels.MEDIUM and Settings.level == Levels.MEDIUM, "both ways")
+	g.reach.way = Reach.Way.NONE
+	t.press(KEY_LEFT)
+	t.check(g.level == Levels.MEDIUM, "but a guest has no say")
+	g.state = Game.State.MENU
 	# The keys of the tools
 	await t.fresh()
 	var p := g.player

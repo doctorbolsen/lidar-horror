@@ -6,8 +6,8 @@ extends Node3D
 ## different every time. Everything here must come from the seeded global random
 ## generator, in a fixed order, so every co-op player builds the same map.
 
-const GW := 28
-const GH := 27
+const GW := 36 ## room for the biggest of Levels; the way out is always in the last row
+const GH := 33
 const CELL := 4.0
 const WALL_H := 3.0
 const WALL_T := 0.3
@@ -92,6 +92,8 @@ var lights_on := false
 var powered := false ## the white lights of the opening scene are on
 var sight := Sight.new()
 var alarm := false
+var rules: Dictionary = Levels.ALL[Levels.MEDIUM]
+var plot := Rect2i(0, 0, GW, GH) ## the part of the grid this building may use
 var tutorial := false ## build the fixed tutorial map instead (see TutorialMap)
 
 func build() -> void:
@@ -295,9 +297,10 @@ func _layout() -> bool:
 	voids.clear()
 	windows.clear()
 	diagonals.clear()
+	plot = Rect2i(Vector2i((GW - rules.plot.x) / 2, GH - rules.plot.y), rules.plot)
 	# Random limits, so buildings come out long, squat, lopsided...
-	var area := Rect2i(randi_range(0, 4), randi_range(0, 4), 0, 0)
-	area.end = Vector2i(GW - randi_range(0, 4), GH - 2)
+	var area := Rect2i(plot.position + Vector2i(randi_range(0, 4), randi_range(0, 4)), Vector2i.ZERO)
+	area.end = Vector2i(plot.end.x - randi_range(0, 4), GH - 2)
 	_add_cell(exit_cell, -1)
 	var head := exit_cell
 	for i in randi_range(4, 6):
@@ -305,12 +308,14 @@ func _layout() -> bool:
 		edges[_edge(head, head + Vector2i.UP)] = false
 		head += Vector2i.UP
 	_add_devices()
-	_grow_halls(22, area)
-	var stubs := _add_generator()
-	if stubs.is_empty():
-		return false
-	_grow_halls(randi_range(58, 70), area)
-	for i in Tuning.OFFICES:
+	_grow_halls(rules.halls.x, area)
+	var stubs: Array[Vector2i] = []
+	if rules.generator:
+		stubs = _add_generator()
+		if stubs.is_empty():
+			return false
+	_grow_halls(randi_range(rules.halls.y, rules.halls.z), area)
+	for i in rules.offices:
 		if not _add_room(Kind.SECURITY, Vector2i(2, 2) if randf() < 0.5 else Vector2i(3, 2)):
 			return false
 	# The entity's old cell, far from the way out
@@ -331,7 +336,7 @@ func _layout() -> bool:
 		return false
 	if not _add_room(Kind.RANGING, [Vector2i(2, 3), Vector2i(3, 2)].pick_random()):
 		return false
-	for i in randi_range(9, 12):
+	for i in randi_range(rules.fillers.x, rules.fillers.y):
 		_add_room([Kind.LAB, Kind.LAB, Kind.STORAGE, Kind.SERVERS, Kind.PLANT].pick_random(), [Vector2i(2, 2), Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random())
 	# Second and third doors, so most rooms lead somewhere.
 	for i in rooms.size():
@@ -342,7 +347,11 @@ func _layout() -> bool:
 		if rooms[i].kind not in [Kind.SECURITY, Kind.RANGING] and randf() < 0.35:
 			_extra_door(i)
 	# Every arm of the generator hall has to go on to somewhere.
-	return rooms.size() >= 14 and stubs.all(func(c: Vector2i) -> bool: return ways(c).size() >= 2)
+	if rooms.size() < rules.rooms or not stubs.all(func(c: Vector2i) -> bool: return ways(c).size() >= 2):
+		return false
+	# And a burst in the coolant bay has to get out of it (see Frost).
+	var cold := Frost.reach(self)
+	return cold.size() >= cold.values().count(0) + 4
 
 func _grow_halls(goal: int, area: Rect2i) -> void:
 	for i in 1200:
@@ -366,7 +375,7 @@ func _add_generator() -> Array[Vector2i]:
 		var way: Array = Y_DOORS.pick_random()
 		var o: Vector2i = base - (place.call(Y_WALK[way[0]]) + spin.call(way[1]))
 		var rect := Rect2i(o, Vector2i(5, 5))
-		if base.y > GH - 7 or not Rect2i(0, 0, GW, GH - 6).encloses(rect):
+		if base.y > GH - 7 or not Rect2i(plot.position, plot.size - Vector2i(0, 6)).encloses(rect):
 			continue
 		var fits := true
 		for x in 5:
@@ -374,7 +383,7 @@ func _add_generator() -> Array[Vector2i]:
 				fits = fits and not room_of.has(o + Vector2i(x, y))
 		for w: Array in Y_DOORS:
 			var out: Vector2i = o + place.call(Y_WALK[w[0]]) + spin.call(w[1])
-			fits = fits and Rect2i(0, 0, GW, GH - 5).has_point(out)
+			fits = fits and Rect2i(plot.position, plot.size - Vector2i(0, 5)).has_point(out)
 		if not fits:
 			continue
 		var room := Room.new()
@@ -455,7 +464,7 @@ func _add_room(kind: Kind, room_size: Vector2i) -> bool:
 			for r in rooms: # spread the offices out, giving way if space is short
 				if Vector2(r.rect.get_center()).distance_to(rect.get_center()) < 9.0 - attempt * 0.05:
 					fits = false
-		if kind == Kind.CONTAINMENT and Vector2(rect.get_center()).distance_to(exit_cell) < 19.0 - attempt * 0.05:
+		if kind == Kind.CONTAINMENT and Vector2(rect.get_center()).distance_to(exit_cell) < rules.lair - attempt * 0.05:
 			fits = false
 		if kind == Kind.RANGING and Vector2(rect.get_center()).distance_to(exit_cell) < 9.0:
 			fits = false
@@ -512,7 +521,7 @@ func _slot(n: Vector2i, d: Vector2i, room_size: Vector2i) -> Rect2i:
 	return Rect2i(o, room_size)
 
 func _is_free(rect: Rect2i) -> bool:
-	if not Rect2i(0, 0, GW, GH - 1).encloses(rect):
+	if not Rect2i(plot.position, plot.size - Vector2i(0, 1)).encloses(rect):
 		return false
 	for x in rect.size.x:
 		for y in rect.size.y:
@@ -674,7 +683,7 @@ func _choose_airlocks() -> void:
 		return ways.size() == 2 and ways[0] == -ways[1] and room_of[c + ways[0]] < 0 and room_of[c + ways[1]] < 0)
 	options.shuffle()
 	for c: Vector2i in options:
-		if airlocks.size() >= Tuning.AIRLOCKS:
+		if airlocks.size() >= rules.airlocks:
 			return
 		if airlocks.any(func(a: Array) -> bool: return Vector2(a[0]).distance_to(c) < 8.0):
 			continue
@@ -731,10 +740,10 @@ func _choose_blast_doors() -> void:
 				options.append([c, n])
 	options.shuffle()
 	var spacing := 5.0
-	while blast_doors.size() < Tuning.BLAST_DOORS and spacing > 0.0:
+	while blast_doors.size() < rules.doors and spacing > 0.0:
 		for o in options:
 			var mid := (Vector2(o[0]) + Vector2(o[1])) / 2
-			if blast_doors.size() >= Tuning.BLAST_DOORS or blast_doors.any(
+			if blast_doors.size() >= rules.doors or blast_doors.any(
 				func(b: BlastDoor) -> bool: return ((Vector2(b.cells[0]) + Vector2(b.cells[1])) / 2).distance_to(mid) < spacing):
 				continue
 			var node := _hang_door(o[0], o[1])
@@ -764,7 +773,7 @@ func _choose_tunnels() -> void:
 			runs.append([run, d])
 	runs.shuffle()
 	runs.sort_custom(func(a: Array, b: Array) -> bool: return a[0].size() > b[0].size())
-	for run in runs.slice(0, Tuning.TUNNELS):
+	for run in runs.slice(0, rules.tunnels):
 		for c: Vector2i in run[0]:
 			tunnels[c] = run[1]
 			taken[c] = true
@@ -824,7 +833,7 @@ func _build_geometry() -> void:
 				_wall(body, c, d, 0.0, DOOR_W, DOOR_H, WALL_H - DOOR_H, mat)
 				_door_frame(cell_pos(c) + Vector3(d.x, 0, d.y) * CELL / 2, d)
 	_shafts()
-	if not tutorial:
+	if not tutorial and rules.generator:
 		_generator_hall()
 	_exit_hatch()
 
@@ -1130,7 +1139,7 @@ func wall_dirs(c: Vector2i) -> Array[Vector2i]:
 
 ## Pick a free cell with a wall, at least `spacing` cells from those in `avoid`
 ## (relaxed bit by bit if the building is too cramped).
-## With `clear_of`, never within Tuning.LONE_PATH of those, along the hallways.
+## With `clear_of`, never within rules.lone_path of those, along the hallways.
 func _pick_cell(avoid: Array[Vector2i], spacing: float, clear_of: Array[Vector2i] = []) -> Vector2i:
 	while spacing > -1.0:
 		for i in 60:
@@ -1142,7 +1151,7 @@ func _pick_cell(avoid: Array[Vector2i], spacing: float, clear_of: Array[Vector2i
 				if Vector2(a).distance_to(Vector2(c)) < spacing:
 					ok = false
 					break
-			if ok and clear_of.all(func(a: Vector2i) -> bool: return path_distance(cell_pos(a), cell_pos(c)) >= Tuning.LONE_PATH):
+			if ok and clear_of.all(func(a: Vector2i) -> bool: return path_distance(cell_pos(a), cell_pos(c)) >= rules.lone_path):
 				taken[c] = true
 				return c
 		spacing -= 0.5
@@ -1174,7 +1183,7 @@ func _populate() -> void:
 	var avoid: Array[Vector2i] = [exit_cell]
 	# Most panels have a speaker beside them, for the entity to be lured to. One or two
 	# are far from any, and have to be hacked.
-	var count := randi_range(Tuning.PANELS_MIN, Tuning.PANELS_MAX)
+	var count: int = rules.panels
 	var lone: Array[Vector2i] = []
 	for i in 2 if count >= 5 else 1:
 		lone.append(_pick_cell(avoid, 6.0))
@@ -1192,22 +1201,22 @@ func _populate() -> void:
 		panel.lone = alone
 		if not alone:
 			_add_speaker(c, true)
-	for i in 3:
+	for i in rules.speakers:
 		_add_speaker(_pick_cell(avoid, 3.0, lone), false)
 	speakers.shuffle()
 	for i in speakers.size():
 		speakers[i].index = i
 		speakers[i].label = "SPK-%02d" % (i + 1)
 	var offices := rooms.filter(func(room: Room) -> bool: return room.kind == Kind.SECURITY)
-	for i in Tuning.OFFICES:
+	for i in rules.offices:
 		_security_office(offices[i], i)
 	var spots: Array[Vector2i] = [exit_cell]
-	for i in Tuning.MACHINES:
+	for i in rules.machines:
 		var c := _pick_cell(spots, 5.0)
 		spots.append(c)
 		_mount(Machine.new(), c, 0.0)
 	spots = [exit_cell]
-	for i in Tuning.BATTERIES:
+	for i in rules.batteries:
 		var c := _pick_cell(spots, 3.0)
 		spots.append(c)
 		var b := Battery.new()
@@ -1228,10 +1237,10 @@ func _security_office(room: Room, index: int) -> void:
 	var board := SecurityBoard.new()
 	_mount(board, spots[0], 1.4)
 	for s in speakers.size():
-		if s % Tuning.OFFICES == index:
+		if s % rules.offices == index:
 			board.speakers.append(speakers[s])
 	for d in blast_doors:
-		if d.airlock < 0 and d.index % Tuning.OFFICES == index:
+		if d.airlock < 0 and d.index % rules.offices == index:
 			board.doors.append(d)
 	boards.append(board)
 	for i in range(1, spots.size()):
@@ -1390,7 +1399,7 @@ func _shadowless(piece: Node3D) -> void:
 ## Which part of the building this is, taller than you are.
 func _sector(c: Vector2i, d: Vector2i) -> void:
 	var out := Vector3(d.x, 0, d.y)
-	var name_of := "%s%d" % ["ABCE"[mini(3, c.x / 7)], c.y / 7 + 1]
+	var name_of := "%s%d" % ["ABCE"[mini(3, c.x / 9)], c.y / 7 + 1]
 	for line: Array in [[name_of, 1.25, 1.62], ["SECTOR", 0.17, 2.55], ["NO UNACCOMPANIED STAFF", 0.09, 0.72]]:
 		var w := Heavy.words(line[0], line[1]) if line[1] < 1.0 else Heavy.big(line[0], line[1])
 		add_child(w)

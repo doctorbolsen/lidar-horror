@@ -23,6 +23,8 @@ var events: RandomEvents
 var title := Title.new()
 var intro: Intro ## the opening scene, while it plays
 var tutorial := false ## this run is the tutorial map
+var level: int = Settings.level ## one of Levels; the host's, in co-op
+var rules: Dictionary = Levels.ALL[level] ## what that means in this run
 var lesson: Tutorial
 var skip_intro := false ## for the tests
 var room_tone: AudioStreamPlayer
@@ -135,7 +137,10 @@ func _ready() -> void:
 	room_tone = Sfx.loop("ambience", self, -8.0)
 	room_tone.play()
 	multiplayer.peer_disconnected.connect(_on_peer_left)
-	multiplayer.peer_connected.connect(func(_id: int) -> void: print("Connected: %d in the game" % lobby_size()))
+	multiplayer.peer_connected.connect(func(id: int) -> void:
+		print("Connected: %d in the game" % lobby_size())
+		if multiplayer.is_server():
+			_level_chosen.rpc_id(id, level))
 	multiplayer.connected_to_server.connect(func() -> void: menu_note = "Connected. Waiting for the host.")
 	multiplayer.connection_failed.connect(func() -> void: to_menu("No answer."))
 	multiplayer.server_disconnected.connect(func() -> void: to_menu("The host has left."))
@@ -223,8 +228,22 @@ func to_menu(note := "") -> void:
 	state = State.MENU
 	menu_note = note
 	tutorial = false
+	level = Settings.level
 	title.sync()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+## The host (or somebody alone) picks a difficulty, and it is remembered.
+func choose_level(to: int) -> void:
+	level = clampi(to, 0, Levels.ALL.size() - 1)
+	Settings.level = level
+	Settings.save()
+	if state == State.LOBBY and multiplayer.multiplayer_peer is ENetMultiplayerPeer and multiplayer.is_server():
+		_level_chosen.rpc(level)
+
+## So that guests see what they are in for.
+@rpc("authority", "call_remote", "reliable")
+func _level_chosen(to: int) -> void:
+	level = clampi(to, 0, Levels.ALL.size() - 1)
 
 ## Host (or solo): start a run on a fresh map for everyone connected.
 func start() -> void:
@@ -232,7 +251,7 @@ func start() -> void:
 	reach.shut()
 	var ids := PackedInt32Array([1])
 	ids.append_array(multiplayer.get_peers())
-	_begin.rpc(randi(), ids, state in [State.MENU, State.LOBBY] and not skip_intro)
+	_begin.rpc(randi(), ids, state in [State.MENU, State.LOBBY] and not skip_intro, level)
 
 ## The small map that teaches the basics. Solo only.
 func start_tutorial() -> void:
@@ -270,12 +289,16 @@ func _clear_world() -> void:
 	tracker_left = 0.0
 	overload_left = 0.0
 	dock_holder = 0
+	radar_holder = 0
 	frozen = false
 	cold = null
 
 @rpc("authority", "call_local", "reliable")
-func _begin(map_seed: int, ids: PackedInt32Array, opening: bool) -> void:
+func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1) -> void:
 	_clear_world()
+	if how_hard >= 0:
+		level = clampi(how_hard, 0, Levels.ALL.size() - 1)
+	rules = Levels.ALL[Levels.MEDIUM if tutorial else level]
 	world = Node3D.new()
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(world)
@@ -283,6 +306,7 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool) -> void:
 	seed(map_seed)
 	facility = Facility.new()
 	facility.tutorial = tutorial
+	facility.rules = rules
 	world.add_child(facility)
 	facility.build()
 	randomize()
@@ -423,6 +447,9 @@ func _unhandled_input(e: InputEvent) -> void:
 				start()
 			elif back:
 				to_menu()
+			elif not guest and not address.visible and MenuRows.way(e).x != 0:
+				MenuRows.tick(self)
+				choose_level(level + MenuRows.way(e).x)
 			elif e.keycode == KEY_C and reach.code:
 				DisplayServer.clipboard_set(reach.code)
 				menu_note = "Copied"
@@ -999,37 +1026,64 @@ func _tracker_dropped(pos: Vector3) -> void:
 # --- The lidar test room ---
 
 var dock_holder := 0 ## peer id of whoever has their lidar in the cradle, or 0
+var radar_holder := 0 ## and of whoever has their radar on the stand beside it
 
-## Put the lidar in the cradle, or take it back out.
-func request_dock(on: bool) -> void:
-	while co_op() and not record._queue.is_empty(): # everyone needs all the dots by then
+## Put the lidar in the cradle, or the radar on its stand, or take it back out.
+func request_dock(on: bool, radar := false) -> void:
+	while co_op() and not radar and not record._queue.is_empty(): # everyone needs all the dots by then
 		_dots_shared.rpc(record.packet())
-	_dock_wanted.rpc_id(1, on)
+	_dock_wanted.rpc_id(1, on, radar)
 
 @rpc("any_peer", "call_local", "reliable")
-func _dock_wanted(on: bool) -> void:
+func _dock_wanted(on: bool, radar: bool) -> void:
 	var p: Player = players.get(multiplayer.get_remote_sender_id())
 	if state != State.PLAY or facility.ranging == null or p not in living():
 		return
-	if on and dock_holder == 0 and p.global_position.distance_to(facility.ranging.cradle.global_position) < 4.0:
-		_dock_set.rpc(p.peer_id)
-	elif not on:
-		_empty_dock(p)
+	var holder := radar_holder if radar else dock_holder
+	if on and holder == 0 and p.global_position.distance_to(facility.ranging.cradle.global_position) < 4.0:
+		_dock_set.rpc(p.peer_id, radar)
+	elif not on and holder == p.peer_id:
+		_dock_set.rpc(0, radar)
 
-## Host only: this player's lidar is not in the cradle any more, if it was.
+## Host only: nothing of this player's is docked any more, if it was.
 func _empty_dock(p: Player) -> void:
 	if state == State.PLAY and dock_holder == p.peer_id:
-		_dock_set.rpc(0)
+		_dock_set.rpc(0, false)
+	if state == State.PLAY and radar_holder == p.peer_id:
+		_dock_set.rpc(0, true)
 
 @rpc("authority", "call_local", "reliable")
-func _dock_set(by: int) -> void:
-	var was := dock_holder
-	dock_holder = by
-	facility.ranging.dock(by)
-	if by == player.peer_id and player.tool == Player.Tool.LIDAR:
-		player.select(Player.Tool.RADAR) # the next one in your bag
+func _dock_set(by: int, radar: bool) -> void:
+	var was := radar_holder if radar else dock_holder
+	if radar:
+		radar_holder = by
+		facility.ranging.dock_radar(by)
+	else:
+		dock_holder = by
+		facility.ranging.dock(by)
+	var tool := Player.Tool.RADAR if radar else Player.Tool.LIDAR
+	if by == player.peer_id and player.tool == tool:
+		player.next_tool()
 	elif by == 0 and was == player.peer_id and player.alive and not player.escaped:
-		player.select(Player.Tool.LIDAR)
+		player.select(tool)
+
+## The docked radar has caught something. It is its owner's computer that knows.
+func radar_echo(pos: Vector3, kind: int) -> void:
+	_radar_echoed.rpc(pos, kind)
+
+@rpc("any_peer", "call_local", "reliable")
+func _radar_echoed(pos: Vector3, kind: int) -> void:
+	if world and facility.ranging and radar_holder != 0 and multiplayer.get_remote_sender_id() == radar_holder:
+		facility.ranging.echo(pos, clampi(kind, 0, Radar.LOOKS.size() - 1))
+
+## And when its battery is empty, or is not any more.
+func radar_flat(flat: bool) -> void:
+	_radar_ran_down.rpc(flat)
+
+@rpc("any_peer", "call_local", "reliable")
+func _radar_ran_down(flat: bool) -> void:
+	if world and facility.ranging and radar_holder != 0 and multiplayer.get_remote_sender_id() == radar_holder:
+		facility.ranging.radar_dead = flat
 
 ## Which dots our docked lidar has lost: everyone else only knows what it scanned.
 func share_lost(of: int, bits: PackedByteArray) -> void:

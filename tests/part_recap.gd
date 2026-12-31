@@ -57,7 +57,7 @@ static func run(t: Node) -> void:
 	var still: Panel3D = f.panels[2]
 	t.check(await t.until(func() -> bool: return still.glow.visible, 60.0) and still.glow.light_color == Panel3D.LOCKED, "one that holds blinks red")
 	# Boards
-	g.open_board(f.boards[1])
+	g.open_board(f.boards[-1])
 	await t.frames(3)
 	t.check(g.board.visible and g.board.systems().size() == 10, "a board opens without any sensors")
 	g.board.close()
