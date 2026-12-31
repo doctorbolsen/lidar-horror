@@ -60,10 +60,12 @@ static func run(t: Node) -> void:
 	print("dots kept ", g.record.points.size(), " of ", g.record.beams)
 	g.catch_player(p)
 	await t.wait(3.4)
+	await t.wait(1.0)
 	await t.snap("dead_text")
+	g.recap.flip()
 	await t.wait(8.0)
 	await t.snap("map_early")
 	print("fps ", Engine.get_frames_per_second())
-	g.recap.clock += 16.0
+	g.recap.age += 16.0
 	await t.wait(0.2)
 	await t.snap("map_full")

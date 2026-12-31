@@ -202,8 +202,8 @@ func _lead() -> void:
 	m.threat_set = Tuning.THREAT_DOORS if now() == "stun" else 0.0
 	if m.state in [Monster.S.KILL, Monster.S.STUN]:
 		return
-	if game.escaping: # it comes after you, rather than sitting down in front of the exit
-		if m.state in [Monster.S.TO_EXIT, Monster.S.CAMP]:
+	if game.escaping: # it comes after you, rather than wrecking the place
+		if m.state in [Monster.S.HAVOC, Monster.S.FRENZY]:
 			_hunting = true
 		if _hunting and m.state != Monster.S.CHASE:
 			m.state = Monster.S.INVESTIGATE

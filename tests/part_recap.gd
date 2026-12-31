@@ -70,10 +70,20 @@ static func run(t: Node) -> void:
 	t.check(g.recap.mapped.size() > 2 and g.recap.share > 0.0 and g.recap.share < 0.3, "only what was scanned is on the map (%d of %d cells)" % [g.recap.mapped.size(), f.cells.size()])
 	t.check(g.record.tracks[1][0].size() > 1 and g.record.ends.size() == 1 and not g.record.ends[0].out, "with your route, and where it caught you")
 	t.check(g.recap.stats.any(func(s: Array) -> bool: return s[1] == "2 of %d down" % f.panels.size()) and g.recap.stats.any(func(s: Array) -> bool: return s[1] == "1 smashed"), "and honest figures")
-	g.recap.clock = Tuning.KILL_TIME + 1.0
+	g.recap.clock = 1.0
 	await t.frames(5)
-	t.check(not g.recap.visible, "the last words stay up a while")
+	t.press(KEY_TAB)
+	t.check(not g.recap.visible, "it cannot be asked for before the last words")
 	g.recap.clock = 30.0
+	await t.frames(5)
+	t.check(not g.recap.visible and "[Tab] Stats" in g.hud._again(), "it does not come by itself, but is offered")
+	t.press(KEY_TAB)
+	t.check(g.recap.visible and "[Tab] Back" in g.hud._again(), "Tab opens it")
+	t.press(KEY_TAB)
+	await t.frames(2)
+	t.check(not g.recap.visible, "and closes it")
+	t.press(KEY_TAB)
+	g.recap.age = 20.0
 	await t.frames(5)
 	t.check(g.recap.visible and g.recap.modulate.a == 1.0, "then the map comes")
 	var end: Dictionary = g.record.ends[0]
@@ -84,7 +94,7 @@ static func run(t: Node) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	# Winning, and the tutorial
 	g._finish(true)
-	t.check(g.recap.clock >= 0.0 and g.recap.delay > 9.0, "after a win the walk into the snow comes first")
+	t.check(g.recap.clock >= 0.0 and g.recap.delay > 2.0 and not g.recap.visible, "after a win the walk into the snow comes first")
 	t.press(KEY_ESCAPE)
 	await t.frames(3)
 	t.check(g.state == Game.State.MENU and g.recap.clock < 0.0, "Esc leaves at once")

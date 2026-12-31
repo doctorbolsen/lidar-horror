@@ -67,6 +67,8 @@ static func run(t: Node) -> void:
 	g._finish(false)
 	await t.wait(2.2)
 	await t.snap("m_dead")
+	await t.wait(1.0)
+	g.recap.flip()
 	await t.wait(3.6)
 	await t.snap("m_map")
 	g.start()

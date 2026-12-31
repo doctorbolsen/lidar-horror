@@ -103,7 +103,7 @@ func _process(dt: float) -> void:
 
 ## Its shadow is only there while it could be seen.
 func _entity() -> void:
-	if game.monster == null or game.facility == null:
+	if game.monster == null or not game.monster.is_inside_tree() or game.facility == null:
 		return
 	if game.monster != _whose:
 		_whose = game.monster

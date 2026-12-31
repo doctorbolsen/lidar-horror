@@ -198,10 +198,10 @@ static func _escape(t: Node) -> void:
 	Input.action_release("forward")
 	Input.action_release("sprint")
 	t.check(least > 0.9 and not p.winded, "adrenaline: you never tire")
-	t.check(m.state in [Monster.S.TO_EXIT, Monster.S.CHASE, Monster.S.CAMP] and m.rage == 0.0, "then it goes for the exit")
+	t.check(m.state in [Monster.S.HAVOC, Monster.S.FRENZY, Monster.S.CHASE] and m.rage == 0.0, "then it runs wild")
 	m.set_physics_process(false)
 	m.global_position = g.facility.cell_pos(g.facility.lair)
-	m.state = Monster.S.TO_EXIT
+	m.state = Monster.S.HAVOC
 	await t.get_tree().create_timer(3.5).timeout
 	var sight: float = g.fear.material.get_shader_parameter("dread")
 	t.check(g.rush == 1.0 and g.dread == 0.0 and g.fear.visible and is_equal_approx(sight, Tuning.ADRENALINE_SIGHT) and sight < 0.5, "a touch of tunnel vision, without fear")

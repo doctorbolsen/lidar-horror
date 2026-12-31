@@ -7,8 +7,8 @@ extends Control
 const FADE := 1.4
 const PLAY_TIME := 16.0 ## seconds the whole run is squeezed into
 const HOLD := 9.0 ## and then it stands complete, before the routes run again
-const AFTER_DEATH := 3.2 ## seconds to read how it ended first
-const AFTER_WIN := 11.0
+const AFTER_DEATH := 1.6 ## seconds before it can be asked for: when the last words are up
+const AFTER_WIN := 3.0
 const ENOUGH := 6 ## dots in a cell before it counts as mapped
 const YOU := Color(0.55, 1.0, 0.92)
 const RED := Color(1.0, 0.22, 0.14)
@@ -18,6 +18,7 @@ var game: Game
 var log: RunLog
 var clock := -1.0 ## since the end of the run; below 0 while there is nothing to show
 var delay := 0.0
+var age := 0.0 ## since it was opened
 var won := false
 var length := 1.0 ## of the run, in seconds
 var mapped := {} ## cell -> when it was first properly scanned
@@ -71,13 +72,14 @@ func close() -> void:
 		scene = null
 	log = null
 
-## The run is over: get the map ready, and show it once the ending has played.
+## The run is over: get the map ready. It is only shown if somebody wants to see it.
 func prepare(from: RunLog, victory: bool) -> void:
 	close()
 	log = from
 	won = victory
 	clock = 0.0
-	delay = AFTER_WIN if won else AFTER_DEATH + (Tuning.KILL_TIME if game.kill_clock >= 0.0 and game.kill_clock < Tuning.KILL_TIME else 0.0)
+	delay = AFTER_WIN if won else maxf(AFTER_DEATH, Tuning.KILL_TIME if game.kill_clock >= 0.0 and game.kill_clock < Tuning.KILL_TIME else 0.0)
+	age = 0.0
 	length = maxf(1.0, game.run_time)
 	log.step(RunLog.IT, game.monster.global_position, game.run_time)
 	var fac := game.facility
@@ -93,6 +95,19 @@ func prepare(from: RunLog, victory: bool) -> void:
 	_write_stats(fac)
 	if not DisplayServer.get_name() == "headless":
 		view.size = get_window().size
+
+## There is a map, and the ending has been seen.
+func offered() -> bool:
+	return clock >= delay and log != null
+
+## Look at it, or go back to how it ended.
+func flip() -> void:
+	if not offered():
+		return
+	visible = not visible
+	age = 0.0
+	modulate.a = 0.0
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if visible else SubViewport.UPDATE_DISABLED
 
 ## Which cells were scanned well enough to know, and when.
 func _survey(fac: Facility) -> void:
@@ -227,7 +242,7 @@ func _grouped(n: int) -> String:
 
 ## Seconds of the run that have been played back so far, and for the routes alone.
 func _played() -> Vector2:
-	var t := maxf(0.0, clock - delay - FADE * 0.5)
+	var t := maxf(0.0, age - FADE * 0.5)
 	var lap := fmod(t, PLAY_TIME + HOLD)
 	var now := length * clampf(lap / PLAY_TIME, 0.0, 1.0)
 	if lap >= PLAY_TIME:
@@ -238,16 +253,14 @@ func _process(dt: float) -> void:
 	if clock < 0.0:
 		return
 	clock += dt
-	if clock < delay:
-		return
 	if not visible:
-		visible = true
-		view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	modulate.a = clampf((clock - delay) / FADE, 0.0, 1.0)
+		return
+	age += dt
+	modulate.a = clampf(age / FADE, 0.0, 1.0)
 	var px := get_window().size
 	if view.size != px and px.x > 8:
 		view.size = px
-	var turn := 0.5 + (clock - delay) * 0.07
+	var turn := 0.5 + age * 0.07
 	var from := Vector3(sin(turn) * cos(0.92), sin(0.92), cos(turn) * cos(0.92))
 	var far := radius / sin(deg_to_rad(cam.fov / 2)) * 0.95
 	cam.position = middle + from * far
@@ -288,11 +301,11 @@ func _mark(p: Vector3, col: Color, label: String, cross := false) -> void:
 	over.draw_string(font, s + Vector2(11, 21 if cross else 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, col)
 
 func _draw_over() -> void:
-	if log == null or clock < delay:
+	if log == null or not visible:
 		return
 	var now := _played()
 	_mark(exit, Color(0.55, 1.0, 0.65), "EXIT")
-	if clock - delay > PLAY_TIME + FADE: # only once the run has been played through
+	if age > PLAY_TIME + FADE: # only once the run has been played through
 		for p in panels:
 			_mark(p.pos, Color(0.55, 0.55, 0.55) if p.smashed else (Color(0.4, 1.0, 0.75) if p.dead else RED), "smashed" if p.smashed else ("hacked" if p.dead else "panel"))
 	for e in log.ends:
@@ -304,7 +317,7 @@ func _draw_over() -> void:
 			_mark(e.pos + Vector3.UP * 0.5, RED, "LAST POSITION" if e.id == game.player.peer_id else "PLAYER %d" % (p.number if p else 0), true)
 	var at := Vector2(Style.MARGIN + Style.PAD, 0)
 	var head := "YOU GOT OUT" if won and game.player.escaped else ("%d OUT" % game.players.values().filter(func(p: Player) -> bool: return p.escaped).size() if won else "NO PULSE" if not game.co_op() else "NO SURVIVORS")
-	var inner := maxf(258.0, Style.wide_of(head, 32, Style.HEAD))
+	var inner := maxf(maxf(258.0, Style.wide_of(game.hud._again(), 15)), Style.wide_of(head, 32, Style.HEAD))
 	var heads := stats.filter(func(s: Array) -> bool: return s[0] != "").size()
 	var gap := 52.0
 	var tall := 82.0 + heads * gap + (stats.size() - heads) * Style.LINE + 24.0 + log.tracks.size() * Style.LINE + 46.0

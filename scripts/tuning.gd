@@ -30,7 +30,7 @@ const NOISE_HACK_FAIL := 60.0
 ## Every switch thrown on a security board clunks.
 const NOISE_BOARD := 15.0
 ## The projector in the lidar test room, over and over while it runs.
-const NOISE_PROJECTOR := 20.0
+const NOISE_PROJECTOR := 9.0
 const PROJECTOR_NOISE_EVERY := 3.5
 ## The cloning tank, over and over while somebody grows in it. It is meant to bring the
 ## entity from far off, but leaves it time to follow something else in between.
@@ -132,8 +132,8 @@ const ENTITY_CHASE_TOP := Vector2(3.6, 6.0)
 const CHASE_LIMIT := Vector2(7.0, 45.0)
 const CHASE_TIRED := Vector2(10.0, 3.0)
 ## Once the exit is open it holds one speed instead.
-const ENTITY_ESCAPE_CHASE := 4.8
-const ENTITY_TO_EXIT := 4.2
+## Just over your sprint, on every difficulty: you cannot tire, but it is faster.
+const ENTITY_ESCAPE := SPRINT_SPEED * 1.04
 const ENTITY_RAMPAGE_SPEED := 6.2
 ## Seconds for a full aggression bar to calm down to nothing.
 const ENTITY_CALM_TIME := Vector2(35.0, 100.0)
@@ -338,6 +338,10 @@ const OFFICE_LIT := 0.3
 const AMBIENT_MIN := 16.0
 const AMBIENT_MAX := 45.0
 
+# --- Co-op ---
+## Seconds a slow computer gets to build the map before it counts as gone.
+const LOADING_TIME := 45
+
 # --- Fear ---
 ## The entity closer than this starts to get to you, sooner if it is after you.
 const DREAD_RANGE := 10.0
@@ -354,8 +358,10 @@ const KILL_BITE := 1.2
 const KILL_TIME := 2.4
 ## Film grain over the picture, 0 for none.
 const FILM_GRAIN := 0.075
-## The last panel stuns it for this long, wherever it is. Then it goes for the exit.
+## The last panel stuns it for this long, wherever it is. Then it wrecks one room after
+## another, for so many seconds each if there is space to throw itself about in.
 const ESCAPE_STUN := 4.0
+const HAVOC_TIME := Vector2(1.2, 3.2)
 ## Until you are out you cannot tire, and your sight closes in a little, as if from
 ## this much fear (0 to 1, compare DREAD_TUNNEL). Real fear comes on top.
 const ADRENALINE_SIGHT := 0.18

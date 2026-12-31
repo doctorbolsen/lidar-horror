@@ -151,7 +151,8 @@ func _best() -> String:
 	return "   NEW BEST" if game.new_best else ("   best " + Levels.clock(best) if best > 0.0 else "")
 
 func _again() -> String:
-	return "[Enter] Again     [Esc] Menu" if game.multiplayer.is_server() else "Waiting for the host     [Esc] Menu"
+	var stats := "" if game.recap.clock < 0.0 else ("     [Tab] Back" if game.recap.visible else "     [Tab] Stats")
+	return ("[Enter] Again" if game.multiplayer.is_server() else "Waiting for the host") + stats + "     [Esc] Menu"
 
 ## Addresses other computers are likely to be able to reach.
 func _addresses() -> PackedStringArray:

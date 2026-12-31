@@ -244,7 +244,7 @@ func _ready() -> void:
 	add_child(_scope)
 	_aerial.position = Vector3(0, 0.10, -0.035)
 	_scope.add_child(_aerial)
-	_whir = Sfx.loop_at("projector_fan", self, -60.0, 26.0)
+	_whir = Sfx.loop_at("projector_fan", self, -60.0, 14.0)
 	_whir.position = LENS
 	_apply()
 
@@ -574,10 +574,10 @@ func _power() -> void:
 		collapse = 0.0
 		lamp = 0.0
 		_noise_in = 1.0
-		Sfx.play_at("projector_start", self, to_global(LENS), 0.0, 30.0)
+		Sfx.play_at("projector_start", self, to_global(LENS), -9.0, 18.0)
 		add_to_group("radar_contact") # it has a motor
 	elif was and not on:
-		Sfx.play_at("projector_stop", self, to_global(LENS), -2.0, 26.0)
+		Sfx.play_at("projector_stop", self, to_global(LENS), -10.0, 16.0)
 		remove_from_group("radar_contact")
 
 ## The docked radar has found something.
@@ -722,7 +722,7 @@ func _process(dt: float) -> void:
 			drop = move_toward(drop, 1.0, dt / 1.5)
 		if drop >= 1.0:
 			if lamp == 0.0:
-				Sfx.play_at("lamp_strike", self, to_global(LENS), -3.0, 24.0)
+				Sfx.play_at("lamp_strike", self, to_global(LENS), -10.0, 16.0)
 			lamp = move_toward(lamp, 1.0, dt / 1.3)
 		if lamp > 0.55:
 			clock += dt
@@ -765,7 +765,7 @@ func _apply() -> void:
 	if fan > 0.0:
 		if not _whir.playing:
 			_whir.play()
-		_whir.volume_db = lerpf(-34.0, -7.0, sqrt(fan))
+		_whir.volume_db = lerpf(-40.0, -18.0, sqrt(fan))
 		_whir.pitch_scale = lerpf(0.35, 1.0, fan)
 	elif _whir.playing:
 		_whir.stop()

@@ -33,7 +33,12 @@ static func _forgiving(t: Node) -> void:
 		# Just inside what it hears on medium at this threat
 		m.state = Monster.S.WANDER
 		m.aggression = 0.0
-		m.hear(m.global_position + Vector3(m._now(Tuning.HEARING) * 18.0 * 0.95, 0, 0), 18.0, true)
+		var from := m.global_position
+		for way: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.FORWARD, Vector3.BACK]:
+			from = m.global_position + way * m._now(Tuning.HEARING) * 18.0 * 0.95
+			if not g.facility.dead_air(from): # nothing gets out of the echo test chamber
+				break
+		m.hear(from, 18.0, true)
 		one.heard = m.state == Monster.S.INVESTIGATE
 		g.panels_left = g.facility.panels.size()
 		g.escaping = true
@@ -43,6 +48,6 @@ static func _forgiving(t: Node) -> void:
 	print("  ", got)
 	t.check(got[0].quiet and not got[1].quiet and not got[2].quiet, "easy has a longer quiet start")
 	t.check(got[0].threat < Tuning.THREAT_DOORS and not got[0].doors and got[1].doors and got[2].threat == 1.0, "and it never learns to break doors down there")
-	t.check(got[0].speed < Tuning.SPRINT_SPEED and got[1].speed > Tuning.SPRINT_SPEED and got[0].race < got[1].race, "you can always outrun it")
+	t.check(got[0].speed < Tuning.SPRINT_SPEED and got[1].speed > Tuning.SPRINT_SPEED and got.all(func(o: Dictionary) -> bool: return o.race > Tuning.SPRINT_SPEED and o.race < Tuning.SPRINT_SPEED * 1.1), "you can outrun it, until the escape: there it is a little faster")
 	t.check(got[0].warning > got[1].warning and got[0].tired > got[1].tired and not got[0].heard and got[1].heard, "it warns you longer, rests longer and hears less")
 	t.check(got[1] == got[2], "on hard its senses are those of medium")

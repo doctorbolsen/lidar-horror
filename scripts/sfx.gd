@@ -8,7 +8,7 @@ const CHANNEL := {
 		"cold_wind", "frost_creak1", "frost_creak2", "frost_creak3"],
 	# The distant screeches go with its real voice, or the slider would tell them apart
 	"entity": ["growl", "stomp", "scuttle", "screech", "far_screech1", "far_screech2", "far_screech3", "jumpscare", "grab", "bite", "clicks", "click", "snap", "leap", "land", "caught",
-		"chew1", "chew2", "chew3", "slam1", "slam2", "slam3", "scrape", "sniff", "rattle", "shiver", "thaw"],
+		"chew1", "chew2", "chew3", "wreck1", "wreck2", "wreck3", "wreck4", "wreck5", "rake1", "rake2", "rake3", "scrape", "sniff", "rattle", "shiver", "thaw"],
 	"tools": ["step", "bump", "crank", "tick", "swap", "ping", "sweep", "pickup", "glitch", "heart", "breath", "flash", "grate", "chirp", "ringing",
 		"splash", "splash2", "splash3", "splash4", "wade1", "wade2", "wade3", "wade4", "tracker", "tracker_button", "tracker_dead", "collar_lost",
 		"ice_crackle", "smack1", "smack2", "smack3", "smack4"],

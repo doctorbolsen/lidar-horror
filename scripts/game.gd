@@ -42,6 +42,7 @@ var message := ""
 var message_left := 0.0
 var menu_note := ""
 var run_time := 0.0
+var _built := {} ## who has put the map together in this run, by peer id
 var together := false ## this run was begun with others
 var heartbeat := 0.0
 var dead_for := 0.0
@@ -147,11 +148,15 @@ func _ready() -> void:
 	room_tone = Sfx.loop("ambience", self, -8.0)
 	room_tone.play()
 	multiplayer.peer_disconnected.connect(_on_peer_left)
+	multiplayer.peer_disconnected.connect(func(_id: int) -> void: _all_built())
 	multiplayer.peer_connected.connect(func(id: int) -> void:
+		_wait_for_others(true)
 		print("Connected: %d in the game" % lobby_size())
 		if multiplayer.is_server():
 			_level_chosen.rpc_id(id, level))
-	multiplayer.connected_to_server.connect(func() -> void: menu_note = "Connected. Waiting for the host.")
+	multiplayer.connected_to_server.connect(func() -> void:
+		menu_note = "Connected. Waiting for the host."
+		_wait_for_others(true))
 	multiplayer.connection_failed.connect(func() -> void: to_menu("No answer."))
 	multiplayer.server_disconnected.connect(func() -> void: to_menu("The host has left."))
 	var net := multiplayer as SceneMultiplayer
@@ -244,6 +249,31 @@ func to_menu(note := "") -> void:
 	title.sync()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
+## A computer says nothing while it puts the building together, and a slow one takes a
+## while over it. Until everybody is done, silence does not mean they have gone.
+func _wait_for_others(patient: bool) -> void:
+	var net := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if net == null or net.host == null:
+		return
+	for p in net.host.get_peers():
+		if patient:
+			p.set_timeout(32, Tuning.LOADING_TIME * 1000, Tuning.LOADING_TIME * 1000)
+		else:
+			p.set_timeout(32, 5000, 30000) # what it is by default
+
+func _say_built() -> void:
+	if co_op():
+		_map_built.rpc()
+
+@rpc("any_peer", "call_local", "reliable")
+func _map_built() -> void:
+	_built[multiplayer.get_remote_sender_id()] = true
+	_all_built()
+
+func _all_built() -> void:
+	if Array(multiplayer.get_peers()).all(func(id: int) -> bool: return _built.has(id)) and _built.has(multiplayer.get_unique_id()):
+		_wait_for_others(false)
+
 ## The host (or somebody alone) picks a difficulty, and it is remembered.
 func choose_level(to: int) -> void:
 	level = clampi(to, 0, Levels.ALL.size() - 1)
@@ -314,6 +344,9 @@ func _clear_world() -> void:
 
 @rpc("authority", "call_local", "reliable")
 func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1) -> void:
+	_wait_for_others(true)
+	_built.clear()
+	_say_built.call_deferred()
 	_clear_world()
 	if how_hard >= 0:
 		level = clampi(how_hard, 0, Levels.ALL.size() - 1)
@@ -489,6 +522,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				start()
 			elif back or enter and tutorial:
 				to_menu()
+			elif e.keycode == KEY_TAB:
+				recap.flip()
 
 ## Solo pauses the world. In co-op the entity does not wait for you.
 func set_paused(on: bool) -> void:
@@ -1015,7 +1050,7 @@ func _tracker_pressed() -> void:
 	var p: Player = players.get(id)
 	if state != State.PLAY or id != tracker_holder or p not in living() or tracker_uses <= 0 or tracker_left > 0.0:
 		return
-	if escaping: # by now it is racing you to the exit, and nothing turns it aside
+	if escaping: # by now it is tearing the place down, and nothing turns it aside
 		_jammed.rpc_id(id)
 		return
 	if monster.state == Monster.S.KILL:

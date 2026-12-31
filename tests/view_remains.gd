@@ -95,6 +95,8 @@ static func run(t: Node) -> void:
 	for p: Player in g.living():
 		g.catch_player(p)
 	g.recap.clock = 60.0
+	g.recap.flip()
+	g.recap.age = 60.0
 	await t.wait(0.5)
 	await t.snap("map")
 

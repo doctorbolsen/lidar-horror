@@ -271,7 +271,7 @@ func _rooms() -> void:
 	for p in f.panels:
 		g.report_hack(p.index, true)
 	check(g.escaping and m.state == Monster.S.STUN, "still stunned if the exit opens meanwhile")
-	check(await until(func() -> bool: return m.state == Monster.S.TO_EXIT, 7.0) and f.lights_on and f.speakers.slice(1).all(func(s: Speaker) -> bool: return s.player.playing), "then it makes for the exit, and the alarm goes on")
+	check(await until(func() -> bool: return m.state == Monster.S.HAVOC, 7.0) and f.lights_on and f.speakers.slice(1).all(func(s: Speaker) -> bool: return s.player.playing), "then it runs wild, and the alarm goes on")
 	await frames(10)
 	Input.action_press("use_tool")
 	await frames(5)
@@ -346,6 +346,9 @@ func _kill() -> void:
 	for n in Sfx.get_children(): # the last kill may still be ringing: sound runs in real time, the test does not
 		n.free()
 	m.global_position = g.player.global_position + Vector3(0, 0, -2.0) # it may have wandered off meanwhile
+	m.state = Monster.S.WANDER
+	m.leap = -1.0
+	m.stalk_rest = 1e9 # or it may choose to stand there and wait
 	check(await until(func() -> bool: return g.state == Game.State.DEAD, 5.0), "then it is real")
 	check(g.kill_clock < 0.5 and m.state == Monster.S.KILL, "the kill plays out after the run ends")
 	check(_playing("grab") and not _playing("jumpscare"), "it screams as it grabs you")
@@ -867,7 +870,25 @@ func _finish() -> void:
 	g.monster.set_physics_process(true)
 	g.monster.timer = 0.0
 	g.monster.global_position = _cell_at(f.cell_pos(f.exit_cell), 20.0)
-	check(await until(func() -> bool: return g.monster.state == Monster.S.CAMP, 25.0), "entity camps the exit")
+	g.unseen = true
+	var been := {}
+	var stood := 0
+	var longest := 0
+	var last := g.monster.global_position
+	var spree := 0
+	for i in 60 * 45:
+		await frames(1)
+		var in_room: int = f.room_of.get(f.cell_of(g.monster.global_position), -1)
+		if in_room >= 0:
+			been[in_room] = true
+		if g.monster.state == Monster.S.FRENZY:
+			spree += 1
+		stood = stood + 1 if g.monster.global_position.distance_to(last) < 0.005 else 0
+		longest = maxi(longest, stood)
+		last = g.monster.global_position
+	print("  %d rooms in 45 s, %.0f s of it throwing itself about, still for %.1f s at most" % [been.size(), spree / 60.0, longest / 60.0])
+	check(been.size() >= 6 and spree > 120 and longest < 60 * 6, "the entity wrecks one room after another, and does not sit by the exit")
+	g.unseen = false
 	g.monster.set_physics_process(false)
 	g.monster.global_position = f.cell_pos(f.cells[-1])
 	g.player.set_physics_process(true)

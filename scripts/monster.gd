@@ -8,9 +8,10 @@ extends AnimatableBody3D
 ## Left alone it roams all of the building, and has habits: see IDLE.
 ## It starts out timid and gets worse with every panel lost: see threat().
 
-enum S { WANDER, INVESTIGATE, SEARCH, CHASE, LURED, RAMPAGE, SMASH, TO_EXIT, CAMP, STALK, KILL, STUN,
+enum S { WANDER, INVESTIGATE, SEARCH, CHASE, LURED, RAMPAGE, SMASH, HAVOC, STALK, KILL, STUN,
 	SNIFF, DRAG, HANG, CHEW, FRENZY, DOCILE }
 ## What it gets up to when nothing is the matter. Any noise or echo ends these.
+const WRECKS := 5 ## kinds of wreckage: audio/wreck1 and so on
 const IDLE: Array[S] = [S.WANDER, S.SNIFF, S.DRAG, S.HANG, S.CHEW, S.FRENZY]
 
 var game: Game
@@ -403,7 +404,7 @@ func _physics_process(dt: float) -> void:
 	hang_wait -= idle
 	chew_wait -= dt
 	frenzy_wait -= dt
-	body.wants_up = state in [S.SMASH, S.CAMP] or (state == S.CHASE and warning > 0.4)
+	body.wants_up = state == S.SMASH or (state == S.CHASE and warning > 0.4)
 	var seen := _sense(dt)
 	if seen:
 		prey = seen
@@ -426,8 +427,8 @@ func _physics_process(dt: float) -> void:
 			return
 	elif state != S.CHASE:
 		if game.escaping:
-			if state not in [S.TO_EXIT, S.CAMP] and timer <= 0.0:
-				state = S.TO_EXIT
+			if state not in [S.HAVOC, S.FRENZY] and timer <= 0.0:
+				_next_room()
 		else:
 			_check_speakers()
 
@@ -460,7 +461,9 @@ func _physics_process(dt: float) -> void:
 		S.CHEW:
 			_chew(dt)
 		S.FRENZY: # between leaps only at the start, and at the end, when it stops dead
-			if timer <= 0.0:
+			if game.escaping and timer <= Tuning.FRENZY_STILL:
+				_next_room() # no lying still now
+			elif timer <= 0.0:
 				state = S.WANDER
 				_new_wander()
 			elif timer > Tuning.FRENZY_STILL:
@@ -500,7 +503,7 @@ func _physics_process(dt: float) -> void:
 				_give_up()
 			elif unseen > _now(Tuning.LOSE_SIGHT_TIME) or (there and unseen > 1.0):
 				if game.escaping:
-					state = S.TO_EXIT
+					_next_room()
 				else:
 					_start_search()
 		S.LURED:
@@ -511,7 +514,7 @@ func _physics_process(dt: float) -> void:
 			_smash_nearby_panels()
 			if move_to(target, Tuning.ENTITY_RAMPAGE_SPEED, dt):
 				target = fac.cell_pos(fac.random_cell())
-				game.world_sound("smash", global_position, 2.0, 45.0, randf_range(0.7, 1.0))
+				game.world_sound(_wreckage(), global_position, 2.0, 45.0, randf_range(0.8, 1.05))
 		S.SMASH:
 			rotation.y += sin(timer * 23.0) * dt * 14.0
 			if timer <= 0.0:
@@ -519,12 +522,10 @@ func _physics_process(dt: float) -> void:
 				game.entity_broke_speaker(speaker.index)
 				speaker = null
 				_start_search()
-		S.TO_EXIT:
-			if move_to(fac.cell_pos(fac.exit_cell), Tuning.ENTITY_TO_EXIT * game.rules.speed, dt):
-				state = S.CAMP
-		S.CAMP:
-			rotation.y += dt * 0.8
-	if leap_wait <= 0.0 and leap < 0.0 and state in [S.WANDER, S.INVESTIGATE, S.LURED, S.RAMPAGE, S.TO_EXIT]:
+		S.HAVOC:
+			if move_to(target, Tuning.ENTITY_ESCAPE, dt):
+				_wreck_room()
+	if leap_wait <= 0.0 and leap < 0.0 and state in [S.WANDER, S.INVESTIGATE, S.LURED, S.RAMPAGE, S.HAVOC]:
 		leap_wait = 1.0 # no room here: try again in a moment
 		_leap_along(surface)
 	_choose_surface(dt)
@@ -720,20 +721,65 @@ func _bite_mark() -> void:
 
 # --- Going berserk in a room ---
 
+## Nobody in it, and space enough.
 func _fit_to_wreck(room: Facility.Room) -> bool:
+	return not game.living().any(func(p: Player) -> bool: return room.rect.has_point(fac.cell_of(p.global_position))) and _has_space(room)
+
+func _has_space(room: Facility.Room) -> bool:
 	if room.rect.get_area() < 4 or fac.dead_air(fac.cell_pos(room.rect.position)):
 		return false
 	var open := 0
 	for x in range(room.rect.position.x, room.rect.end.x):
 		for y in range(room.rect.position.y, room.rect.end.y):
 			var c := Vector2i(x, y)
-			for p in game.living():
-				if fac.cell_of(p.global_position) == c:
-					return false # it does not start on top of anybody
 			for d: Vector2i in [Vector2i.RIGHT, Vector2i.DOWN]:
 				if room.rect.has_point(c + d) and _leapable(c, c + d):
 					open += 1
 	return open >= room.rect.get_area()
+
+var _wrecked: Array[Facility.Room] = [] ## during the escape, the latest last
+
+## The way out is open: on to another room, a near one more often than not, and not one
+## it has just been in.
+func _next_room() -> void:
+	state = S.HAVOC
+	timer = 0.0
+	leap = -1.0
+	while _wrecked.size() > fac.rooms.size() / 2:
+		_wrecked.pop_front()
+	var best := INF
+	arena = null
+	for room in fac.rooms:
+		var to := fac.cell_pos(room.rect.position + room.rect.size / 2)
+		if room in _wrecked or room.rect.has_point(fac.cell_of(global_position)) or not fac.cells.has(fac.cell_of(to)):
+			continue
+		var d := fac.path_distance(global_position, to) * randf_range(0.4, 1.6)
+		if d < best:
+			best = d
+			arena = room
+			target = to
+	if arena:
+		_wrecked.append(arena)
+	else:
+		target = fac.cell_pos(fac.random_cell())
+
+## In the room it picked: tear it apart, if it is big enough, or else just run through.
+func _wreck_room() -> void:
+	if arena and arena.rect.has_point(fac.cell_of(global_position)) and _has_space(arena):
+		state = S.FRENZY
+		timer = Tuning.FRENZY_STILL + randf_range(Tuning.HAVOC_TIME.x, Tuning.HAVOC_TIME.y)
+		if randf() < 0.4:
+			_screech(5.0, 60.0, randf_range(0.9, 1.1))
+		return
+	game.world_sound(_wreckage(), global_position, 4.0, 65.0, randf_range(0.85, 1.1))
+	_next_room()
+
+var _last_wreck := 0
+
+## Something heavy that will not stand up again; never the same twice running.
+func _wreckage() -> String:
+	_last_wreck = (_last_wreck + randi_range(1, WRECKS - 1)) % WRECKS
+	return "wreck%d" % (_last_wreck + 1)
 
 ## The next leap of many: another way, and onto something else than last time.
 func _hop() -> void:
@@ -770,7 +816,7 @@ func _hop() -> void:
 	leap = Tuning.LEAP_WIND * 0.6 # no time to gather itself
 
 func _leap_rate() -> float:
-	return Tuning.FRENZY_RATE if state == S.FRENZY else 1.0
+	return Tuning.FRENZY_RATE if state in [S.FRENZY, S.HAVOC] else 1.0
 
 ## It rears up and lets you know. Everyone near hears it, even if it has only just
 ## screeched at somebody else.
@@ -853,7 +899,7 @@ func _smash_nearby_panels() -> void:
 
 func chase_speed() -> float:
 	if game.escaping:
-		return Tuning.ENTITY_ESCAPE_CHASE * game.rules.speed
+		return Tuning.ENTITY_ESCAPE
 	return minf(_now(Tuning.ENTITY_CHASE_TOP), _now(Tuning.ENTITY_CHASE_SPEED) + chasing * _now(Tuning.ENTITY_CHASE_GAIN)) * game.rules.speed
 
 ## Go quiet and head for somewhere right beside a survivor.
@@ -1002,7 +1048,7 @@ func start_escape() -> void:
 ## that goes on for a bit, or with a leap up to the ceiling and back down.
 func _choose_surface(dt: float) -> void:
 	surface_time -= dt
-	if body.wants_up or state in [S.KILL, S.SMASH, S.CAMP, S.STUN, S.CHEW, S.DOCILE]:
+	if body.wants_up or state in [S.KILL, S.SMASH, S.STUN, S.CHEW, S.DOCILE]:
 		_to_floor()
 		return
 	if leap >= 0.0 or state in [S.SNIFF, S.DRAG, S.HANG, S.FRENZY]:
@@ -1274,7 +1320,7 @@ func move_to(p: Vector3, speed: float, dt: float) -> bool:
 func _stomp() -> void:
 	if state == S.STALK:
 		return
-	var loud := state in [S.CHASE, S.RAMPAGE]
+	var loud := state in [S.CHASE, S.RAMPAGE, S.HAVOC]
 	if fac.on_catwalk(global_position):
 		Sfx.play_at("grate", self, global_position, -3.0 if loud else -16.0, 24.0 if loud else 11.0, 0.6)
 	if body.up > 0.5:
@@ -1287,12 +1333,12 @@ func _stomp() -> void:
 func _leap_sounds() -> void:
 	var down := Tuning.LEAP_WIND + Tuning.LEAP_AIR
 	if state != S.STALK:
-		var loud := state in [S.CHASE, S.RAMPAGE, S.FRENZY]
+		var loud := state in [S.CHASE, S.RAMPAGE, S.FRENZY, S.HAVOC]
 		if _leap_heard < Tuning.LEAP_WIND and leap >= Tuning.LEAP_WIND and leap < down:
 			Sfx.play_at("leap", self, body.global_position, -2.0 if loud else -18.0, 20.0 if loud else 9.0, randf_range(0.9, 1.1))
 		if _leap_heard >= 0.0 and _leap_heard < down and leap >= down:
 			if state == S.FRENZY: # the whole building hears this
-				Sfx.play_at(["slam1", "slam2", "slam3", "smash"].pick_random(), self, body.global_position, 5.0, 75.0, randf_range(0.8, 1.15))
+				Sfx.play_at(_wreckage(), self, body.global_position, 5.0, 75.0, randf_range(0.85, 1.1))
 			Sfx.play_at("land", self, body.global_position, 0.0 if loud else -16.0, 24.0 if loud else 10.0, randf_range(0.9, 1.1))
 	_leap_heard = leap
 
@@ -1309,6 +1355,16 @@ func _habit_sounds(dt: float) -> void:
 		S.DRAG:
 			_noise_wait = randf_range(1.5, 2.1)
 			Sfx.play_at("scrape", self, at, -4.0, 28.0, randf_range(0.85, 1.15))
+		S.FRENZY: # its claws go through whatever is in the way
+			_noise_wait = randf_range(1.4, 3.0)
+			if leap >= 0.0:
+				Sfx.play_at("rake%d" % randi_range(1, 3), self, at, 0.0, 55.0, randf_range(0.85, 1.12))
+		S.HAVOC:
+			_noise_wait = randf_range(1.1, 2.6)
+			if randf() < 0.5:
+				Sfx.play_at("rake%d" % randi_range(1, 3), self, at, 1.0, 55.0, randf_range(0.85, 1.12))
+			else:
+				Sfx.play_at(_wreckage(), self, at, 1.0, 60.0, randf_range(0.9, 1.15))
 		S.HANG:
 			_noise_wait = randf_range(3.0, 4.5)
 			Sfx.play_at("rattle", self, mouth_pos(), -9.0, 13.0, randf_range(0.85, 1.05))
@@ -1351,7 +1407,7 @@ func _animate(dt: float) -> void:
 	_cling(dt)
 	if leap >= Tuning.LEAP_WIND:
 		moved = 0.0 # its feet are off the ground
-	if body.walk(minf(moved, 0.5), dt, state in [S.CHASE, S.RAMPAGE, S.SMASH] or (state == S.FRENZY and leap >= 0.0), state == S.STALK):
+	if body.walk(minf(moved, 0.5), dt, state in [S.CHASE, S.RAMPAGE, S.SMASH, S.HAVOC] or (state == S.FRENZY and leap >= 0.0), state == S.STALK):
 		_stomp()
 	if body.snapped and state == S.CHASE and randf() < 0.4:
 		Sfx.play_at("snap", self, mouth_pos(), -3.0, 14.0, randf_range(0.8, 1.1))

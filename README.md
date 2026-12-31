@@ -131,8 +131,10 @@ stops dead, and gnaws at the vats in the coolant bay. Any noise puts an end to t
 If the vats get enough of it they burst, and for a minute the cold leaves it curled
 up and harmless.
 
-The last panel stuns it for four seconds. Then it races you to the exit, but
-adrenaline keeps you going: you can sprint without tiring until you are out.
+The last panel stuns it for four seconds. Then it goes berserk all over the building,
+tearing up one room after another. Adrenaline keeps you going: you can sprint without
+tiring until you are out. But it is now a little faster than you, on every difficulty, so
+listen where it is and stay out of its way.
 
 A speaker lures it if it is close enough to place the sound; further off it
 rampages instead. Leave one on for two minutes and it goes straight there from
@@ -157,7 +159,7 @@ old projector. Put the lidar in the cradle (E) and the screen comes down and sho
 dot it still remembers: the whole plan, a closer look at what is around the room, then
 all of it at an angle, with an amber mark where you are. The lidar slowly charges and
 cools meanwhile, but you cannot use it until you take it back, and the entity can hear
-the projector from 20 m. In co-op everybody sees the screen, which holds one lidar at a time.
+the projector from 9 m. In co-op everybody sees the screen, which holds one lidar at a time.
 
 Beside the cradle is a stand for the radar. There it sweeps by itself, out to 48 m, and
 its echoes are drawn over the dots: rings for anything with a pulse or a motor, squares for
@@ -218,7 +220,7 @@ co-op, a dead player drops the remote. It does nothing once the exit is open.
 In co-op, once you are dead or out you see through a living teammate's eyes, with
 the dots their lidar has drawn. Click or press Q for the next one.
 
-Every run ends with its lidar map: only what was scanned, filling in as it did at
+When a run is over, Tab shows its lidar map and figures: only what was scanned, filling in as it did at
 the time, with your route and the entity's.
 
 Panels blink red while they hold. Hacked ones shine a steady green; ones the

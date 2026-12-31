@@ -488,7 +488,7 @@ for i, (base, loose) in enumerate(((58, 0), (74, 5), (49, 9)), 1):
     y += metal(x, 0, base * 2.6, 6, .5) + metal(x, .012, base * 7.1, 11, .3, 7)
     for k in range(loose): # what was standing there
         y += metal(x, .08 + rng.exponential(.18), rng.uniform(700, 2100), 22, rng.uniform(.08, .28), 5)
-    save(f"slam{i}", press(hall(wet(y, 1.3), 1.0, .3), 10), .97)
+    press(hall(wet(y, 1.3), 1.0, .3), 10)  # it rang like a bell, and has given way to the wreckage at the end; this keeps every later sound as it was
 
 # Four claws down a wall
 x = t(1.9); y = np.zeros(len(x))
@@ -630,3 +630,81 @@ y += clang(x, 2.08, 104, 6, 1.7) + clang(x, 2.19, 260, 14, .5)
 for d in (2.5, 2.74, 3.05, 3.5):  # and it drips
     y += .5 * (x >= d) * np.sin(2 * np.pi * (760 + 300 * (x - d) * 12) * np.maximum(0, x - d)) * np.exp(-np.maximum(0, x - d) * 40)
 save("clone_open", hall(np.tanh(1.1 * y), .9, .25), .95)
+
+# --- Version 17: it tears the place down ---
+# Nothing here may ring: no steady notes, only blows, sheet steel giving way, things
+# breaking off, and claws that catch and slip.
+ruin = np.random.default_rng(1717)  # a generator of its own, so that nothing above changes
+grain = lambda x: ruin.normal(0, 1, len(x))
+
+
+def heavy(x, at, g=1.0, low=62):
+    """Something of a few hundred kilos meets the floor: felt more than heard."""
+    n = np.maximum(0, x - at)
+    f = 30 + low * np.exp(-n * 26)
+    y = 1.7 * np.sin(2 * np.pi * np.cumsum(f * (x >= at)) / SR) * np.exp(-n * 11)
+    y += 1.5 * band(grain(x), 45, 260) * np.exp(-n * 17) + 1.0 * band(grain(x), 260, 3200) * np.exp(-n * 48)
+    return g * (x >= at) * y
+
+
+def shards(x, at, long, many, lo, hi, fade=3.0, size=.012):
+    """A crowd of tiny cracks, thick at first and then fewer. Each is noise, not a note."""
+    y = np.zeros(len(x))
+    for d in np.minimum(ruin.exponential(long / fade, many), long):
+        i = int((at + d) * SR); m = int(SR * size * ruin.uniform(.3, 2.2))
+        if i + m >= len(x): continue
+        k = np.arange(m) / SR; f = lo * (hi / lo) ** ruin.random()
+        hiss = np.convolve(ruin.normal(0, 1, m), np.ones(max(1, int(SR / f / 3))), "same")
+        y[i:i + m] += ruin.uniform(.2, 1) ** 2 * hiss * np.exp(-k * 5 / (m / SR)) * np.sin(2 * np.pi * f * k * ruin.uniform(.97, 1.03) + ruin.normal(0, .5))
+    return y / (np.abs(y).max() + 1e-9)
+
+
+def buckle(x, at, long, g=1.0):
+    """Sheet steel folding: a coarse roar that pops and jolts as it goes."""
+    n = x - at; on = np.clip(n / .015, 0, 1) * np.clip((long - n) / (long * .6), 0, 1)
+    jolt = np.repeat(ruin.uniform(0, 1, len(x) // 420 + 1) ** 2.5, 420)[:len(x)]
+    jolt = np.convolve(jolt, np.hanning(180) / np.hanning(180).sum(), "same")
+    y = band(grain(x), 110, 900) * 1.2 + band(grain(x), 900, 4200) * .8
+    return g * on * (np.tanh(3 * y * (.12 + 1.6 * jolt)) + .7 * shards(x, max(at, 0), long, int(130 * long), 300, 3800, 1.6))
+
+
+def claws(x, at, long, high, g=1.0):
+    """Four claws dragged through sheet metal. Rough, with a shriek that never holds still."""
+    n = np.clip((x - at) / long, 0, 1); on = np.clip((x - at) / .03, 0, 1) * np.clip((at + long - x) / .09, 0, 1)
+    y = np.zeros(len(x))
+    walk = lambda rate, depth: np.exp(depth * np.interp(x * rate, np.arange(int(x[-1] * rate) + 3), ruin.normal(0, 1, int(x[-1] * rate) + 3)))
+    for k in range(4):
+        slip = np.clip(np.sin(2 * np.pi * np.cumsum((31 + 9 * k) * walk(14, .45)) / SR), 0, 1) ** 1.5  # catches and slips
+        f = high * (1, 1.31, 1.77, 2.23)[k] * walk(23, .13) * (1 + .22 * np.sin(np.pi * n))
+        shriek = np.tanh(1.8 * np.sin(2 * np.pi * np.cumsum(f * (1 + .05 * band(grain(x), 60, 700))) / SR))
+        y += np.roll(slip, 300 * k) * (.42 * shriek + 1.0 * band(grain(x), high * (1.4 + .5 * k), min(10000, high * (3 + k)))) * walk(9, .35)
+    return g * on * (y + 1.1 * band(grain(x), 120, 700) * walk(18, .5))
+
+
+def close(y, seconds=.8, share=.2):
+    """Into the room, by hall() but with these dice."""
+    global rng
+    kept, rng = rng, ruin
+    y = hall(np.tanh(1.25 * y / np.abs(y).max() * 1.6), seconds, share)
+    rng = kept
+    return y
+
+
+# 1: a locker goes over, and what was in it comes out
+x = t(1.9); save("wreck1", press(close(.5 * buckle(x, 0, .3) + 1.5 * heavy(x, .20, 1.2) + .9 * buckle(x, .21, .5) + heavy(x, .47, .55, 45) + .75 * shards(x, .3, 1.3, 90, 500, 5200)), 11), .97)
+# 2: something very heavy is dropped, rocks, and settles
+x = t(1.8); save("wreck2", press(close(2.1 * heavy(x, 0, 1.2, 80) + .5 * buckle(x, .01, .22) + 1.0 * heavy(x, .36, .8, 48) + .35 * buckle(x, .36, .2) + .6 * heavy(x, .60, .6, 42) + .35 * heavy(x, .75, .5, 40) + .4 * shards(x, .05, 1.0, 50, 250, 2600)), 11), .97)
+# 3: shelving comes down one bay after another
+x = t(2.4); y = np.zeros(len(x))
+for k, d in enumerate((0, .17, .29, .48, .60, .86)):
+    y += (.7 + .5 * ruin.random()) * heavy(x, d, .8, 44 + 6 * k) + .55 * buckle(x, d, .26) + .5 * shards(x, d, .7, 45, 600, 6000)
+save("wreck3", press(close(y + 1.2 * heavy(x, 1.05, 1.1, 70)), 11), .97)
+# 4: a door is torn off, and thrown
+x = t(2.2); save("wreck4", press(close(1.0 * claws(x, 0, .55, 610) / 2 + 1.1 * buckle(x, .1, .6) + 1.7 * heavy(x, .92, 1.2, 74) + .8 * buckle(x, .93, .35) + .6 * heavy(x, 1.2, .5) + .5 * shards(x, .95, 1.0, 60, 400, 4200)), 11), .97)
+# 5: a cabinet is shoved across the concrete into a wall
+x = t(2.0); push = np.clip(x / .05, 0, 1) * np.clip((.78 - x) / .02, 0, 1); judder = np.clip(np.sin(2 * np.pi * np.cumsum(24 + 14 * x) / SR) + .3, 0, 1)
+save("wreck5", press(close(1.5 * push * judder * (band(grain(x), 70, 620) + .55 * band(grain(x), 620, 3400)) + 1.8 * heavy(x, .78, 1.3, 78) + .9 * buckle(x, .79, .42) + .55 * shards(x, .8, 1.1, 80, 500, 5600)), 11), .97)
+# Its claws, through whatever is in the way: long, short, and twice over
+x = t(1.5); save("rake1", close(claws(x, 0, 1.15, 640), .6, .16), .85)
+x = t(1.0); save("rake2", close(claws(x, 0, .62, 820) + .5 * heavy(x, .6, .7), .6, .16), .85)
+x = t(1.6); save("rake3", close(claws(x, 0, .45, 720) + 1.1 * claws(x, .58, .70, 560), .6, .16), .85)
