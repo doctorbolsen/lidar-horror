@@ -24,10 +24,23 @@ This needs Godot 4.8 (Godot 3 cannot open it). After downloading the source, run
 
 ## Co-op (up to 4 players)
 
-Everyone needs the same version of the game. One player chooses HOST CO-OP and
-shares an address shown on screen; the others choose JOIN CO-OP and type it in.
-This works directly on a home network. Over the internet the host must forward
-UDP port 24565, or everyone can use a VPN such as Tailscale.
+Everyone needs the same version of the game.
+
+1. One player chooses HOST CO-OP and gets a code such as `ABCD-EFGH-JKLM`. [C] copies it.
+2. The others choose JOIN CO-OP and type it in. On the same network there is no need:
+   the game is listed there by itself.
+3. If somebody does not get in within a few seconds, their screen shows a code of its
+   own. They tell the host, who presses [R] and types it in. That opens most routers.
+
+Nobody needs an account or has to set up a router. A few networks (some mobile and
+office ones) are closed to all of this, and the game says so. Then use a VPN such as
+Tailscale and type the host's address there instead of a code, or forward UDP port
+24565 to the host. Your firewall may ask about Detection the first time: allow it.
+
+How it works: the game asks two public STUN servers (Google's and Cloudflare's) what
+your address looks like from outside, and your router, by UPnP, to open one UDP port
+until you leave. The game itself runs directly between the players. A code contains the
+internet address of whoever made it, so give it only to people you mean to play with.
 
 You can tell each other apart: player 1 has a hood up and a skull over the mouth,
 player 2 a beanie, a respirator and a denim vest, player 3 a long coat and headphones,
@@ -175,6 +188,7 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/tracker.gd`: the tracker to pick up; its rules are in `scripts/game.gd`
 - `scripts/security_board.gd`, `scripts/board_ui.gd`: the office desk and its screen
 - `scripts/heavy.gd`: heavy plant and raw concrete: coolant tanks, the generator, ribs, cable trays
+- `scripts/reach.gd`: codes, finding games on the network, and getting through routers
 - `scripts/sight.gd`: leaves out lamps and parts of the building that the camera cannot see, for speed
 - `scripts/ranging.gd`, `shaders/ranging_*.gdshader`: the lidar test room, its projector and its picture; who has the cradle is up to `scripts/game.gd`
 - `scripts/frost.gd`, `shaders/frost_view.gdshader`: the burst coolant bay, its gas and its ice
@@ -190,7 +204,7 @@ stops the entity from noticing you. F1 again turns everything off.
 
 ## Checks
 
-`tests/run.sh` runs everything, including a three-player co-op session.
+`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session.
 A finished build can be tried with `Detection.x86_64 -- --start`, which skips the menu.
 Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.

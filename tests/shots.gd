@@ -31,6 +31,7 @@ func stand(from: Vector3, at: Vector3) -> void:
 	await wait(0.1)
 
 func _ready() -> void:
+	Reach.online = false # talk to nobody outside
 	AudioServer.set_bus_mute(0, true)
 	g.skip_intro = true
 	add_child(g)

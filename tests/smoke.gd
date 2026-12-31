@@ -35,6 +35,7 @@ func until(cond: Callable, secs: float) -> bool:
 	return cond.call()
 
 func _ready() -> void:
+	Reach.online = false # talk to nobody outside
 	var parts := OS.get_cmdline_user_args()
 	if parts.is_empty():
 		parts = PackedStringArray(["maps", "player", "entity", "hunt", "systems", "doors", "finish", "rooms", "kill", "crawl", "puzzles", "story", "tracker", "building", "depths"])

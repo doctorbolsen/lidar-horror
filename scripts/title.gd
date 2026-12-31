@@ -4,7 +4,7 @@ extends Control
 
 const TITLE_SIZE := Vector2(1000, 170)
 const ITEMS := ["PLAY", "TUTORIAL", "HOST CO-OP", "JOIN CO-OP", "OPTIONS", "CONTROLS", "QUIT"]
-const NOTES := ["One person", "Induction", "Up to four, on your network", "Enter an address", "", "", ""]
+const NOTES := ["One person", "Induction", "Up to four, anywhere", "With a code", "", "", ""]
 const ROW := Vector2(236, 32)
 const CYCLE := 26.0 ## seconds between the lamp failing
 
@@ -139,6 +139,11 @@ func _unhandled_input(e: InputEvent) -> void:
 	if game.state != Game.State.MENU or backdrop == null or covered():
 		return
 	if MenuRows.click(e):
+		for i in game.reach.nearby.size() if game.address.visible else 0:
+			if _near(i).has_point(MenuRows.pointer):
+				get_viewport().set_input_as_handled()
+				game.join_near(game.reach.nearby[i])
+				return
 		for i in ITEMS.size():
 			if _row(i).has_point(MenuRows.pointer) and not game.address.visible:
 				get_viewport().set_input_as_handled()
@@ -190,5 +195,15 @@ func _draw() -> void:
 		Style.tape(self, Vector2(left + ROW.x + Style.ASIDE, _row(ITEMS.size() - 1).position.y + 3), game.menu_note, 16)
 	if game.address.visible:
 		var r := game.address.get_rect()
-		Style.panel(self, r.grow_individual(Style.PAD, 60, Style.PAD, Style.PAD))
+		var near := game.reach.nearby
+		Style.panel(self, r.grow_individual(Style.PAD, 60, Style.PAD, Style.PAD + 34 + (near.size() * 44 if near else 0)))
 		Style.stencil(self, r.position + Vector2(0, -16), ITEMS[3], 26)
+		MenuRows.words(self, r.position + Vector2(0, r.size.y + 28), "On this network:" if near else "The host's code, or an address", Style.SMALL, MenuRows.PALE)
+		for i in near.size():
+			var on := _near(i).has_point(MenuRows.pointer) or i == 0 and game.address.text == ""
+			MenuRows.row(self, _near(i), "%d / %d" % [near[i].count, Game.MAX_PLAYERS], on, near[i].ip, 120.0, 18)
+
+## A game found on this network, below the place to type a code.
+func _near(i: int) -> Rect2:
+	var r := game.address.get_rect()
+	return Rect2(r.position.x, r.end.y + 40 + i * 44, r.size.x, 38)

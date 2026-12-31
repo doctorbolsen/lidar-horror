@@ -8,7 +8,6 @@ extends Node3D
 
 enum State { MENU, LOBBY, PLAY, DEAD, WON, INTRO }
 
-const PORT := 24565
 const MAX_PLAYERS := 4
 
 var state := State.MENU
@@ -36,6 +35,7 @@ var pause := PauseUI.new()
 var options := OptionsUI.new()
 var tips := TipsUI.new() ## the cards about each tool, at the start of a run
 var address := LineEdit.new()
+var reach := Reach.new() ## how players find each other
 var message := ""
 var message_left := 0.0
 var menu_note := ""
@@ -116,13 +116,15 @@ func _ready() -> void:
 		layer.add_child(ui)
 		ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	address.placeholder_text = "Host's IP address"
+	reach.game = self
+	add_child(reach)
+	address.max_length = 60
 	address.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	address.visible = false
-	address.text_submitted.connect(join_game)
+	address.text_submitted.connect(_typed)
 	address.gui_input.connect(func(e: InputEvent) -> void:
 		if e.is_action_pressed("pause"):
-			address.visible = false
+			close_address()
 			address.accept_event())
 	layer.add_child(address)
 	address.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -133,12 +135,20 @@ func _ready() -> void:
 	room_tone = Sfx.loop("ambience", self, -8.0)
 	room_tone.play()
 	multiplayer.peer_disconnected.connect(_on_peer_left)
+	multiplayer.peer_connected.connect(func(_id: int) -> void: print("Connected: %d in the game" % lobby_size()))
 	multiplayer.connected_to_server.connect(func() -> void: menu_note = "Connected. Waiting for the host.")
-	multiplayer.connection_failed.connect(func() -> void: to_menu("No answer from that address."))
+	multiplayer.connection_failed.connect(func() -> void: to_menu("No answer."))
 	multiplayer.server_disconnected.connect(func() -> void: to_menu("The host has left."))
+	var net := multiplayer as SceneMultiplayer
+	net.auth_callback = _greeted
+	net.peer_authenticating.connect(_greet)
 	title.sync()
 	if "--start" in OS.get_cmdline_user_args(): # straight into a run, to try out a build
 		start.call_deferred()
+	elif "--host" in OS.get_cmdline_user_args():
+		host_game.call_deferred()
+	elif "--join" in OS.get_cmdline_user_args(): # and then a code or an address
+		join_game.call_deferred(OS.get_cmdline_user_args()[-1])
 	elif "--tutorial" in OS.get_cmdline_user_args():
 		start_tutorial.call_deferred()
 
@@ -158,25 +168,52 @@ func lobby_size() -> int:
 	return multiplayer.get_peers().size() + 1
 
 func host_game() -> void:
-	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(PORT, MAX_PLAYERS - 1) != OK:
-		menu_note = "Could not host: port %d is already in use." % PORT
-		return
-	multiplayer.multiplayer_peer = peer
 	menu_note = ""
 	state = State.LOBBY
+	reach.host()
 
-func join_game(ip: String) -> void:
-	address.visible = false
-	var peer := ENetMultiplayerPeer.new()
-	if peer.create_client(ip.strip_edges(), PORT) != OK:
-		menu_note = "Not a valid address."
+## By code, by address, or with nothing typed, the first game on this network.
+func join_game(text: String) -> void:
+	if text.strip_edges() == "":
+		if not reach.nearby.is_empty():
+			join_near(reach.nearby[0])
 		return
-	multiplayer.multiplayer_peer = peer
-	menu_note = "Connecting to %s..." % ip
+	close_address()
 	state = State.LOBBY
+	reach.join(text)
+
+func join_near(near: Dictionary) -> void:
+	join_game("%s:%d" % [near.ip, near.port])
+
+## Something was typed: where to go, or for a host, what a friend's screen says.
+func _typed(text: String) -> void:
+	if state != State.LOBBY:
+		join_game(text)
+	elif reach.answer(text):
+		close_address()
+		menu_note = "Letting them in"
+	elif text.strip_edges() != "":
+		menu_note = "There is a mistake in that code."
+
+func close_address() -> void:
+	address.visible = false
+	address.clear()
+	reach.look(false)
+
+## Everybody in a game must have the same version. Both sides say which they have.
+func _greet(id: int) -> void:
+	(multiplayer as SceneMultiplayer).send_auth(id, Reach.VERSION.to_ascii_buffer())
+
+func _greeted(id: int, said: PackedByteArray) -> void:
+	var theirs := said.get_string_from_ascii().left(12)
+	if theirs == Reach.VERSION:
+		(multiplayer as SceneMultiplayer).complete_auth(id)
+	elif id == 1: # the guest leaves; the host need not do anything
+		to_menu.call_deferred("The host has version %s. You have %s." % [theirs, Reach.VERSION])
 
 func to_menu(note := "") -> void:
+	reach.stop()
+	close_address()
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
@@ -192,8 +229,7 @@ func to_menu(note := "") -> void:
 ## Host (or solo): start a run on a fresh map for everyone connected.
 func start() -> void:
 	tutorial = false
-	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
-		multiplayer.multiplayer_peer.refuse_new_connections = true
+	reach.shut()
 	var ids := PackedInt32Array([1])
 	ids.append_array(multiplayer.get_peers())
 	_begin.rpc(randi(), ids, state in [State.MENU, State.LOBBY] and not skip_intro)
@@ -331,6 +367,15 @@ func hush(on: bool) -> void:
 
 func ask_address() -> void:
 	address.visible = true
+	address.placeholder_text = "ABCD-EFGH-JKLM"
+	address.clear()
+	if state == State.MENU:
+		address.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+		address.offset_left = -160
+		address.offset_right = 160
+		address.offset_top = 90
+		address.offset_bottom = 130
+		reach.look(true)
 	address.grab_focus.call_deferred()
 
 ## Indoors there is no sky, and no light from one.
@@ -373,10 +418,18 @@ func _unhandled_input(e: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				_skip_opening.rpc()
 		State.LOBBY:
-			if enter and multiplayer.is_server():
+			var guest := not multiplayer.is_server() or reach.way == Reach.Way.NONE
+			if enter and not guest:
 				start()
 			elif back:
 				to_menu()
+			elif e.keycode == KEY_C and reach.code:
+				DisplayServer.clipboard_set(reach.code)
+				menu_note = "Copied"
+			elif e.keycode == KEY_R and not guest and reach.way in [Reach.Way.OPEN, Reach.Way.KNOCK, Reach.Way.SHUT]:
+				menu_note = ""
+				ask_address()
+				get_viewport().set_input_as_handled()
 		State.PLAY:
 			if back and not player.busy:
 				set_paused(not paused)

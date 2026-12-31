@@ -4,7 +4,7 @@ extends Node
 ## view, and the building behind the walls. Without it the graphics card works through
 ## all of that as well. What is on the screen does not change.
 
-const RAYS := 120
+const RAYS := 260
 const FAR := 30 ## cells a ray goes at most
 const MOVED := 0.4 ## metres the camera goes before it is worked out again
 

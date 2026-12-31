@@ -7,6 +7,7 @@ var g := Game.new()
 var failures := 0
 var who := OS.get_cmdline_user_args()[0]
 
+
 func check(ok: bool, what: String) -> void:
 	print("PASS  " if ok else "FAIL  ", who, ": ", what)
 	if not ok:
@@ -24,6 +25,7 @@ func until(cond: Callable, secs: float) -> bool:
 	return cond.call()
 
 func _ready() -> void:
+	Reach.online = false
 	g.name = "Game"
 	add_child(g)
 	if who == "host":

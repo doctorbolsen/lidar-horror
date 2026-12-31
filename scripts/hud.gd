@@ -41,29 +41,65 @@ func _draw() -> void:
 			Style.banner(self, size.y * 0.73, size.x, "YOU GOT OUT", 72, Color(0.86, 0.85, 0.80, soft), Color(0.05, 0.06, 0.09))
 			Style.typed(self, size.y * 0.81, size.x, "%d:%02d     %s" % [int(game.run_time) / 60, int(game.run_time) % 60, _again()], 19, Color(0.80, 0.80, 0.76, soft))
 
-## Waiting for the others: a cabinet with the addresses in its windows.
+## Waiting for the others: a cabinet with the code in its window.
 func _draw_lobby() -> void:
-	var host := game.multiplayer.is_server()
-	var all := _addresses().slice(0, 4) if host else PackedStringArray()
-	var foot := 218.0 + all.size() * 40.0 if host else 178.0
-	var tall := foot + Style.PAD
-	var r := Rect2(((size - Vector2(520, tall)) / 2).floor(), Vector2(520, tall))
+	var reach := game.reach
+	var host := reach.way != Reach.Way.NONE
+	var code := reach.code
+	var typing := game.address.visible
+	var lines: Array[String] = []
+	if host:
+		match reach.way:
+			Reach.Way.HOME:
+				lines = ["No internet. Friends on this network can still join."]
+			Reach.Way.SHUT:
+				lines = ["This network is closed to the outside.", "Friends elsewhere need Tailscale, or UDP port %d open." % reach.port]
+			Reach.Way.OPEN, Reach.Way.KNOCK:
+				lines = ["Friends type this in at JOIN CO-OP.", "If one of them is shown a code, press [R]."]
+		if typing:
+			lines = ["The code your friend sees:"]
+	elif code:
+		lines = ["No answer yet. Tell the host this code.", "They press [R] and type it in."]
+	var well := 58.0 if host or code else 0.0
+	var tall := 126.0 + (well + 24.0 if well else 0.0) + lines.size() * 24.0 + (52.0 if typing else 0.0) + 30.0 + (26.0 if host else 0.0) + Style.PAD + 18.0
+	var r := Rect2(((size - Vector2(560, tall)) / 2).floor(), Vector2(560, tall))
 	Style.panel(self, r)
 	Style.stencil(self, r.position + Vector2(Style.PAD + 4, Style.PAD + 38), "CO-OP", MenuRows.HEAD_PX, Style.BONE, Color(0.22, 0.22, 0.21))
-	if not host:
-		_centred(r, 118, game.menu_note, 20, Style.BONE)
-		_centred(r, foot, "[Esc] Leave", 17, MenuRows.PALE)
-		return
-	for i in Game.MAX_PLAYERS: # a lamp for each who is here
-		Style.lamp(self, r.position + Vector2(r.size.x - Style.PAD - 12 - (Game.MAX_PLAYERS - 1 - i) * 32, Style.PAD + 22), 1.0 if i < game.lobby_size() else 0.0, 8.0, Color(0.25, 0.5, 0.2))
-	_centred(r, 112, "%d / %d" % [game.lobby_size(), Game.MAX_PLAYERS], 20, Style.BONE)
-	_centred(r, 146, "ADDRESS", 16, MenuRows.PALE)
-	for i in all.size():
-		var well := Rect2(r.position + Vector2((r.size.x - 290) / 2, 160 + i * 40), Vector2(290, 34))
-		draw_rect(well, Color(0.02, 0.022, 0.02))
-		Style.bevel(self, well, true, 1.5)
-		draw_string(Style.DIAL, well.position + Vector2(0, 25), all[i], HORIZONTAL_ALIGNMENT_CENTER, well.size.x, 23, Color(0.66, 0.74, 0.60))
-	_centred(r, foot, "[Enter] Start     [Esc] Cancel", 17, Color(0.88, 0.36, 0.25))
+	if host:
+		for i in Game.MAX_PLAYERS: # a lamp for each who is here
+			Style.lamp(self, r.position + Vector2(r.size.x - Style.PAD - 12 - (Game.MAX_PLAYERS - 1 - i) * 32, Style.PAD + 22), 1.0 if i < game.lobby_size() else 0.0, 8.0, Color(0.25, 0.5, 0.2))
+	_centred(r, 112, game.menu_note if game.menu_note or not host else "%d / %d" % [game.lobby_size(), Game.MAX_PLAYERS], 20, Style.BONE)
+	var y := 126.0
+	if well:
+		var glass := Rect2(r.position + Vector2((r.size.x - 440) / 2, y), Vector2(440, well))
+		draw_rect(glass, Color(0.02, 0.022, 0.02))
+		Style.bevel(self, glass, true, 1.5)
+		var shown := code
+		if shown == "":
+			shown = "- - - -" if reach.way == Reach.Way.HOME else ". . . .".left(1 + int(end_time * 3.0) % 4 * 2)
+		draw_string(Style.DIAL, glass.position + Vector2(0, 41), shown, HORIZONTAL_ALIGNMENT_CENTER, glass.size.x, 38, Color(0.66, 0.74, 0.60))
+		y += well + 24.0
+	for l in lines:
+		y += 24.0
+		_centred(r, y - 6.0, l, 17, Style.BONE)
+	if typing:
+		game.address.position = r.position + Vector2((r.size.x - 320) / 2, y + 6.0)
+		y += 52.0
+	if host:
+		y += 26.0
+		_centred(r, y, "This network:  " + "   ".join(_addresses().slice(0, 3)), Style.SMALL, MenuRows.PALE)
+	var keys := PackedStringArray()
+	if typing:
+		keys = ["[Enter] Let them in", "[Esc] Back"]
+	else:
+		if host:
+			keys.append("[Enter] Start")
+		if code:
+			keys.append("[C] Copy")
+		if host and code:
+			keys.append("[R] Friend's code")
+		keys.append("[Esc] Cancel" if host else "[Esc] Leave")
+	_centred(r, r.size.y - Style.PAD, "     ".join(keys), 17, Color(0.88, 0.36, 0.25))
 
 func _centred(r: Rect2, y: float, text: String, px: int, col: Color) -> void:
 	draw_string(Style.BODY, r.position + Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, px, col)
@@ -96,7 +132,7 @@ func _addresses() -> PackedStringArray:
 	var out := PackedStringArray()
 	for a in IP.get_local_addresses():
 		if a.count(".") == 3 and not a.begins_with("127.") and not a.begins_with("169.254."):
-			out.append(a)
+			out.append(a if game.reach.port == Reach.PORT else "%s:%d" % [a, game.reach.port])
 	return out
 
 func _draw_spectator() -> void:
