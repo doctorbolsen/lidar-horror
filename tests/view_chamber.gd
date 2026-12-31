@@ -12,20 +12,34 @@ static func run(t: Node) -> void:
 	var out := Vector3(f.deck_way.x, 0, f.deck_way.y)
 	var at := Transform3D(Basis(Vector3.UP.cross(out), Vector3.UP, out), f.cell_pos(f.lair))
 	var b := signf((at.affine_inverse() * f.cell_pos(f.breach)).x)
-	var views := { # from, towards, tilt: X is to the side the ceiling fell on, Z towards the deck
-		"front": [Vector3(0, 0, 5.2), Vector3.ZERO, 0.0],
+	var line := Vector2i(absi(f.deck_way.y), absi(f.deck_way.x))
+	var corner := f.lair + f.deck_way + line
+	var gap := signf((at.affine_inverse() * f.cell_pos(corner if f.is_open(corner, corner + f.deck_way) else corner - line * 2)).x)
+	var views := { # from, towards, tilt: X is to the side with the patched ceiling, Z towards the deck
+		"front": [Vector3(0, 0, 5.0), Vector3.ZERO, 0.0],
 		"front_side": [Vector3(4.4, 0, 5.0), Vector3(0, 0, 1.6), 0.0],
 		"front_other": [Vector3(-4.6, 0, 4.0), Vector3(1, 0, 4.0), 0.0],
+		"leaf": [Vector3(1.0, 0, 4.4), Vector3(2.7, 0, 2.8), -0.1],
 		"frame": [Vector3(0, 0, 1.7), Vector3(0, 0, -2), -0.05],
+		"rig": [Vector3(0.2, 0, -0.1), Vector3(0, 0, -1), 0.42],
+		"wound": [Vector3(-0.9, 0, 0.6), Vector3(1.8, 0, -0.6), -0.05],
+		"post": [Vector3(0.2, 0, 0.3), Vector3(-1.3, 0, -0.42), -0.3],
 		"door": [Vector3(0, 0, 0.6), Vector3(0, 0, 5), -0.05],
-		"door_near": [Vector3(1.4, 0, 3.7), Vector3(-2.2, 0, 5.2), 0.0],
-		"hole": [Vector3(4.6, 0, 0.6), Vector3(2, 0, -0.9), 0.0],
+		"patch": [Vector3(4.6, 0, 0.6), Vector3(2, 0, -0.9), 0.0],
 		"side": [Vector3(4.6, 0, 4.4), Vector3(3.2, 0, -2), 0.0],
 		"back": [Vector3(-4.6, 0, -4.4), Vector3(1.5, 0, -3), 0.0],
 		"other": [Vector3(-4.6, 0, 4.4), Vector3(-3, 0, -3), 0.0],
-		"breach": [Vector3(4.2, 0, 0.4), Vector3(4, 0, -4), 0.3],
+		"ceiling": [Vector3(4.2, 0, 0.4), Vector3(4, 0, -4), 0.3],
 		"deck": [Vector3(0, 0, 8.6), Vector3.ZERO, 0.0],
 		"deck_side": [Vector3(4.6, 0, 8.6), Vector3(-1, 0, 2.5), 0.0],
+		# and with X towards the deck's door instead
+		"range": [Vector3(1.2, 0, 3.4), Vector3(-3.2, 0, 5.2), -0.05],
+		"target": [Vector3(-1.2, 0, 3.7), Vector3(-1.42, 0, 5.2), -0.2],
+		"target2": [Vector3(-2.7, 0, 3.7), Vector3(-3.15, 0, 5.2), -0.2],
+		"lock": [Vector3(2.15, 0, 5.15), Vector3(2.26, 0, 5.85), -0.2],
+		"sheets": [Vector3(2.4, 0, 7.2), Vector3(2.26, 0, 6), 0.0],
+		"console": [Vector3(0.0, 0, 7.6), Vector3(0, 0, 6.2), -0.7],
+		"glass": [Vector3(-3.0, 0, 7.8), Vector3(-4.8, 0, 6), 0.0],
 	}
 	if args.size() > 2 and args[2] == "time":
 		await _time(t, at, b, ["front", "side", "back", "deck"].map(func(id: String) -> Array: return [id] + views[id]))
@@ -34,7 +48,7 @@ static func run(t: Node) -> void:
 		if args.size() > 4 and not id in args[4].split(","):
 			continue
 		var v: Array = views[id]
-		var flip := Vector3(b, 1, 1)
+		var flip := Vector3(gap if id in ["range", "target", "target2", "lock", "sheets", "console", "glass"] else b, 1, 1)
 		await t.stand(at * (v[0] * flip), at * (v[1] * flip))
 		g.player.cam.rotation.x = v[2]
 		g._cheat_key(KEY_F2)

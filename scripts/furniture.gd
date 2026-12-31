@@ -7,7 +7,7 @@ class_name Furniture
 ## map, and has to give the same numbers to every player.
 
 ## Wall pieces the entity can crawl over, and how far they stick out.
-const FLAT := {"handrail": 0.12, "window": 0.2, "extinguisher": 0.2, "pilaster": 0.27, "niche": 0.36, "pipes": 0.2, "wedges": 0.2, "fusebox": 0.25, "screens": 0.1,
+const FLAT := {"handrail": 0.12, "window": 0.2, "extinguisher": 0.2, "pilaster": 0.27, "niche": 0.36, "pipes": 0.2, "wedges": 0.2, "fusebox": 0.25, "screens": 0.1, "cln_board": 0.1,
 	"seats": 0.05, "bin": 0.05, "trolley": 0.05, "gurney": 0.05} # low enough to pass over
 
 static var _made := {}
@@ -82,6 +82,7 @@ static func _call(kind: String, k: Kit, rng: RandomNumberGenerator, v: int) -> v
 		"chair": _chair(k, Vector3.ZERO, 0.0)
 		"dev_shelves", "dev_bench", "dev_cases", "dev_cradle": Research.build(kind, k, rng, v)
 		"rng_chart", "rng_rail", "rng_rack": Ranging.build(kind, k, rng, v)
+		"cln_bank", "cln_jars", "cln_board", "cln_bench": CloneLab.build(kind, k, rng, v)
 		_: Heavy.build(kind, k, rng, v)
 
 # Shared looks
@@ -397,7 +398,8 @@ static func _desk(k: Kit, v: int) -> void:
 	k.cyl(Vector3(0.68, 0.81, -0.1), 0.04, 0.09, _teal(), false, Basis(), -1.0, 12)
 	_chair(k, Vector3(0.2, 0, 0.62), 0.5 + v)
 
-## A control desk under the observation window. Variant 1 has been smashed.
+## A control desk under the observation window. Variant 1 picks which of the targets on
+## the rail is to be gone for (see Chamber); at variant 2 somebody left a mug behind.
 static func _console(k: Kit, v: int) -> void:
 	k.box(Vector3(0, 0.36, 0.34), Vector3(2.9, 0.72, 0.52), _pale(), true)
 	k.box(Vector3(0, 0.05, 0.36), Vector3(2.8, 0.1, 0.56), _dark())
@@ -405,11 +407,8 @@ static func _console(k: Kit, v: int) -> void:
 	k.box(Vector3(0, 0.76, 0.36), Vector3(3.0, 0.05, 0.68), _white(), true, slope, 0.02)
 	for i in 3:
 		var x := -0.95 + i * 0.95
-		if v == 1 and i == 1: # torn open, wires out
-			k.box(Vector3(x, 0.785, 0.36), Vector3(0.62, 0.03, 0.4), _dark(), false, slope)
-			k.box(Vector3(x + 0.1, 0.98, 0.44), Vector3(0.6, 0.02, 0.4), _steel(), false, Basis(Vector3.BACK, 0.75) * slope)
-			for j in 5:
-				k.pipe(Vector3(x - 0.2 + j * 0.09, 0.78, 0.36), Vector3(x - 0.26 + j * 0.13, 0.95 + (j % 3) * 0.06, 0.46), 0.007, [_red(), _dark(), _yellow()][j % 3])
+		if v == 1 and i == 1:
+			_selector(k, Transform3D(slope, Vector3(x, 0.79, 0.36)))
 			continue
 		k.box(Vector3(x, 0.79, 0.27), Vector3(0.6, 0.02, 0.26), _dark(), false, slope)
 		k.box(Vector3(x, 0.802, 0.27), Vector3(0.54, 0.01, 0.21), Looks.dead_glass(), false, slope, 0.002)
@@ -417,6 +416,24 @@ static func _console(k: Kit, v: int) -> void:
 			k.box(Vector3(x - 0.27 + (j % 7) * 0.09, 0.775 - (j / 7) * 0.025, 0.47 + (j / 7) * 0.09), Vector3(0.05, 0.04, 0.05), _red() if j == 3 * i else _dark(), false, slope, 0.006)
 	for x: float in [-1.2, 0.0, 1.2]:
 		k.box(Vector3(x, 0.4, 0.605), Vector3(0.7, 0.5, 0.02), _white())
+	if v == 2:
+		k.cyl(Vector3(0.47, 0.856, 0.20), 0.038, 0.09, _teal(), false, Basis(), -1.0, 16)
+		k.cyl(Vector3(0.47, 0.899, 0.20), 0.033, 0.006, _dark(), false, Basis(), -1.0, 16)
+		k.ring(Vector3(0.515, 0.856, 0.20), 0.024, 0.006, _teal(), Basis(Vector3.RIGHT, PI / 2), 12)
+
+## Six little people under six switches. Two are painted, and their switches are over.
+static func _selector(k: Kit, on: Transform3D) -> void:
+	k.box(on * Vector3(0, 0, 0), Vector3(0.80, 0.02, 0.52), _dark(), false, on.basis, 0.004)
+	var flat := on.basis * Basis(Vector3.RIGHT, -PI / 2)
+	var n := 0
+	for out: float in Chamber.TARGETS:
+		var x := -0.32 + n * 0.128
+		var marked: bool = Chamber.TARGETS[out]
+		n += 1
+		k.box(on * Vector3(x, 0.011, -0.07), Vector3(0.108, 0.004, 0.30), _steel(), false, on.basis, 0.001)
+		Chamber.cutout(k, Transform3D(flat.scaled_local(Vector3.ONE * 0.145), on * Vector3(x, 0.018, 0.06)), Chamber.figure(), 0.05, _orange() if marked else _white())
+		k.cyl(on * Vector3(x, 0.018, 0.155), 0.020, 0.02, _steel(), false, on.basis, -1.0, 14)
+		k.pipe(on * Vector3(x, 0.02, 0.155), on * Vector3(x, 0.062, 0.155 + (-0.030 if marked else 0.030)), 0.007, _steel())
 
 static func _seats(k: Kit) -> void:
 	for i in 3:

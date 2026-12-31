@@ -292,6 +292,13 @@ func _clear_world() -> void:
 	radar_holder = 0
 	frozen = false
 	cold = null
+	remains = {}
+	carried = {}
+	in_tank = 0
+	tank_left = 0.0
+	grown = {}
+	_own_dots = PackedVector3Array()
+	_away = false
 
 @rpc("authority", "call_local", "reliable")
 func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1) -> void:
@@ -312,6 +319,8 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1)
 	randomize()
 	if facility.ranging:
 		facility.ranging.game = self
+	if facility.clone_lab:
+		facility.clone_lab.game = self
 	# You start at the locked exit, so you know what you have to get back to.
 	for i in ids.size():
 		var p := Player.new()
@@ -500,6 +509,7 @@ func _process(dt: float) -> void:
 	message_left = maxf(0.0, message_left - dt)
 	overload_left = maxf(0.0, overload_left - dt)
 	_run_tracker(dt)
+	_run_tank(dt)
 	_warn_of_threat()
 	if not player.alive or player.escaped:
 		_spectate(dt)
@@ -574,6 +584,9 @@ func watch(who: Player) -> void:
 	watched = who
 	lost_sight = 0.0
 	who.body_mesh.visible = false
+	if not _away:
+		_away = true
+		_own_dots = player.lidar.kept()
 	player.cam.global_transform = who.cam.global_transform
 	player.lidar.load_dots(record.others.get(who.peer_id, PackedVector3Array()))
 
@@ -851,7 +864,7 @@ func _panel_down(index: int, smashed: bool) -> void:
 		return
 	escaping = true
 	facility.open_exit()
-	player.lidar.forget(facility.exit_opening())
+	_forget_dots(facility.exit_opening())
 	cues.lifted()
 	for s in facility.speakers:
 		s.set_on(true)
@@ -910,7 +923,7 @@ func move_door(index: int, closed: bool) -> bool:
 func _door_moved(index: int, closed: bool) -> void:
 	var d := facility.blast_doors[index]
 	facility.set_blast_door(index, closed)
-	player.lidar.forget(d.opening())
+	_forget_dots(d.opening())
 	Sfx.play_at("blast_door", world, d.global_position, 4.0, 50.0)
 
 func entity_hit_door(index: int) -> void:
@@ -1143,6 +1156,199 @@ func _gear_fault(kind: String) -> void:
 	else:
 		player.lidar.corrupt(Tuning.LIDAR_CORRUPT_DOTS * 2)
 
+# --- Growing a teammate again ---
+# Co-op only. Whoever is caught lies where they fell. Somebody can carry what is left of
+# them to the cloning chamber, and the tank there makes them again: quickly, and so
+# loudly that the entity comes. The host decides; everybody counts along.
+
+var remains := {} ## peer id of somebody caught -> their Remains, while those lie about
+var carried := {} ## peer id -> whose remains they have with them
+var in_tank := 0 ## peer id of whoever is growing, or 0
+var tank_left := 0.0 ## seconds until they step out
+var tank_whole := 1.0 ## and how many it takes in all
+var grown := {} ## peer id -> how many times they have been through it
+var _tank_noise := 0.0
+var _own_dots := PackedVector3Array() ## what our own lidar had drawn, while we look at others' dots
+var _away := false ## we do
+
+## They lie there as they fell, or in a sack.
+func _lay_remains(id: int, pos: Vector3, bagged: bool) -> void:
+	var r := Remains.new()
+	r.game = self
+	r.id = id
+	r.bagged = bagged
+	remains[id] = r
+	world.add_child(r)
+	r.position = pos * Vector3(1, 0, 1) + Vector3.UP * Remains.UP
+	r.rotation.y = pos.x * 7.0
+
+func request_remains(id: int) -> void:
+	_remains_wanted.rpc_id(1, id)
+
+@rpc("any_peer", "call_local", "reliable")
+func _remains_wanted(id: int) -> void:
+	take_remains(players.get(multiplayer.get_remote_sender_id()), id)
+
+## Host only, like the next two.
+func take_remains(p: Player, id: int) -> void:
+	var r: Remains = remains.get(id)
+	if state == State.PLAY and r and p in living() and not carried.has(p.peer_id) and r.can_go() and p.global_position.distance_to(r.global_position) < 4.0:
+		_remains_taken.rpc(id, p.peer_id)
+
+## This player is out of the run: what they carried stays where they were, or just
+## inside the hatch if they got out with it.
+func _drop_remains(p: Player) -> void:
+	if state != State.PLAY or not carried.has(p.peer_id):
+		return
+	var from := (facility.cell_pos(facility.exit_cell) if p.escaped else p.global_position) * Vector3(1, 0, 1)
+	var pos := from
+	var space := get_world_3d().direct_space_state
+	for i in 8: # beside their own body, not under it
+		var way := Vector3.RIGHT.rotated(Vector3.UP, p.global_rotation.y + i * TAU / 8.0)
+		if space.intersect_ray(PhysicsRayQueryParameters3D.create(from + Vector3.UP * 0.3, from + Vector3.UP * 0.3 + way * 1.2, 1)).is_empty():
+			pos = from + way * 0.8
+			break
+	_remains_dropped.rpc(p.peer_id, pos)
+
+@rpc("authority", "call_local", "reliable")
+func _remains_taken(id: int, by: int) -> void:
+	var r: Remains = remains.get(id)
+	var p: Player = players.get(id)
+	if r == null or p == null:
+		return
+	if not r.bagged:
+		var at := r.global_position * Vector3(1, 0, 1)
+		facility._flat(at + Vector3.UP * 0.006, 0.8, Remains.stain(), false)
+		_forget_dots(AABB(at + Vector3(-1.1, 0.03, -1.1), Vector3(2.2, 0.5, 2.2)))
+		p.thief.taken()
+	remains.erase(id)
+	r.queue_free()
+	carried[by] = id
+	if by == player.peer_id:
+		Sfx.play("pickup", -8.0, 0.7)
+
+@rpc("authority", "call_local", "reliable")
+func _remains_dropped(by: int, pos: Vector3) -> void:
+	if carried.has(by):
+		_lay_remains(carried[by], pos, true)
+		carried.erase(by)
+
+## What the control in the cloning chamber offers this player; "" for nothing.
+func clone_prompt() -> String:
+	if state != State.PLAY or in_tank != 0 or player not in living() or not carried.has(player.peer_id):
+		return ""
+	return "[%s] PUT THEM IN" % Settings.key("interact")
+
+## Put the remains you are carrying into the machine.
+func request_clone() -> void:
+	_clone_wanted.rpc_id(1)
+
+@rpc("any_peer", "call_local", "reliable")
+func _clone_wanted() -> void:
+	feed_tank(players.get(multiplayer.get_remote_sender_id()))
+
+func feed_tank(p: Player) -> void:
+	if state != State.PLAY or in_tank != 0 or p not in living() or not carried.has(p.peer_id) or not _at_tank(p):
+		return
+	var id: int = carried[p.peer_id]
+	_tank_noise = 0.0
+	_clone_begins.rpc(p.peer_id, id, Tuning.CLONE_TIME + Tuning.CLONE_TIME_MORE * grown.get(id, 0))
+
+## Within reach of its control, wherever the machine has that.
+func _at_tank(p: Player) -> bool:
+	var lab := facility.clone_lab
+	if lab == null:
+		return false
+	for n: Node3D in get_tree().get_nodes_in_group("interactable"):
+		if (n == lab or lab.is_ancestor_of(n)) and p.global_position.distance_to(n.global_position * Vector3(1, 0, 1)) < 4.0:
+			return true
+	return false
+
+@rpc("authority", "call_local", "reliable")
+func _clone_begins(by: int, id: int, seconds: float) -> void:
+	if not players.has(id):
+		return
+	carried.erase(by)
+	in_tank = id
+	tank_left = seconds
+	tank_whole = seconds
+	facility.clone_lab.begin(players[id].number, seconds)
+
+func _run_tank(dt: float) -> void:
+	for p in living():
+		p.safe = maxf(0.0, p.safe - dt)
+	if in_tank == 0:
+		return
+	tank_left = maxf(0.0, tank_left - dt)
+	if not multiplayer.is_server():
+		return
+	_tank_noise -= dt
+	if _tank_noise <= 0.0:
+		_tank_noise = Tuning.CLONE_NOISE_EVERY
+		NoiseBus.emit_noise(facility.to_global(facility.clone_lab.out_spot), Tuning.NOISE_CLONE)
+	if tank_left <= 0.0:
+		_clone_steps_out.rpc(in_tank)
+
+@rpc("authority", "call_local", "reliable")
+func _clone_steps_out(id: int) -> void:
+	var p: Player = players.get(id)
+	if in_tank != id or p == null:
+		return
+	var lab := facility.clone_lab
+	in_tank = 0
+	tank_left = 0.0
+	grown[id] = grown.get(id, 0) + 1
+	p.grow_back(facility.to_global(lab.out_spot), facility.global_rotation.y + lab.out_yaw)
+	record.back(p, run_time)
+	lab.done()
+	if p == player:
+		_own_eyes()
+	else:
+		say("PLAYER %d BACK" % p.number)
+
+## Alive again: nothing is left of dying, or of looking through somebody else's eyes.
+func _own_eyes() -> void:
+	if watched and is_instance_valid(watched):
+		watched.body_mesh.visible = true
+	watched = null
+	lost_sight = 0.0
+	dead_for = 0.0
+	kill_clock = -1.0
+	if is_instance_valid(kill_lamp):
+		kill_lamp.queue_free()
+	dread = 0.0
+	jolt = 0.0
+	heartbeat = 0.0
+	message_left = 0.0
+	if _away:
+		player.lidar.load_dots(_own_dots)
+		player.lidar.wash_away() # it may have rained since
+		_away = false
+		_own_dots = PackedVector3Array()
+
+## Something has moved: the dots on it are wrong now, also those put aside.
+func _forget_dots(box: AABB) -> void:
+	player.lidar.forget(box)
+	if _away:
+		_own_dots = PackedVector3Array(Array(_own_dots).filter(func(p: Vector3) -> bool: return not box.has_point(p)))
+
+## Whoever this was has left the game, and so has what was left of them.
+func _clear_remains(id: int) -> void:
+	if remains.has(id):
+		remains[id].queue_free()
+		remains.erase(id)
+	for by: int in carried.keys():
+		if carried[by] == id or by == id:
+			carried.erase(by)
+	if in_tank == id:
+		_empty_tank()
+
+func _empty_tank() -> void:
+	if in_tank != 0:
+		in_tank = 0
+		tank_left = 0.0
+		facility.clone_lab.cancel()
+
 # --- Dying, escaping, leaving ---
 
 func catch_player(p: Player) -> void:
@@ -1151,6 +1357,7 @@ func catch_player(p: Player) -> void:
 		return
 	_lose_tracker(p)
 	_empty_dock(p)
+	_drop_remains(p)
 	_player_caught.rpc(p.peer_id)
 	_check_over()
 
@@ -1162,6 +1369,8 @@ func _player_caught(id: int) -> void:
 	record.gone(p, false, run_time)
 	p.alive = false
 	p.remove_from_play()
+	if co_op() and facility.clone_lab:
+		_lay_remains(id, p.global_position, false)
 	if p != player:
 		say("PLAYER %d DOWN" % p.number)
 		return
@@ -1323,6 +1532,7 @@ func _player_out() -> void:
 		say("PLAYER %d OUT" % p.number)
 	if multiplayer.is_server():
 		_empty_dock(p)
+		_drop_remains(p)
 		_check_over()
 
 func _on_peer_left(id: int) -> void:
@@ -1331,6 +1541,7 @@ func _on_peer_left(id: int) -> void:
 		return
 	_lose_tracker(p)
 	_empty_dock(p)
+	_drop_remains(p)
 	_player_gone.rpc(id)
 	_check_over()
 
@@ -1341,6 +1552,7 @@ func _player_gone(id: int) -> void:
 		say("PLAYER %d DISCONNECTED" % p.number)
 		if watched == p:
 			watched = null
+		_clear_remains(id)
 		p.remove_from_play()
 		players.erase(id)
 		p.queue_free()
@@ -1358,6 +1570,7 @@ func _finish(won: bool) -> void:
 	hack.close()
 	board.close()
 	hud.end_time = 0.0
+	_empty_tank()
 	parting = player.cam.global_transform
 	if not player.escaped or watched: # you did not make it, or went back in to watch the others
 		parting = Transform3D(Basis(Vector3.UP, PI), facility.outside.global_position + Vector3(0, 1.6, Outside.TUNNEL + 1.0))

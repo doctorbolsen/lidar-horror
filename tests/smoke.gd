@@ -404,7 +404,7 @@ func _maps() -> void:
 			print("  bad map: connected %s, offices %s" % [connected, offices])
 		if i < 12:
 			for n: Node3D in get_tree().get_nodes_in_group("interactable"):
-				if n is BlastDoor:
+				if n is BlastDoor or n is CloneLab.Intake: # which has nothing to offer when alone; see part_cloning.gd
 					continue
 				g.player.global_position = f.cell_pos(f.cell_of(n.global_position))
 				g.player.look_at(Vector3(n.global_position.x, 0, n.global_position.z))
@@ -497,7 +497,7 @@ func _building() -> void:
 		# Scenery gives no light; no strip can shine as far as another room
 		for m: MeshInstance3D in f.find_children("*", "MeshInstance3D", true, false):
 			var owner_node := m.get_parent()
-			if owner_node is SecurityBoard or owner_node is Panel3D or owner_node is Battery or f.outside.is_ancestor_of(m) or f.beacons.is_ancestor_of(m) or f.ranging.is_ancestor_of(m) or owner_node == f:
+			if owner_node is SecurityBoard or owner_node is Panel3D or owner_node is Battery or f.outside.is_ancestor_of(m) or f.beacons.is_ancestor_of(m) or f.ranging.is_ancestor_of(m) or f.clone_lab.is_ancestor_of(m) or owner_node == f:
 				continue
 			for s in m.mesh.get_surface_count():
 				var mat := m.material_override if m.material_override else m.mesh.surface_get_material(s)
@@ -513,7 +513,7 @@ func _building() -> void:
 						spill += 1
 	check(ok, "20 maps: the chamber and its deck can be reached and walked, the tracker taken")
 	check(outlets >= 3, "the deck sometimes has its own way out (%d doors in 20 maps)" % outlets)
-	check(behind < on_skin / 100 and on_skin > 6000, "dots land on tunnel linings and battered walls (%d, and %d on bare wall)" % [on_skin, behind])
+	check(behind < on_skin / 100 and on_skin > 6000, "dots land on tunnel linings and clad walls (%d, and %d on bare wall)" % [on_skin, behind])
 	check(glowing == 0, "no scenery is switched on")
 	check(spill == 0, "light strips end before the next room")
 
@@ -647,6 +647,7 @@ func _entity() -> void:
 	g.player.set_physics_process(false)
 	var near: Speaker = f.speakers.filter(func(s: Speaker) -> bool: return s.near_panel)[0]
 	var panel: Panel3D = f.panels.filter(func(p: Panel3D) -> bool: return f.cell_of(p.global_position) == f.cell_of(near.global_position))[0]
+	g.unseen = true # it may be put down right beside the player
 	g.monster.global_position = _cell_at(near.global_position, 24.0)
 	g.request_speaker(near.index, true)
 	await frames(2)

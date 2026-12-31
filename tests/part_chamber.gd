@@ -50,7 +50,7 @@ static func run(t: Node) -> void:
 	t.check(sealed, "24 maps: the vault has its one doorway, and never a blast door in it")
 	t.check(clear, "the way out of it and round it is clear")
 	t.check(taken, "the tracker can be taken from inside")
-	t.check(sides.size() >= 6, "facing every way, broken on either side (%d of 8)" % sides.size())
+	t.check(sides.size() >= 6, "facing every way, patched on either side (%d of 8)" % sides.size())
 	await _leaves(t)
 	await _dots(t)
 	var same := []
@@ -66,7 +66,7 @@ static func run(t: Node) -> void:
 		same.append(hash(points))
 		f.free()
 		randf()
-	t.check(same[0] == same[1], "the same seed breaks it the same way")
+	t.check(same[0] == same[1], "the same seed builds it the same way")
 
 ## It walks out by itself, on its feet through the doorway, touching nothing solid.
 static func _leaves(t: Node) -> void:
@@ -96,7 +96,8 @@ static func _leaves(t: Node) -> void:
 		out = out and left
 	t.check(out and not touched, "the entity finds its way out of it, through nothing solid")
 
-## The lidar draws the wall, the frame inside it, and the door by the window.
+## The lidar draws the wall, the frame inside it, both halves of the door, and the
+## steel people; and from the deck it goes through the glass, as far as the vault.
 static func _dots(t: Node) -> void:
 	await t.fresh()
 	var g: Game = t.g
@@ -107,8 +108,8 @@ static func _dots(t: Node) -> void:
 	var out := Vector3(f.deck_way.x, 0, f.deck_way.y)
 	var at := Transform3D(Basis(Vector3.UP.cross(out), Vector3.UP, out), f.cell_pos(f.lair))
 	var lidar := g.player.lidar
-	var on := [0, 0, 0]
-	for look: Array in [[Vector3(0, 0, 5), Vector3.ZERO], [Vector3(0, 0, 3.6), Vector3(-2, 0, 5)], [Vector3(0, 0, 3.6), Vector3(2, 0, 5)]]:
+	var on := [0, 0, 0, 0, 0, 0]
+	for look: Array in [[Vector3(0, 0, 4.9), Vector3.ZERO], [Vector3(0, 0, 4.4), Vector3(2.7, 0, 3.0)], [Vector3(0, 0, 4.4), Vector3(-2.7, 0, 3.0)], [Vector3(0, 0, 3.0), Vector3(-1.45, 0, 5.2)], [Vector3(0, 0, 3.0), Vector3(1.45, 0, 5.2)], [Vector3(0, 0, 8.4), Vector3.ZERO]]:
 		g.player.global_position = at * look[0]
 		g.player.look_at(at * look[1])
 		await t.frames(1)
@@ -119,10 +120,15 @@ static func _dots(t: Node) -> void:
 			lidar._fire()
 		for d in lidar.pos.slice(0, lidar.count):
 			var p := at.affine_inverse() * d
-			if absf(p.x) < 2.7 and p.z > 2.2 and p.z < 2.75:
+			if look[0].z > 6.0:
+				on[5] += int(p.z < 3.6)
+			elif absf(p.x) < 1.7 and p.z > 2.2 and p.z < 2.55:
 				on[0] += 1
 			elif absf(p.x) < 1.3 and p.z < -0.8 and p.z > -1.6:
 				on[1] += 1
-			elif absf(p.x) > 0.6 and absf(p.x) < 3.5 and p.z > 4.3 and p.z < 5.75 and p.y > 0.3:
-				on[2] += 1
-	t.check(on[0] > 300 and on[1] > 40 and on[2] > 150, "the lidar draws the wall, the frame and the door (%d, %d, %d)" % on)
+			elif absf(p.x) > 1.75 and absf(p.x) < 3.5 and p.z > 2.65 and p.z < 3.6 and p.y > 0.3 and p.y < 2.65:
+				on[2 if p.x > 0.0 else 3] += 1
+			elif absf(absf(p.x) - 1.43) < 0.4 and absf(p.z - Chamber.RANGE) < 0.3 and p.y > 0.1 and p.y < 2.0:
+				on[4] += 1
+	t.check(on[0] > 200 and on[1] > 40 and mini(on[2], on[3]) > 150 and on[4] > 100, "the lidar draws the wall, the frame, both halves of the door and the targets (%s)" % [on.slice(0, 5)])
+	t.check(on[5] > 150, "and goes through the deck's glass (%d)" % on[5])

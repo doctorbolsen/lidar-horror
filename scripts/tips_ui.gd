@@ -8,7 +8,7 @@ const CARDS := [
 	["tool_radar", "RADAR", "Hold {use_tool}: sweep, 32 m. Marks whatever has a pulse or a motor.", "Does not tell them apart. Takes wall batteries.", Color(1.0, 0.4, 0.35)],
 	["tool_flash", "EMERGENCY BYPASS BOARD", "Press {use_tool}: all lamps and sirens, 5 seconds. Stuns the occupant.", "Provokes it afterwards. Hold {crank} to rewind: 25 seconds, loud.", Color(1.0, 0.65, 0.25)],
 	["tool_tracker", "TRACKER", "Kept in the containment chamber. Press {use_tool}: sounds the occupant's collar for 5 seconds.", "Three charges. Provokes it.", Color(0.62, 0.95, 0.35)],
-	["tool_pinger", "PINGER", "Press {use_tool}: marks all other personnel.", "Every unit sounds at once. Audible.", Color(0.45, 0.7, 1.0)],
+	["tool_pinger", "PINGER", "Press {use_tool}: marks the rest of your crew.", "Every unit sounds at once. Audible.", Color(0.45, 0.7, 1.0)],
 ]
 const CO_OP_TIME := 14.0 ## seconds a card stays up in co-op
 

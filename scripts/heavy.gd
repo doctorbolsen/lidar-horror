@@ -374,32 +374,21 @@ static func _unit(k: Kit) -> void:
 		k.cyl(Vector3(1.15, y, 0.14), 0.135, 0.07, iron(), false, Basis(), -1.0, 14)
 	k.pipe(Vector3(0.66, 1.0, 0.14), Vector3(1.15, 1.0, 0.14), 0.06, iron())
 
-## Cladding torn away: bare concrete, bent bars, and claw marks to the bone.
+## A sheet of cladding taken down for work on the wall: its frame, bare concrete and bars.
 static func _scar(k: Kit, rng: RandomNumberGenerator) -> void:
-	var hole: Array[Vector3] = []
 	var middle := Vector3(-0.1, 1.45, 0.012)
-	for i in 34: # a ragged patch, roughly the shape of the sheets that came off
-		var a := i * TAU / 34
-		var square := minf(1.0 / maxf(absf(cos(a)), 0.01), 1.0 / maxf(absf(sin(a)), 0.01))
-		hole.append(middle + Vector3(cos(a) * 1.12, sin(a) * 0.98, 0) * lerpf(1.0, square, 0.75) * rng.randf_range(0.78, 1.08))
-	for i in 34:
-		var a := hole[i]
-		var b := hole[(i + 1) % 34]
-		k.shard(middle, a, b, concrete())
-		if rng.randf() < 0.6: # the edge of the sheet curls out
-			k.shard(a, b, (a + b) / 2 + (middle - (a + b) / 2) * 0.12 + Vector3(0, 0, rng.randf_range(0.03, 0.11)), steel())
+	k.box(middle, Vector3(2.3, 2.0, 0.024), concrete(), false, Basis(), 0.0)
+	for side: float in [-1.0, 1.0]:
+		k.box(middle + Vector3(side * 1.17, 0, 0.015), Vector3(0.07, 2.14, 0.05), steel(), false, Basis(), 0.004)
+		k.box(middle + Vector3(0, side * 1.035, 0.015), Vector3(2.27, 0.07, 0.05), steel(), false, Basis(), 0.004)
+		for i in 5: # the bolts that held it, most of them put back in their holes
+			if rng.randf() < 0.75:
+				k.cyl(middle + Vector3(side * 1.17, -0.88 + i * 0.44, 0.045), 0.02, 0.025, iron(), false, Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
 	for i in 4:
 		var x := -0.7 + i * 0.38
 		k.pipe(Vector3(x, 0.75, 0.03), Vector3(x + rng.randf_range(-0.08, 0.08), 2.15, 0.04), 0.011, iron())
 	for y: float in [1.1, 1.75]:
 		k.pipe(Vector3(-0.85, y, 0.05), Vector3(0.7, y + 0.06, 0.05), 0.011, iron())
-	var black := Looks.paint(Color(0.006, 0.005, 0.005), 0.9)
-	for set_of in 2: # four claws, dragged down and across
-		var from := Vector3(-1.3 + set_of * 1.35, 2.35 - set_of * 0.3, 0.018)
-		for claw in 4:
-			var long := rng.randf_range(0.9, 1.4)
-			var way := Vector3(0.32, -1.0, 0).normalized()
-			k.box(from + Vector3(claw * 0.11, claw % 2 * 0.07, 0) + way * long / 2, Vector3(0.028, long, 0.01), black, false, Basis(Vector3.BACK, 0.31), 0.0)
 
 ## A bare slab of the original wall. Facility paints the sector on it.
 static func _slab(k: Kit) -> void:

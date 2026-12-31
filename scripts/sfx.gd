@@ -14,7 +14,8 @@ const CHANNEL := {
 		"ice_crackle", "smack1", "smack2", "smack3", "smack4"],
 	"facility": ["hum", "siren", "buzzer", "power_down", "power_dip", "smash", "spray", "hiss", "radio", "airlock", "blast_door", "door_hit", "breaker", "flicker",
 		"fluoro", "hatch_groan", "hatch_slam", "klaxon", "bolt", "plate", "relay", "pipe_hammer", "vent_fail", "coolant_blast",
-		"dock", "projector_start", "projector_fan", "lamp_strike", "projector_stop"],
+		"dock", "projector_start", "projector_fan", "lamp_strike", "projector_stop",
+		"clone_start", "clone_run", "clone_drain", "clone_open"],
 	"interface": ["key"],
 	"music": ["title"],
 }

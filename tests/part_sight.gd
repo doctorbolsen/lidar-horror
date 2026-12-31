@@ -15,7 +15,9 @@ static func run(t: Node) -> void:
 		var before := {}
 		for n in s._things:
 			if is_instance_valid(n) and not f.outside.is_ancestor_of(n) and not f.beacons.is_ancestor_of(n):
-				before[n] = [n.global_transform, n.visible]
+				before[n] = [n.global_transform, n is Light3D or n.visible] # lamps come and go with the view
+		var strips := f.find_children("*", "AreaLight3D", true, false)
+		t.check(not strips.is_empty() and strips.all(func(l: Node) -> bool: return s._things.has(l)), "the strips in the offices are only lit where they can be seen")
 		var space := f.get_world_3d().direct_space_state
 		for i in 25:
 			var c := f.random_cell()
@@ -33,6 +35,8 @@ static func run(t: Node) -> void:
 				if hit:
 					looks += 1
 					var p: Vector3 = hit.position - way * 0.25 # not inside the wall it met
+					if floori(p.z / Facility.CELL) > f.exit_cell.y: # past the hatch it goes by whether that is in view
+						continue
 					if not s.seen.has(Sight._id(Vector2i(floori(p.x / Facility.CELL), floori(p.z / Facility.CELL)))):
 						missed += 1
 						if missed < 4:
@@ -44,7 +48,7 @@ static func run(t: Node) -> void:
 		f.open_exit()
 		await t.frames(240)
 		for n: Variant in before:
-			if not is_instance_valid(n) or n.global_transform != before[n][0] or n.visible != before[n][1]:
+			if not is_instance_valid(n) or n.global_transform != before[n][0] or (n is Light3D or n.visible) != before[n][1]:
 				moved += 1
 				if moved < 4:
 					print("  changed: ", n.get_path() if is_instance_valid(n) else "one was removed")

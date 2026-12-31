@@ -60,9 +60,9 @@ func _ready() -> void:
 	Kit.fit(self, k.mesh(), k.solids)
 
 func _process(_dt: float) -> void:
-	var ms := Time.get_ticks_msec()
+	# The lockdown has put everything out but one
 	for i in lamps.size():
-		var on := (ms / (230 + i * 90)) % 3 == 0
+		var on := i == 0 and Time.get_ticks_msec() % 3000 < 400
 		var col := Color(0.5, 0.06, 0.03) if i % 3 == 0 else Color(0.08, 0.4, 0.3)
 		lamps[i].albedo_color = col if on else col * 0.12
 

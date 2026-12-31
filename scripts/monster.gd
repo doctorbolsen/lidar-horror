@@ -155,7 +155,7 @@ func _on_speaker(s: Speaker) -> void:
 func look() -> Player:
 	var best: Player = null
 	for p in game.living():
-		if p == game.player and (game.unseen or game.kill_clock >= 0.0):
+		if p.safe > 0.0 or p == game.player and (game.unseen or game.kill_clock >= 0.0):
 			continue
 		if can_see(p) and (best == null or global_position.distance_to(p.global_position) < global_position.distance_to(best.global_position)):
 			best = p
@@ -210,7 +210,7 @@ func _sense(dt: float) -> Player:
 			game.world_sound("click" if angry else "clicks", mouth_pos(), -5.0 if angry else -14.0, 16.0 if angry else 9.0, randf_range(0.88, 1.12))
 		return found
 	for p in game.living():
-		if p == game.player and (game.unseen or game.kill_clock >= 0.0):
+		if p.safe > 0.0 or p == game.player and (game.unseen or game.kill_clock >= 0.0):
 			continue
 		if global_position.distance_to(p.global_position) < Tuning.CLOSE_TOUCH and _clear_to(p):
 			return p

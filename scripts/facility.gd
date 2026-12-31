@@ -15,11 +15,11 @@ const DOOR_W := 2.0
 const DOOR_H := 2.65
 const DIRS: Array[Vector2i] = [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT, Vector2i.UP]
 
-enum Kind { SECURITY, STORAGE, SERVERS, LAB, PLANT, SHAFT, CONTAINMENT, COOLANT, GENERATOR, LOBBY, OBSERVATION, ANECHOIC, DEVICES, RANGING }
+enum Kind { SECURITY, STORAGE, SERVERS, LAB, PLANT, SHAFT, CONTAINMENT, COOLANT, GENERATOR, LOBBY, OBSERVATION, ANECHOIC, DEVICES, RANGING, CLONING }
 ## Short names, as printed on the office floor plans.
-const KIND_NAMES: Array[String] = ["SEC", "STO", "SRV", "LAB", "PLT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY", "OBS", "ECHO TEST", "DEV", "LIDAR TEST"]
+const KIND_NAMES: Array[String] = ["SEC", "STO", "SRV", "LAB", "PLT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY", "OBS", "ECHO TEST", "DEV", "LIDAR TEST", "CLONING"]
 ## Painted beside the doors, in full.
-const SIGNS: Array[String] = ["SECURITY", "STORAGE", "SERVERS", "LABORATORY", "PLANT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY", "OBSERVATION", "ACOUSTICS", "DEVICES", "LIDAR TEST"]
+const SIGNS: Array[String] = ["SECURITY", "STORAGE", "SERVERS", "LABORATORY", "PLANT", "SHAFT", "CONTAINMENT", "COOLANT", "GENERATOR", "LOBBY", "OBSERVATION", "ACOUSTICS", "DEVICES", "LIDAR TEST", "CLONING"]
 const WALK_W := 1.6 ## catwalk width
 const PIT := 6.0 ## how far down a shaft goes
 const ROOF := 7.0 ## height of the generator hall
@@ -29,6 +29,7 @@ const TUNNEL_H := 1.95
 const STRIP_REACH := 1.7 ## how far the light strips shine
 const SILL := 0.95 ## bottom and top of the observation window
 const LINTEL := 2.35
+const CLONING_WALK := 8 ## cells from the entity's chamber to the cloning chamber, at most
 ## The generator hall on a 5 x 5 patch: a stem and two diagonal arms.
 const Y_WALK: Array[Vector2i] = [Vector2i(2, 4), Vector2i(2, 3), Vector2i(2, 2), Vector2i(1, 1), Vector2i(0, 0), Vector2i(3, 1), Vector2i(4, 0)]
 const Y_LINKS := [[0, 1], [1, 2], [2, 3], [3, 4], [2, 5], [5, 6]]
@@ -83,9 +84,10 @@ var airlocks: Array[Array] = [] ## [chamber cell, BlastDoor, BlastDoor]
 var lair := Vector2i.ZERO ## where the entity starts
 var tracker_spot := Vector3.ZERO ## where the tracker lies in the entity's chamber
 var deck_way := Vector2i.ZERO ## from the chamber towards its observation deck
-var windows := {} ## edges with a broken window in them, instead of a whole wall
+var windows := {} ## edges with a window in them, instead of a whole wall
+var clone_lab: CloneLab ## the cloning chamber; none on the tutorial map
 var ranging: Ranging ## the lidar test room; none on the tutorial map
-var breach := Vector2i.ZERO ## the cell of the chamber whose ceiling has come down
+var breach := Vector2i.ZERO ## the cell of the chamber whose ceiling was broken through once, and plated over
 var surging := false ## the emergency lighting is being overloaded
 var grate_mat := ShaderMaterial.new()
 var lights_on := false
@@ -121,6 +123,7 @@ func build() -> void:
 	_dress_anechoic()
 	_dress_devices()
 	Ranging.furnish(self)
+	CloneLab.furnish(self)
 	_dress_halls()
 	_place_red_lights()
 	mirror.facility = self
@@ -318,11 +321,11 @@ func _layout() -> bool:
 	for i in rules.offices:
 		if not _add_room(Kind.SECURITY, Vector2i(2, 2) if randf() < 0.5 else Vector2i(3, 2)):
 			return false
-	# The entity's old cell, far from the way out
+	# The entity's chamber, far from the way out
 	if not _add_room(Kind.CONTAINMENT, Vector2i(3, 3)):
 		return false
 	lair = rooms[-1].rect.position + Vector2i.ONE
-	if not _add_deck():
+	if not _add_deck() or not _add_cloning():
 		return false
 	if not _add_room(Kind.COOLANT, [Vector2i(3, 3), Vector2i(4, 3), Vector2i(3, 4)].pick_random()):
 		return false
@@ -344,7 +347,7 @@ func _layout() -> bool:
 			continue
 		if randf() < (0.5 if rooms[i].kind == Kind.SECURITY else 0.9):
 			_extra_door(i)
-		if rooms[i].kind not in [Kind.SECURITY, Kind.RANGING] and randf() < 0.35:
+		if rooms[i].kind not in [Kind.SECURITY, Kind.RANGING, Kind.CLONING] and randf() < 0.35:
 			_extra_door(i)
 	# Every arm of the generator hall has to go on to somewhere.
 	if rooms.size() < rules.rooms or not stubs.all(func(c: Vector2i) -> bool: return ways(c).size() >= 2):
@@ -455,7 +458,7 @@ func _add_room(kind: Kind, room_size: Vector2i) -> bool:
 		if base.y > GH - 4 or room_of.has(n) or voids.has(n):
 			continue
 		var host: int = room_of[base]
-		if host >= 0 and (kind in [Kind.SECURITY, Kind.CONTAINMENT] or rooms[host].kind in [Kind.DEVICES, Kind.SECURITY, Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT, Kind.OBSERVATION, Kind.RANGING]):
+		if host >= 0 and (kind in [Kind.SECURITY, Kind.CONTAINMENT] or rooms[host].kind in [Kind.DEVICES, Kind.SECURITY, Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT, Kind.OBSERVATION, Kind.RANGING, Kind.CLONING]):
 			continue # offices open onto hallways only
 		var rect := _slot(n, d, room_size)
 		var o := rect.position
@@ -606,9 +609,52 @@ func _add_deck() -> bool:
 	if not out.is_empty():
 		var w: Array = out.pick_random()
 		edges[_edge(w[0], w[1])] = true
-	# The ceiling came down in a corner away from the deck.
+	# It once got through the ceiling, in a corner away from the deck.
 	breach = lair - deck_way + line * (1 if randf() < 0.5 else -1)
 	Chamber.seal(self)
+	return true
+
+## Where they tried to make more of it: off a hallway near its chamber, on foot. Every
+## place that fits is looked at, so it only fails if there really is none.
+func _add_cloning() -> bool:
+	var far := {} # hallway cells near the chamber -> steps from it
+	var todo: Array[Vector2i] = []
+	for c in cells:
+		if kind_at(c) in [Kind.CONTAINMENT, Kind.OBSERVATION]:
+			for n in ways(c):
+				if room_of[n] < 0 and not far.has(n):
+					far[n] = 1
+					todo.append(n)
+	var options: Array[Array] = []
+	var nearest := CLONING_WALK
+	while not todo.is_empty():
+		var base: Vector2i = todo.pop_front()
+		if far[base] > mini(nearest + 2, CLONING_WALK):
+			break
+		for n in ways(base):
+			if room_of[n] < 0 and not far.has(n):
+				far[n] = far[base] + 1
+				todo.append(n)
+		if base.y > GH - 4:
+			continue
+		for d in DIRS:
+			for size: Vector2i in [Vector2i(2, 3), Vector2i(3, 2)]:
+				for along in (size.y if d.x != 0 else size.x):
+					var o := base + d - Vector2i(absi(d.y), absi(d.x)) * along
+					if d.x + d.y < 0:
+						o -= Vector2i(absi(d.x), absi(d.y)) * (size - Vector2i.ONE)
+					if _is_free(Rect2i(o, size)):
+						options.append([Rect2i(o, size), base, base + d])
+						nearest = mini(nearest, far[base])
+	if options.is_empty():
+		return false
+	var pick: Array = options.pick_random()
+	var room := Room.new()
+	room.rect = pick[0]
+	room.kind = Kind.CLONING
+	rooms.append(room)
+	_fill(room)
+	edges[_edge(pick[1], pick[2])] = true
 	return true
 
 func _fill(room: Room) -> void:
@@ -719,7 +765,7 @@ func _extra_door(index: int) -> void:
 			if not room_of.has(n) or room_of[n] == index or is_open(c, n) or n.y > GH - 4:
 				continue
 			var other: int = room_of[n]
-			if other >= 0 and (rooms[other].kind in [Kind.DEVICES, Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT, Kind.OBSERVATION, Kind.RANGING] or Kind.SECURITY in [rooms[index].kind, rooms[other].kind]):
+			if other >= 0 and (rooms[other].kind in [Kind.DEVICES, Kind.CONTAINMENT, Kind.GENERATOR, Kind.SHAFT, Kind.OBSERVATION, Kind.RANGING, Kind.CLONING] or Kind.SECURITY in [rooms[index].kind, rooms[other].kind]):
 				continue
 			options.append([c, n])
 	if not options.is_empty():
@@ -859,7 +905,7 @@ func _wall_look(c: Vector2i, n: Vector2i) -> Material:
 	var kinds := [_space(c), _space(n)]
 	if kinds.has(Kind.COOLANT):
 		return cold_mat
-	for k: int in [Kind.SHAFT, Kind.PLANT, Kind.CONTAINMENT, Kind.OBSERVATION]:
+	for k: int in [Kind.SHAFT, Kind.PLANT, Kind.CONTAINMENT, Kind.OBSERVATION, Kind.CLONING]:
 		if kinds.has(k):
 			return wall_mat
 	return panel_mat
@@ -1176,7 +1222,7 @@ func _add_speaker(c: Vector2i, near_panel: bool) -> void:
 
 func _populate() -> void:
 	for c in cells:
-		if kind_at(c) in [Kind.DEVICES, Kind.SHAFT, Kind.CONTAINMENT, Kind.GENERATOR, Kind.COOLANT, Kind.OBSERVATION, Kind.ANECHOIC, Kind.RANGING]:
+		if kind_at(c) in [Kind.DEVICES, Kind.SHAFT, Kind.CONTAINMENT, Kind.GENERATOR, Kind.COOLANT, Kind.OBSERVATION, Kind.ANECHOIC, Kind.RANGING, Kind.CLONING]:
 			taken[c] = true
 	var puzzles := HackUI.Kind.values()
 	puzzles.shuffle()
@@ -1377,14 +1423,8 @@ func _dress_halls() -> void:
 			_stand(kind, c, i, randi() % 2)
 			if kind == "slab":
 				_sector(c, walls[i])
-		if c.y < GH - 4 and randf() < 0.07: # somebody was dragged away
-			_flat(cell_pos(c) + Vector3(randf_range(-0.5, 0.5), 0.004, randf_range(-0.5, 0.5)), 1.0, Heavy.smear(), false)
-			var ran: Vector2i = ways(c).pick_random() - c
-			var mark := get_child(-1) as Node3D
-			mark.rotation.y = atan2(ran.x, ran.y) + randf_range(-0.2, 0.2)
-			mark.scale = Vector3(0.6, 1, 1.9)
-	for c in cells: # ceiling lamps, long dead
-		if not tunnels.has(c) and not is_catwalk(kind_at(c)) and kind_at(c) not in [Kind.CONTAINMENT, Kind.ANECHOIC, Kind.RANGING]:
+	for c in cells: # ceiling lamps, all out
+		if not tunnels.has(c) and not is_catwalk(kind_at(c)) and kind_at(c) not in [Kind.CONTAINMENT, Kind.ANECHOIC, Kind.RANGING, Kind.CLONING]:
 			# Most still hang straight. Near the exit they all do.
 			var lamp := Furniture.make("ceiling" if c.y > GH - 4 or randf() < 0.6 else ["lamp_down", "lamp_gone"].pick_random())
 			_shadowless(lamp) # flat against the ceiling: nothing is lit from above it
@@ -1505,7 +1545,7 @@ func _coolant_mains(room: Room) -> void:
 				k.cyl(Vector3(a.x + 1.0 + j * 2.0 + i * 0.2, a.y, a.z), r + 0.05, 0.06, Heavy.iron(), false, Heavy.SIDE, -1.0, 14)
 	_put(k, Vector3.ZERO)
 
-## Foam wedges on every wall, and a chair that somebody was made to sit in.
+## Foam wedges on every wall, and a chair with microphones pointed at it.
 func _dress_anechoic() -> void:
 	var foam := Looks.paint(Color(0.06, 0.063, 0.07), 0.95)
 	for i in rooms.size():
@@ -1565,6 +1605,8 @@ func _place_red_lights() -> void:
 	sight.fac = self
 	add_child(sight)
 	for l: Light3D in beacons.find_children("*", "Light3D", true, false):
+		sight.watch(l)
+	for l: Light3D in find_children("*", "AreaLight3D", true, false): # these cost the most by far
 		sight.watch(l)
 	sight.watch_meshes([outside, beacons, ranging, door])
 	if outside:

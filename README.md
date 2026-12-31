@@ -2,6 +2,9 @@
 
 First-person horror stealth in total darkness. Made with Godot 4.8.
 
+You are thieves, here for an experimental lidar. You picked a night when nobody would be
+in. Lift it off its cradle and the building locks itself down, and you are not alone in it.
+
 ## Playing
 
 Download the version for your computer from the Releases page, unzip it and run it.
@@ -46,6 +49,14 @@ You can tell each other apart: player 1 has a hood up and a skull over the mouth
 player 2 a beanie, a respirator and a denim vest, player 3 a long coat and headphones,
 and player 4 dyed hair, a gas mask and a skateboard. The lidar draws their shapes too.
 Whoever is caught is left lying there.
+
+They need not stay dead. Take their remains (E), one teammate at a time, carry them to the
+cloning chamber and put them in the tank. After 45 seconds they step out, and 15 more for
+each time they have been through it before. You need not wait there, and may not want to:
+the tank is loud enough to bring the entity from far away. They come out with their old
+dots but a nearly empty lidar, and the entity does not notice them for six seconds. If
+whoever carries the remains is caught, leaves or gets out, the remains stay behind. The
+run still ends when nobody is left alive inside, even with somebody in the tank.
 
 ## Difficulty
 
@@ -144,12 +155,26 @@ panels and office desks. It uses its battery slowly, about two minutes from full
 you pick up meanwhile still goes into it. Either works without the other, and in co-op two
 people can each put in one.
 
+## The cloning chamber
+
+A few steps from the entity's own chamber they tried to make more of it. The tanks along
+the walls show how far they got. The big one in the middle still works, on people: in
+co-op a teammate can be grown again there from what is left of them. The remains go into
+the intake beside it, a dim amber lamp in the dark. Its pump is very loud for as long as
+it runs, and the light of the tank shows through the doorway. Then it drains, the glass
+swings aside, and they step out. There is a way in that does not lead through the
+entity's chamber, and usually a second one.
+
 ## Panels and offices
 
 The security offices (two on hard, otherwise one) share the speakers and blast doors. Most panels
 have a speaker beside them, so the entity can be lured into smashing them. One panel
 (two on hard) is nowhere near a speaker, and the entity cannot break it:
 somebody has to hack it.
+
+The lockdown has shut nearly everything down, and the office screen shows what little is
+left: the panels still up, the doors, the speakers and whatever has failed. Its log says
+only what has happened, and some of that was before you came. Every office has the same one.
 
 ## The cold
 
@@ -159,9 +184,21 @@ near it for the rest of the run. The tool in your hands freezes there: it cranks
 or recharges at 0.4 of its speed. Beat it with your hands for five seconds, which is
 loud, or keep out of the cold for thirty.
 
+## The entity's chamber
+
+In the middle of the room stands a steel vault, braced again after each time it nearly
+got out. Tonight it did not have to: the round door stands open, its bolts drawn, and
+the clamps have let go. Look at the lock's box beside the way to the deck. In the vault
+hangs what they put on its head, and outside it the targets they taught it with, which
+the lidar draws as people. The lidar also reaches through the deck's glass.
+
+The old hole in the ceiling is closed with plate, so nothing gets out there. The entity
+cannot crawl on the ceiling in that corner, or on the outside of the vault.
+
 ## The tracker
 
-Its chamber holds the remote for the collar it still wears. Press 4 to hold it and
+In the vault, on the post its collar was charged at, lies the remote for that collar.
+The entity still wears it. Press 4 to hold it and
 click to set the collar off for five seconds, so everyone can hear exactly where
 the entity is. That enrages it, and after three uses it tears the collar off. In
 co-op, a dead player drops the remote. It does nothing once the exit is open.
@@ -189,7 +226,7 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/tuning.gd`: every other balance number (speeds, noise radii, chances, timers)
 - `scripts/game.gd`: menus, networking, winning and losing
 - `scripts/title.gd`, `scripts/intro.gd`: the title screen and the opening scene
-- `scripts/research.gd`: the device room the scene starts in, and the radar and lidar you hold
+- `scripts/research.gd`, `shaders/eyepiece.gdshader`: the device room the scene starts in, the radar and lidar you hold, and the eyepiece that shows the dots
 - `scripts/settings.gd`: saved options, the volume channels and the default keys
 - `scripts/sfx.gd`: playing sounds, and which volume channel each one is on
 - `scripts/cues.gd`, `scripts/lock_sign.gd`: what the building does and shows when something changes, in place of messages
@@ -206,12 +243,16 @@ stops the entity from noticing you. F1 again turns everything off.
 - `tools/make_entity.py`: sculpts the entity into `models/` (needs numpy)
 - `scripts/thief.gd`, `shaders/thief.gdshader`: what the players look like to each other, how they move, what they hold, and how they end
 - `tools/make_thieves.py`: dresses the four of them, one for each player number, into `models/` (needs numpy and scipy, takes about two minutes)
+- `scripts/remains.gd`, `shaders/stain.gdshader`: what is left of a caught teammate; the rules are in `scripts/game.gd`
+- `scripts/chamber.gd`: the entity's vault, the targets, the lock that was tampered with, and the observation deck
 - `scripts/tracker.gd`: the tracker to pick up; its rules are in `scripts/game.gd`
 - `scripts/security_board.gd`, `scripts/board_ui.gd`: the office desk and its screen
 - `scripts/heavy.gd`: heavy plant and raw concrete: coolant tanks, the generator, ribs, cable trays
 - `scripts/reach.gd`: codes, finding games on the network, and getting through routers
 - `scripts/sight.gd`: leaves out lamps and parts of the building that the camera cannot see, for speed
 - `scripts/ranging.gd`, `shaders/ranging_*.gdshader`: the lidar test room, its projector and its picture; who has the cradle is up to `scripts/game.gd`
+- `scripts/clone_lab.gd`, `shaders/vat_*.gdshader`: the cloning chamber, its machine and the failures; who may use it is up to `scripts/game.gd`
+- `tools/make_clones.py`: sculpts what is in its tanks into `models/` (needs numpy)
 - `scripts/frost.gd`, `shaders/frost_view.gdshader`: the burst coolant bay, its gas and its ice
 - `tools/make_frost.py`: grows the frost in `textures/` (needs numpy, scipy and pillow)
 - `scripts/ambience.gd`: background noises, only for show
@@ -225,7 +266,7 @@ stops the entity from noticing you. F1 again turns everything off.
 
 ## Checks
 
-`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session and one that players drop out of.
+`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session, one that players drop out of and one where somebody is caught and grown again.
 A finished build can be tried with `Detection.x86_64 -- --start`, which skips the menu.
 Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.

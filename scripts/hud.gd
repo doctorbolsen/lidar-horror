@@ -165,7 +165,10 @@ func _draw_spectator() -> void:
 	if caught:
 		tag += "  OUT" if who.escaped else "  DOWN"
 	_stamp(tag, 46.0, 24, Style.BLOOD.lightened(0.15) if caught and not who.escaped else Style.BONE)
-	_stamp("OUT" if game.player.escaped else "NO PULSE", 68.0, 13, Style.FADED)
+	if game.in_tank == game.player.peer_id:
+		_growing()
+	else:
+		_stamp("OUT" if game.player.escaped else "NO PULSE", 68.0, 13, Style.FADED)
 	if game.living().size() > 1:
 		var key := Settings.key("tool_swap")
 		var wide := Gauges.cap_width(key, 12)
@@ -173,6 +176,23 @@ func _draw_spectator() -> void:
 		draw_string(Style.HEAD, Vector2((size.x + wide) / 2 - 24, size.y - 30), "NEXT", HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Style.FADED)
 	if game.message_left > 0.0:
 		_message()
+
+## Being made again: a pulse that comes back, and how long it will be.
+func _growing() -> void:
+	var share := 1.0 - game.tank_left / game.tank_whole
+	var wide := 120.0
+	var left := Vector2((size.x - wide) / 2 - 24, 66)
+	var beat := game.run_time * lerpf(0.5, 1.1, share)
+	var trace := PackedVector2Array()
+	for i in 61:
+		var x := i / 60.0
+		trace.append(left + Vector2(x * wide, -Gauges._heart(beat - (1.0 - x) * 2.0) * lerpf(1.5, 11.0, share)))
+	draw_polyline(trace, Color(0, 0, 0, 0.8), 5.0, true)
+	draw_polyline(trace, Color(Style.BONE, 0.75), 1.5, true)
+	var secs := ceili(game.tank_left)
+	var at := left + Vector2(wide + 12, 6)
+	draw_string_outline(Style.DIAL, at, "%d:%02d" % [secs / 60, secs % 60], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, 8, Color.BLACK)
+	draw_string(Style.DIAL, at, "%d:%02d" % [secs / 60, secs % 60], HORIZONTAL_ALIGNMENT_LEFT, -1, 17, Color(Style.BONE, 0.9))
 
 ## Stencilled across the top of the picture.
 func _stamp(s: String, y: float, px: int, col: Color) -> void:

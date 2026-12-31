@@ -173,8 +173,8 @@ func _build_lines(fac: Facility) -> void:
 		var up := Vector3.UP * (0.35 if id == RunLog.IT else 0.45)
 		for i in range(1, pts.size()):
 			var way := pts[i] - pts[i - 1]
-			if way.length() > 6.0 or way.length() < 0.01:
-				continue # carried off, or standing
+			if way.length() > 6.0 or way.length() < 0.01 or i in log.breaks.get(id, []):
+				continue # carried off, standing, or grown again
 			var side := way.cross(Vector3.UP).normalized() * wide
 			quad.call(pts[i - 1] + up, pts[i] + up, side, when[i - 1], when[i], ink * Color(0.6, 0.6, 0.6) if id == RunLog.IT else ink)
 		var ball := SphereMesh.new()
@@ -268,7 +268,7 @@ func where(id: int, time: float) -> Vector3:
 		return pts[0]
 	if i >= pts.size():
 		return pts[-1]
-	if pts[i].distance_to(pts[i - 1]) > 6.0:
+	if pts[i].distance_to(pts[i - 1]) > 6.0 or i in log.breaks.get(id, []):
 		return pts[i - 1]
 	return pts[i - 1].lerp(pts[i], inverse_lerp(when[i - 1], when[i], time) if when[i] > when[i - 1] else 1.0)
 
@@ -295,6 +295,9 @@ func _draw_over() -> void:
 			_mark(p.pos, Color(0.55, 0.55, 0.55) if p.smashed else (Color(0.4, 1.0, 0.75) if p.dead else RED), "smashed" if p.smashed else ("hacked" if p.dead else "panel"))
 	for e in log.ends:
 		if now.x >= e.time and not e.out:
+			if now.x >= e.back: # not the last of them
+				_mark(e.pos + Vector3.UP * 0.5, RED * Color(0.6, 0.6, 0.6), "", true)
+				continue
 			var p: Player = game.players.get(e.id)
 			_mark(e.pos + Vector3.UP * 0.5, RED, "LAST POSITION" if e.id == game.player.peer_id else "PLAYER %d" % (p.number if p else 0), true)
 	var at := Vector2(Style.MARGIN + Style.PAD, 0)

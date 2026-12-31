@@ -65,7 +65,6 @@ static func run(t: Node) -> void:
 		g.tips.close()
 		g.players.erase(2)
 		g.board.open(g.facility.boards[0])
-		g.board.popup_in = 0.0
 		await t.wait(0.6)
 		await snap.call(s + "board")
 		g.board.close()

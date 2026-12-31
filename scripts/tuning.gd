@@ -32,6 +32,10 @@ const NOISE_BOARD := 15.0
 ## The projector in the lidar test room, over and over while it runs.
 const NOISE_PROJECTOR := 20.0
 const PROJECTOR_NOISE_EVERY := 3.5
+## The cloning tank, over and over while somebody grows in it. It is meant to bring the
+## entity from far off, but leaves it time to follow something else in between.
+const NOISE_CLONE := 70.0
+const CLONE_NOISE_EVERY := 7.0
 
 # --- Lidar ---
 const LIDAR_BEAMS_PER_SEC := 110.0
@@ -68,6 +72,15 @@ const PINGER_COOLDOWN := 4.0
 const PINGER_DOT_LIFE := 10.0
 
 const TOOL_SWAP_TIME := 0.8
+
+# --- Growing a caught teammate again (co-op only) ---
+## Seconds in the tank, and how many more for every time they have been in it before.
+const CLONE_TIME := 45.0
+const CLONE_TIME_MORE := 15.0
+## Seconds after stepping out in which the entity does not notice them.
+const CLONE_SAFE := 6.0
+## What is left in the lidar they come out with.
+const CLONE_CHARGE := 0.15
 
 # --- Threat: how dangerous the entity is, from 0 (a new run) to 1 (one panel left) ---
 ## Everything written as Vector2(calm, late) slides from the first number to the

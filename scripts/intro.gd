@@ -1,8 +1,9 @@
 class_name Intro
 extends Node3D
-## The opening: the end of a shift in the device room. The radar says where the
-## lidar was left; you pick it up, and somewhere a panel locks. Then the way home,
-## standing open, and then not. It plays in the building you are about to be locked
+## The opening: you have broken in, and nobody is there. The radar says where the
+## lidar is kept. Beside it is the eyepiece that shows what it sees: you put that on,
+## then take the lidar, and somebody saw to it that somewhere a panel locks. Then the
+## way back out, standing open, and then not. It plays in the building you are about to be locked
 ## in, and stops exactly where the run starts. Everyone in co-op watches their own.
 
 signal done
@@ -11,22 +12,28 @@ signal done
 const RADAR := 1.2 ## the radar comes up
 const BLIP := 3.2 ## and finds it
 const WALK := 4.4 ## over to the bench
-const REACH := 8.7
-const LIFT := 9.7 ## the hand closes on it
-const CUT := 10.8 ## a panel, somewhere else
+const FETCH := 8.6 ## a hand goes out for the eyepiece
+const TAKE := 9.4 ## and has it
+const WEAR := 10.4 ## before your eyes
+const BOOT := 10.5 ## it wakes
+const DOTS := 10.75 ## and draws a few, to show that it can
+const REACH := 11.7 ## now the lidar
+const LIFT := 12.7 ## the hand closes on it
+const SPRING := LIFT + 0.12 ## what it was holding down is let go
+const CUT := 13.8 ## a panel, somewhere else
 const LOCK := CUT + 1.35 ## when its light turns red
-const BACK := 13.0 ## your own eyes again, and every alarm
-const GO := 13.7 ## out of the room
-const SHUT := 16.1 ## when the hatch starts to move
-const SLAM := 18.3
+const BACK := 16.0 ## your own eyes again, and every alarm
+const GO := 16.7 ## out of the room
+const SHUT := 19.1 ## when the hatch starts to move
+const SLAM := 21.3
 const HIT := SLAM + 0.11 ## when you run into it
-const TURN := 20.0
-const DARK := 21.0 ## when the first bank of lights goes
+const TURN := 23.0
+const DARK := 24.0 ## when the first bank of lights goes
 const BANK := 0.24 ## seconds between banks
-const RAISE := 25.4
-const SCAN := 26.0
+const RAISE := 28.4
+const SCAN := 29.0
 const SCAN_TIME := 0.4
-const END := 27.1
+const END := 30.1
 
 const SWEEP := 2.2 ## seconds for the radar to go round
 const KLAXON := 2.1 ## seconds between klaxons
@@ -54,7 +61,10 @@ var starts := {} ## player -> where they stand once it is over
 var waits := {} ## player -> Vector2: metres they are ahead of you in the room, and to the side
 var side := 1.0 ## of the hall the device room is on
 var scanner := Node3D.new()
-var hand := Node3D.new() ## the one that takes the lidar
+var hand := Node3D.new() ## the one that takes the eyepiece, and then the lidar
+var visor := Node3D.new() ## the eyepiece, and what you see through it
+var contact: Node3D ## the switch under the lidar that is none of the facility's
+var telltale: MeshInstance3D ## its lamp
 var radar := Node3D.new()
 var stage := Node3D.new() ## the panel, set up out of sight below the building
 var eye := Camera3D.new() ## and what sees it
@@ -81,6 +91,8 @@ func _ready() -> void:
 	_lights()
 	_scanner()
 	_radar()
+	_eyepiece()
+	_trap()
 	_stage()
 	var others := 0
 	for p: Player in game.players.values():
@@ -98,6 +110,8 @@ func _process(dt: float) -> void:
 	var at := func(when: float) -> bool: return before < when and clock >= when
 	_pose(dt)
 	_hold(at)
+	_wear(at)
+	_spring(at)
 	_panel(at)
 	if at.call(BACK):
 		shock = 0.55
@@ -176,7 +190,7 @@ func finish() -> void:
 	fac.sight.forget(Array(white_lamps, TYPE_NIL, &"", null))
 	_ambient(0.0)
 	game.player.lidar.beam.visible = false
-	for n: Node3D in [scanner, hand, radar]:
+	for n: Node3D in [scanner, hand, radar, visor]:
 		n.queue_free()
 	queue_free()
 	done.emit()
@@ -213,7 +227,7 @@ static func heading(s: float) -> float:
 func _pose(dt: float) -> void:
 	var before := walked
 	var run := distance(clock)
-	var stroll := smoothstep(WALK, REACH - 0.2, clock)
+	var stroll := smoothstep(WALK, FETCH - 0.2, clock)
 	walked = run + stroll * 5.1
 	var about := smoothstep(GO - 0.4, GO + 0.45, clock) # round from the bench to the door
 	var turn := smoothstep(TURN, TURN + 0.75, clock)
@@ -266,7 +280,9 @@ func _look(dt: float, turn: float) -> void:
 	var buckle := smoothstep(0.12, 0.45, since) * (1.0 - smoothstep(0.6, 1.5, since)) # knees go
 	var idle := 1.0 - smoothstep(SCAN, END - 0.1, clock) # still again for the hand-over
 	var reading := smoothstep(RADAR, RADAR + 0.8, clock) * (1.0 - smoothstep(BLIP + 0.4, WALK + 0.7, clock))
-	var bent := smoothstep(REACH - 1.3, REACH, clock) * (1.0 - smoothstep(LIFT + 0.1, LIFT + 0.9, clock))
+	var bent := smoothstep(FETCH - 1.3, FETCH, clock) * (1.0 - smoothstep(LIFT + 0.1, LIFT + 0.9, clock))
+	bent *= 1.0 - 0.4 * smoothstep(TAKE + 0.1, WEAR, clock) * (1.0 - smoothstep(REACH - 0.2, REACH + 0.7, clock)) # head up, to put it on
+	var aside := smoothstep(FETCH - 0.9, FETCH, clock) * (1.0 - smoothstep(TAKE, WEAR, clock)) # looking at what lies on the right
 	var start := smoothstep(BACK, BACK + 0.18, clock) * (1.0 - smoothstep(GO - 0.1, GO + 0.4, clock)) # up at the alarm
 	var rattled := func(a: float, b: float) -> float: return sin(clock * a) * 0.6 + sin(clock * b + 1.3) * 0.4
 	var cam := game.player.cam
@@ -275,7 +291,7 @@ func _look(dt: float, turn: float) -> void:
 	cam.position += Vector3(rattled.call(71.0, 113.0), rattled.call(83.0, 127.0), 0) * (0.10 * hard + 0.012 * rush)
 	cam.rotation.x = (0.035 * sin(clock * 0.8) - 0.03) * idle - 0.035 * rush + land * 0.045 + flung * 0.30 - buckle * 0.20
 	cam.rotation.x += start * 0.20 - reading * 0.20 - bent * 0.36
-	cam.rotation.y = 0.05 * sin(clock * 0.55) * (1.0 - turn) * (1.0 - bent) + sway * 0.03 + start * 0.30 * side
+	cam.rotation.y = 0.05 * sin(clock * 0.55) * (1.0 - turn) * (1.0 - bent) + sway * 0.03 + start * 0.30 * side - aside * 0.13
 	cam.rotation.z = -sway * 0.045 + buckle * 0.11 - flung * 0.06
 	cam.rotation += Vector3(rattled.call(67.0, 109.0), rattled.call(59.0, 97.0), rattled.call(53.0, 89.0)) * (0.075 * hard + 0.009 * rush)
 	cam.fov = 75.0 + 9.0 * smoothstep(0.55, 1.0, rush)
@@ -287,7 +303,7 @@ func _hold(at: Callable) -> void:
 	var cam := game.player.cam
 	var bob := Vector3(cos(stride * PI) * 0.03, -absf(sin(stride * PI)) * 0.035, 0) * rush
 	# The radar
-	var up := smoothstep(RADAR, RADAR + 0.7, clock) - smoothstep(REACH - 1.1, REACH - 0.5, clock)
+	var up := smoothstep(RADAR, RADAR + 0.7, clock) - smoothstep(FETCH - 1.1, FETCH - 0.5, clock)
 	radar.visible = up > 0.01
 	radar.position = Vector3(-0.10, lerpf(-0.60, -0.125, up), -0.40) + bob + Vector3(sin(clock * 1.3), sin(clock * 1.9), 0) * 0.003
 	radar.rotation = Vector3(lerpf(-1.1, -0.34, up), 0.20, 0.05)
@@ -328,13 +344,101 @@ func _hold(at: Callable) -> void:
 	# The hand that takes it
 	var reach := smoothstep(REACH, LIFT - 0.05, clock)
 	hand.visible = scanner.visible and reach > 0.0
-	hand.transform = Transform3D(Basis(Vector3.UP, 0.4), Vector3(0.34, -0.62, -0.18)).interpolate_with(held * GRIP, reach)
+	_grip(false)
+	hand.transform = LOW.interpolate_with(held * GRIP, reach)
 	if at.call(LIFT):
 		Sfx.play("pickup", -6.0, 0.85)
 	if at.call(RAISE):
 		Sfx.play("swap", -12.0)
 
 const GRIP := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.969, 0.247), Vector3(0, -0.247, 0.969)), Vector3(0, -0.115, 0.05)) ## the lidar's handle
+
+const LOW := Transform3D(Basis(Vector3(0.921, 0, -0.389), Vector3(0, 1, 0), Vector3(0.389, 0, 0.921)), Vector3(0.34, -0.62, -0.18)) ## a hand out of sight
+const PINCH := Transform3D(Basis(), Vector3(0.086, -0.004, 0.0)) ## the eyepiece's right edge
+const LOOK := Transform3D(Basis(Vector3(0.980, 0, 0.199), Vector3(0.028, 0.990, -0.139), Vector3(-0.197, 0.142, 0.970)), Vector3(0.015, -0.055, -0.27)) ## held up for a glance
+const WORN := Transform3D(Basis(), Vector3(0, 0, -0.056))
+
+## Which way the hand is closed: round a grip, or finger and thumb.
+func _grip(pinch: bool) -> void:
+	(hand.get_child(0) as Node3D).visible = not pinch
+	(hand.get_child(1) as Node3D).visible = pinch
+
+## The eyepiece: off the bench, on, and awake. What is left of it by the time the
+## lidar is in your hand is nothing you would notice.
+func _wear(at: Callable) -> void:
+	var frame: Node3D = visor.get_node("frame")
+	var view: MeshInstance3D = visor.get_node("view")
+	var lying := game.player.cam.global_transform.affine_inverse() * fac.global_transform * fac.cradle * Transform3D(Basis(), -Research.CRADLE) * Research.EYEPIECE
+	var up := smoothstep(TAKE, TAKE + 0.6, clock)
+	var on := smoothstep(TAKE + 0.45, WEAR, clock)
+	frame.transform = lying.interpolate_with(LOOK, up).interpolate_with(WORN, on)
+	frame.visible = clock < WEAR + 0.05 # by now it is all behind the rim
+	if clock < REACH:
+		var out_to := smoothstep(FETCH, TAKE - 0.05, clock)
+		var off := smoothstep(WEAR, WEAR + 0.4, clock)
+		hand.visible = out_to > 0.0 and off < 1.0
+		_grip(true)
+		hand.transform = LOW.interpolate_with(frame.transform * PINCH, out_to).interpolate_with(LOW, off)
+	var rim := smoothstep(WEAR - 0.25, WEAR, clock) * (1.0 - smoothstep(REACH - 0.4, REACH + 0.6, clock))
+	view.visible = rim > 0.0
+	var glass: ShaderMaterial = view.material_override
+	glass.set_shader_parameter("rim", rim)
+	var woke := clock - BOOT
+	# One dip as it comes on, and then it settles: a flicker, not a flash
+	var veil := smoothstep(0.0, 0.10, woke) * (1.0 - 0.75 * smoothstep(0.10, 0.18, woke) + 0.45 * smoothstep(0.24, 0.34, woke)) * (1.0 - smoothstep(0.4, 1.0, woke))
+	glass.set_shader_parameter("veil", veil * 0.16)
+	glass.set_shader_parameter("tint", 0.07 * smoothstep(WEAR - 0.02, WEAR + 0.05, clock) * (1.0 - smoothstep(BOOT + 0.1, BOOT + 0.8, clock)))
+	glass.set_shader_parameter("line", woke / 0.45)
+	glass.set_shader_parameter("dots", clampf((clock - DOTS) / 0.5, 0.0, 1.0))
+	glass.set_shader_parameter("fade", 1.0 - smoothstep(REACH - 0.15, REACH + 0.1, clock))
+	if at.call(TAKE):
+		Sfx.play("pickup", -13.0, 1.35)
+	if at.call(WEAR - 0.05):
+		Sfx.play("dock", -20.0, 1.5)
+	if at.call(BOOT):
+		Sfx.play("flicker", -20.0, 1.3)
+	for i in 5:
+		if at.call(DOTS + i * 0.09):
+			Sfx.play("tick", -22.0, 1.0 + i * 0.05)
+
+func _eyepiece() -> void:
+	var frame := Node3D.new()
+	frame.name = "frame"
+	visor.add_child(frame)
+	_part(frame, Research.eyepiece())
+	var pane := QuadMesh.new()
+	pane.size = Vector2(2, 2) # the shader lays it over the whole view
+	var view := _part(visor, pane)
+	view.name = "view"
+	view.extra_cull_margin = 100.0
+	view.visible = false
+	var glass := ShaderMaterial.new()
+	glass.shader = load("res://shaders/eyepiece.gdshader")
+	glass.render_priority = 100
+	view.material_override = glass
+	game.player.cam.add_child(visor)
+
+# --- What somebody did to the cradle ---
+
+func _trap() -> void:
+	contact = Node3D.new()
+	add_child(contact)
+	contact.global_transform = fac.global_transform * fac.cradle * Transform3D(Basis(), Research.CONTACT - Research.CRADLE)
+	_part(contact, Research.strip()).name = "strip"
+	var bead := SphereMesh.new()
+	bead.radius = 0.006
+	bead.height = 0.012
+	telltale = _part(self, bead)
+	telltale.global_transform = fac.global_transform * fac.cradle * Transform3D(Basis(), Research.TELLTALE - Research.CRADLE)
+	telltale.material_override = Looks.glow(Color(0.10, 0.42, 0.16))
+
+## Nothing holds the switch any more: it falls to where the bench has it from now on.
+func _spring(at: Callable) -> void:
+	var t := clock - SPRING
+	(contact.get_node("strip") as Node3D).rotation.z = Research.SPRUNG * (1.0 - exp(-t * 16.0) * cos(t * 38.0)) if t > 0.0 else 0.0
+	if at.call(SPRING + 0.04):
+		telltale.material_override = Looks.glow(Color(1.0, 0.58, 0.14))
+		Sfx.play_at("relay", self, contact.global_position, -9.0, 12.0, 1.4)
 
 ## Also used by the tests, to have a look at it.
 func _scanner() -> void:
@@ -353,6 +457,7 @@ func _scanner() -> void:
 func _radar() -> void:
 	var glove := Research.glove(game.player.number)
 	_part(hand, glove)
+	_part(hand, Research.glove(game.player.number, true))
 	hand.visible = false
 	game.player.cam.add_child(hand)
 	_part(radar, Research.radar())

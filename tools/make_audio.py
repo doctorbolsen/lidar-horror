@@ -562,3 +562,71 @@ x = t(3.0); f = 160 + 5200 * np.exp(-x * 7)
 y = .35 * sweep(f) * np.exp(-x * 6) + knock(x, .40, 58, 14, 1.1) + knock(x, .46, 170, 34, .4)
 y += .24 * np.clip((x - .55) / .2, 0, 1) * np.clip((2.8 - x) / .05, 0, 1) * motor(x, 54 - 4 * x, .7) + knock(x, 2.8, 105, 28, .7)
 save("projector_stop", np.tanh(1.2 * y), .8)
+
+# --- Version 15: the cloning chamber ---
+vat = np.random.default_rng(1515)  # a generator of its own, so that nothing above changes
+grit = lambda x: vat.normal(0, 1, len(x))
+
+
+def clang(x, at, f, decay, g=1.0, dull=1.0):
+    """Heavy steel struck: a thud, and partials that fit no scale."""
+    n = np.maximum(0, x - at)
+    y = 1.6 * band(grit(x), 60, 1800) * np.exp(-n * 55) + 1.3 * np.sin(2 * np.pi * 47 * n) * np.exp(-n * 13)
+    for r, a in ((1, .6), (1.57, .5), (2.41, .42), (3.83, .3), (5.29, .2), (7.6, .12)):
+        y += a * np.sin(2 * np.pi * f * r * n + r) * np.exp(-n * decay * (1 + .5 * r * dull))
+    return g * (x >= at) * y
+
+
+def gargle(x, rate, lo, hi):
+    """Thick fluid with air in it: every bubble is a short rising note."""
+    y = np.zeros(len(x))
+    for at in np.flatnonzero(vat.random(len(x)) < rate / SR):
+        n = np.arange(min(len(x) - at, int(SR * .09))) / SR; f = lo * (hi / lo) ** vat.random()
+        y[at:at + len(n)] += vat.uniform(.3, 1) * np.sin(2 * np.pi * f * n * (1 + 3.5 * n)) * np.exp(-n * 42) * np.minimum(1, n * 400)
+    return y
+
+
+# It runs: ten strokes of the pump in eight seconds, every one a labour. Whole cycles,
+# and each blow rings on past the end into the beginning, so there is no seam.
+x = t(8); long = t(10); y = np.zeros(len(long))
+for i in range(20):  # a ram comes down on each half stroke, the second a little late
+    d = i * .4 + (.018 if i % 2 else 0) + vat.uniform(-.006, .006)
+    y += clang(long, d, (128, 151)[i % 2] * vat.uniform(.985, 1.015), 9, vat.uniform(.85, 1.1))
+    y += .30 * clang(long, d + .075, 415 + 30 * (i % 3), 20, vat.uniform(.5, 1))  # the slack in the links
+y[:len(long) - len(x)] += y[len(x):]; y = y[:len(x)]
+load = .5 + .5 * sine(2.5, x)  # the motor bogs down under each of them
+turn = 2 * np.pi * 49 * x - 1.1 * np.sin(2 * np.pi * 2.5 * x)
+engine = np.tanh(2.6 * (np.sin(turn) + .7 * np.sin(2 * turn + .5) + .45 * np.sin(3 * turn))) + .35 * np.sin(6 * turn) + .22 * np.sin(14 * turn) * (.4 + .6 * load)
+squeal = np.sin(2 * np.pi * 1290 * x + 26 * np.sin(2 * np.pi * 1.25 * x)) + .6 * np.sin(2 * np.pi * 1935 * x + 39 * np.sin(2 * np.pi * 1.25 * x))
+y += 1.0 * engine * (.75 + .25 * load) + .30 * squeal * np.clip(sine(1.25, x + .13), 0, 1) ** 5
+y += .9 * band(grit(x), 180, 1500) * np.clip(sine(1.25, x), 0, 1) ** 2 + .55 * band(grit(x), 1500, 6500) * np.clip(-sine(1.25, x), 0, 1) ** 3  # it sucks, and it spits
+wet_part = gargle(x, 26, 90, 420)
+save("clone_run", np.tanh(1.15 * (y + 1.0 * wet_part * np.minimum(1, np.minimum(x, 8 - x) * 12))), .95, True)
+
+# It starts: a contactor, a motor that will not at first, and the fluid coming in
+x = t(4.2); push = np.clip((x - .18) / 1.9, 0, 1) ** 1.6
+spin = 2 * np.pi * np.cumsum(9 + 40 * push + 2.5 * np.sin(2 * np.pi * np.cumsum(.8 + 1.7 * push) / SR)) / SR
+y = clang(x, 0, 92, 8, 1.5) + clang(x, .09, 240, 16, .6)
+y += (x > .18) * np.minimum(1, (x - .18) * 6) * np.clip((4.2 - x) / .9, 0, 1) * (np.tanh(3 * (np.sin(spin) + .7 * np.sin(2 * spin) + .5 * np.sin(3 * spin))) + .3 * np.sin(14 * spin))
+for d in (1.05, 1.72, 2.26, 2.72, 3.12):
+    y += clang(x, d, 136, 9, .8)
+flood = np.clip((x - 1.3) / .8, 0, 1) * np.clip((4.2 - x) / .8, 0, 1)
+y += flood * (1.1 * band(grit(x), 120, 1900) * (.7 + .3 * drift(x, 9, .5)) + .9 * gargle(x, 60, 110, 700))
+save("clone_start", np.tanh(1.1 * y), .95)
+
+# It empties: a valve, a long pull down the pipe, and the last of it sucked away
+x = t(4.6); pull = np.clip(x / .3, 0, 1) * np.clip((4.4 - x) / .5, 0, 1)
+y = clang(x, 0, 205, 14, .8) + pull * (1.1 * band(grit(x), 90, 1300) * (1 - .45 * x / 4.6) + 1.3 * gargle(x, 30 + 45 * x / 4.6, 80, 460))
+slurp = np.clip((x - 2.7) / .4, 0, 1) * np.clip((4.3 - x) / .2, 0, 1) * (np.clip(np.sin(2 * np.pi * np.cumsum(7 + 5 * (x - 2.7)) / SR), 0, 1) ** 1.5)
+save("clone_drain", hall(np.tanh(1.1 * (y + 2.0 * slurp * band(grit(x), 260, 2400))), .7, .2), .9)
+
+# It opens: bolts drawn, the pressure let go, and the glass grinding round to its stop
+x = t(4.0); y = clang(x, 0, 176, 11, 1.1) + clang(x, .13, 224, 13, .9) + clang(x, .24, 198, 12, 1.0)
+y += 1.7 * (x > .26) * band(grit(x), 900, 9000) * np.exp(-np.maximum(0, x - .26) * 2.1) + .9 * (x > .26) * band(grit(x), 70, 420) * np.exp(-np.maximum(0, x - .26) * 3)
+roll = np.clip((x - .55) / .15, 0, 1) * np.clip((2.08 - x) / .05, 0, 1); grind = 2 * np.pi * np.cumsum(118 * drift(x, 8, .10)) / SR
+stick = .35 + .65 * np.clip(np.sin(2 * np.pi * np.cumsum(17 * drift(x, 6, .3)) / SR), 0, 1)
+y += .8 * roll * stick * (np.tanh(2 * (np.sin(grind) + .7 * np.sin(1.93 * grind) + .5 * np.sin(4.7 * grind) + .35 * np.sin(9.1 * grind))) + 1.2 * band(grit(x), 300, 3600))
+y += clang(x, 2.08, 104, 6, 1.7) + clang(x, 2.19, 260, 14, .5)
+for d in (2.5, 2.74, 3.05, 3.5):  # and it drips
+    y += .5 * (x >= d) * np.sin(2 * np.pi * (760 + 300 * (x - d) * 12) * np.maximum(0, x - d)) * np.exp(-np.maximum(0, x - d) * 40)
+save("clone_open", hall(np.tanh(1.1 * y), .9, .25), .95)

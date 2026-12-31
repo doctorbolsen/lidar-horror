@@ -17,7 +17,8 @@ var times := PackedFloat32Array()
 var kinds := PackedByteArray()
 var beams := 0 ## every reading there was, kept or not
 var tracks := {} ## peer id or IT -> [positions, times]
-var ends: Array[Dictionary] = [] ## {id, pos, time, out}: who was caught or got out, and where
+var ends: Array[Dictionary] = [] ## {id, pos, time, out, back}: who was caught or got out, where, and when they were seen again (INF: never)
+var breaks := {} ## peer id -> the footprints they did not walk to, but were grown again at
 var closest := INF ## how near it came to you while you lived
 var others := {} ## peer id -> the dots that player has put up, newest last
 var _known := {}
@@ -94,4 +95,16 @@ func step(id: int, p: Vector3, time: float) -> void:
 
 func gone(p: Player, out: bool, time: float) -> void:
 	step(p.peer_id, p.global_position, time)
-	ends.append({"id": p.peer_id, "pos": p.global_position, "time": time, "out": out})
+	ends.append({"id": p.peer_id, "pos": p.global_position, "time": time, "out": out, "back": INF})
+
+## Somebody who was caught is alive again, somewhere else.
+func back(p: Player, time: float) -> void:
+	for e in ends:
+		if e.id == p.peer_id:
+			e.back = minf(e.back, time)
+	if not tracks.has(p.peer_id):
+		tracks[p.peer_id] = [PackedVector3Array(), PackedFloat32Array()]
+	var t: Array = tracks[p.peer_id]
+	t[0].append(p.global_position)
+	t[1].append(time)
+	breaks.get_or_add(p.peer_id, []).append(t[0].size() - 1)

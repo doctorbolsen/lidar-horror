@@ -33,6 +33,9 @@ var game: Game
 var tool_plate: Control ## slides out of sight while you swap tools
 var body_plate: Control
 var strip: Control
+var load_plate: Control ## only there while you carry what is left of somebody
+var _load_in := 0.0
+var _load_of := 0
 var rime: ColorRect
 var shown := Player.Tool.LIDAR ## the tool on the plate, which lags behind a swap
 var clock := 0.0
@@ -49,6 +52,7 @@ func _ready() -> void:
 	tool_plate = _plate(TOOL_SIZE, 1, _draw_tool)
 	body_plate = _plate(BODY_SIZE, 2, _draw_body)
 	strip = _plate(Vector2(60, 22), 3, _draw_strip, false)
+	load_plate = _plate(Vector2(58, 58), 4, _draw_load, false)
 	rime = ColorRect.new()
 	rime.material = _shader("rime")
 	rime.size = TOOL_SIZE
@@ -127,6 +131,14 @@ func _process(dt: float) -> void:
 	var clack := sin(k * 60.0) * 2.5 * smoothstep(0.0, 0.05, k) * smoothstep(0.14, 0.05, k)
 	tool_plate.position = Vector2(EDGE, size.y - EDGE - TOOL_SIZE.y + down * (TOOL_SIZE.y + EDGE) + clack)
 	body_plate.position = size - BODY_SIZE - Vector2.ONE * EDGE
+	_load_in = move_toward(_load_in, 1.0 if game.carried.has(p.peer_id) else 0.0, dt * 4.0)
+	load_plate.visible = _load_in > 0.0
+	load_plate.position = body_plate.position + Vector2(BODY_SIZE.x - 58.0 + (58.0 + EDGE) * (1.0 - smoothstep(0.0, 1.0, _load_in)), -58.0 - Style.GAP)
+	if not load_plate.visible:
+		_load_of = 0
+	elif game.carried.get(p.peer_id, _load_of) != _load_of:
+		_load_of = game.carried[p.peer_id]
+		load_plate.queue_redraw()
 	_swing("charge", p.lidar.charge, dt)
 	_swing("heat", p.lidar.heat + (randf_range(-0.05, 0.05) if p.lidar.glitching else 0.0), dt)
 	_swing("cells", p.radar.battery, dt)
@@ -154,7 +166,7 @@ func _process(dt: float) -> void:
 			part.size.x = wide
 	strip.position = Vector2(EDGE, EDGE)
 	# Turn your head and the light runs along the steel
-	for part: Control in [tool_plate, body_plate, strip]:
+	for part: Control in [tool_plate, body_plate, strip, load_plate]:
 		var light: ColorRect = part.get_node("Light")
 		light.material.set_shader_parameter("place", Vector4(part.position.x - p.rotation.y * 160.0, part.position.y, part.size.x, part.size.y))
 
@@ -443,6 +455,29 @@ func _draw_body() -> void:
 static func _heart(t: float) -> float:
 	var x := fposmod(t, 1.0)
 	return 0.16 * exp(-pow((x - 0.20) / 0.035, 2)) + exp(-pow((x - 0.34) / 0.028, 2)) - 0.34 * exp(-pow((x - 0.41) / 0.026, 2)) + 0.24 * exp(-pow((x - 0.58) / 0.05, 2))
+
+## A sack, and the number of whoever is in it.
+func _draw_load() -> void:
+	var p: Player = game.players.get(_load_of)
+	if p == null:
+		return
+	var on := load_plate
+	var c := Vector2(29, 34)
+	var bag := PackedVector2Array()
+	for i in 31: # round, sagging, and gathered at the neck
+		var a := -PI / 2 + lerpf(0.22, TAU - 0.22, i / 30.0)
+		var out := _at(a, 17.0) * Vector2(1.0 + 0.10 * sin(a), 0.94)
+		bag.append(c + out)
+	bag.append(c + Vector2(-7, -23))
+	bag.append(c + Vector2(7, -23))
+	on.draw_colored_polygon(Transform2D(0, Vector2(1, 2)) * bag, Color(0, 0, 0, 0.6))
+	on.draw_colored_polygon(bag, Color(0.21, 0.195, 0.15))
+	bag.append(bag[0])
+	on.draw_polyline(bag, Color(0.03, 0.03, 0.03), 1.5, true)
+	on.draw_arc(c + Vector2(-1, 0), 14.0, PI * 0.95, PI * 1.35, 10, Color(PAINT, 0.30), 1.5, true)
+	on.draw_line(c + Vector2(-6, -17), c + Vector2(6, -17), Color(RED, 0.8), 2.5, true) # tied shut
+	var text := str(p.number)
+	on.draw_string(Style.HEAD, c + Vector2(-Style.wide_of(text, 20, Style.HEAD) / 2, 8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Style.BONE)
 
 # --- The lockdown ---
 

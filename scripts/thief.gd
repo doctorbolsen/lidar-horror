@@ -5,7 +5,7 @@ extends Node3D
 ## are posed here, out of nothing but where the player is, where they look, whether
 ## they crouch, and what is in their hands (see Player.hands).
 
-enum Hold { FREE, CAUGHT, FALLING, LYING, OUTSIDE }
+enum Hold { FREE, CAUGHT, FALLING, LYING, OUTSIDE, GONE }
 
 const SCALES: Array[float] = [0.985, 0.955, 1.03, 0.94] ## they are not all the same height
 const SLOUCH: Array[float] = [0.25, 0.10, 0.15, 0.19]
@@ -43,6 +43,8 @@ var _was := Vector3.INF
 var _was_yaw := 0.0
 var _swap := 1.0 ## 0 while the hands are down fetching another tool
 var _item: Node3D
+var _load: Node3D ## the remains of somebody else, slung over their back
+var _load_of := 0
 var _hulls: Array[Array] = [] ## [bone, collision shape]
 var _hull_wait := 0.0
 var _parent: Array[int] = []
@@ -116,6 +118,19 @@ func caught() -> void:
 	visible = not who.local # you see your own end from the inside
 	_carry(EMPTY)
 
+## Somebody has picked them up: there is a stain, and nothing else.
+func taken() -> void:
+	hold = Hold.GONE
+	visible = false
+	who.collision_layer = 0
+
+## Take the shapes the lidar hits off the player again.
+func strip() -> void:
+	for h in _hulls:
+		who.remove_child(h[1])
+		h[1].queue_free()
+	_hulls.clear()
+
 ## Out in the snow, waiting for the others.
 func out() -> void:
 	hold = Hold.OUTSIDE
@@ -137,9 +152,10 @@ func _process(dt: float) -> void:
 		Hold.CAUGHT: _hang(dt)
 		Hold.FALLING: _fall(dt)
 		Hold.FREE: _follow(dt)
-	if hold == Hold.LYING:
+	if hold == Hold.LYING or hold == Hold.GONE:
 		return
 	_pose()
+	_shoulder(who.game.carried.get(who.peer_id, 0))
 	if not is_visible_in_tree() or who.collision_layer == 0:
 		return
 	_hull_wait -= dt
@@ -367,6 +383,7 @@ func _arms(wave: float, look: float, breath: float, lying: float) -> void:
 		var at: Vector3 = _p[bone.handR] + held * PALM
 		_item.transform = Transform3D(held, at) * grip.affine_inverse()
 
+const SLUNG := Transform3D(Basis(Vector3(0.96, 0.28, 0), Vector3(0, 0, 1), Vector3(0.28, -0.96, 0)), Vector3(0.0, -0.13, 0.10)) ## a sack, from the hips
 const PALM := Vector3(-0.026, 0, -0.096) ## the middle of a grip, from the wrist, by the right hand's axes
 
 ## Both hands, for whatever they are carrying.
@@ -522,6 +539,23 @@ func fit_hulls() -> void:
 		(h[1] as CollisionShape3D).transform = here * Transform3D(_b[h[0]], at)
 
 # --- What they carry ---
+
+## A sack with a teammate in it (by peer id, 0 for none), across the small of the back.
+func _shoulder(whose: int) -> void:
+	if whose != _load_of:
+		_load_of = whose
+		if _load:
+			_load.queue_free()
+			_load = null
+		if whose != 0:
+			_load = Node3D.new()
+			skel.add_child(_load)
+			for part: Mesh in [Remains.sack(), Remains.tag(who.game.players[whose].number)]:
+				var m := MeshInstance3D.new()
+				m.mesh = part
+				_load.add_child(m)
+	if _load:
+		_load.transform = Transform3D(_b[bone.hips], _p[bone.hips]) * SLUNG
 
 func _carry(tool: int) -> void:
 	tool_shown = tool

@@ -1,23 +1,29 @@
 class_name Chamber
 extends RefCounted
-## The entity's chamber: a room with a free-standing vault in it, and what is left of
-## that. The vault fills the middle cell. Its walls stand on the edges of that cell, are
-## 70 cm of steel, concrete and steel, and were braced again each time it nearly got
-## through. The one way in is a round door, facing the observation deck. The door went
-## last: it lies wedged in the deck's window, and claw marks lead out of the hole,
-## round the vault, and up through the ceiling.
+## The entity's chamber: a room with a free-standing vault in it, where they kept it
+## and taught it to use the lidar. The vault fills the middle cell. Its walls stand on
+## the edges of that cell, are 70 cm of steel, concrete and steel, and were braced again
+## each time it nearly got through. The one way in is a round door in two halves, facing
+## the observation deck. Nothing here gave way tonight: somebody spliced into the lock,
+## the bolts drew back, the clamps let go, and it walked out.
 ##
 ## Part of the building, so it draws on the seeded global random generator in a fixed
 ## order. Measurements are in the vault's own frame: the origin on the floor in its
-## middle, Z towards the deck, and `b` the side (1 or -1 along X) the ceiling fell on.
+## middle, Z towards the deck, and `b` the side (1 or -1 along X) where it once got out
+## through the ceiling.
 
 const EDGE := 2.0 ## from the middle to the middle of a wall
 const HALF := 0.34 ## half as thick as a wall
 const EYE := Vector2(0, 1.3) ## middle of the round doorway
 const BORE := 1.45 ## its radius
-const TORN := Vector2(-68, 44) ## degrees round the doorway, from b's side, that came out with the hinges
+const PIN := Vector2(1.66, 0.52) ## the hinges: along X, and out from the middle of the wall
 const WIDE := 2.36 ## half the length of a wall
-const FLAT_ON_WALL := 0.4 ## how far the battered walls stand out: the entity still crawls on them
+const FLAT_ON_WALL := 0.4 ## how far the outer walls stand out: the entity still crawls on them
+const LOCK := 2.26 ## how far along X the lock's box is, on the deck's door's side: between that and a window
+const RANGE := 5.2 ## Z of the rail the targets hang from
+## Along X, away from the deck's door: which target hangs where. The middle is left
+## open, so that the vault can be seen from the deck. It was to go for the marked ones.
+const TARGETS := {-1.45: false, 1.42: true, 2.3: false, 3.15: true, 4.0: false, 4.85: false}
 
 var fac: Facility
 var at := Transform3D() ## from the vault's frame to the building's
@@ -32,9 +38,9 @@ var bare := Looks.metal(Color(0.47, 0.48, 0.48), -100.0, 1.0)
 var iron := Heavy.iron()
 var stone := Heavy.concrete()
 var black := Looks.paint(Color(0.02, 0.02, 0.022), 0.6)
-var fluid := Looks.paint(Color(0.015, 0.012, 0.012), 0.15)
 var ink := Heavy._ink(Color(0.02, 0.02, 0.022), 0.15)
 var pale := Heavy._ink(Color(0.55, 0.53, 0.46), 0.3)
+var marker := Heavy._ink(Color(0.62, 0.20, 0.03), 0.12)
 
 ## While the map is laid out: the middle cell is walled in, but for one doorway.
 static func seal(f: Facility) -> void:
@@ -64,12 +70,14 @@ func build() -> void:
 	_corners()
 	_door()
 	_restraint()
+	_head_rig()
 	_overhead()
-	_trail()
-	_debris()
+	_marks()
 	_lamp()
-	_breach()
-	_battered_walls()
+	_range()
+	_lock()
+	_patched_ceiling()
+	_outer_walls()
 	_deck()
 	_put(shell)
 	_put(small).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -238,12 +246,77 @@ func _wire(k: Kit, points: Array[Vector3], thick: float, mat: Material) -> void:
 	for i in points.size() - 1:
 		k.pipe(points[i], points[i + 1], thick, mat)
 
-func _hanging_wire(k: Kit, top: Vector3, long: float) -> void:
-	var points: Array[Vector3] = [top]
-	var lean := Vector3(randf_range(-0.12, 0.12), 0, randf_range(-0.12, 0.12))
-	for i in 4:
-		points.append(top + Vector3.DOWN * long * (i + 1) / 4.0 + lean * (i + 1) * 0.5 * (1.0 if i < 3 else 0.3))
-	_wire(k, points, randf_range(0.009, 0.02), black)
+## A shape cut out of plate, `thick` metres of it, facing +Z of `on`. `warp` bends it.
+static func cutout(k: Kit, on: Transform3D, shape: PackedVector2Array, thick: float, mat: Material, warp := Callable()) -> void:
+	var tris := Geometry2D.triangulate_polygon(shape)
+	var bend := func(p: Vector2) -> Vector3: return warp.call(p) if warp.is_valid() else Vector3(p.x, p.y, 0)
+	var area := 0.0
+	for i in shape.size():
+		area += shape[i].cross(shape[(i + 1) % shape.size()])
+	var here: PackedVector3Array = []
+	var face: PackedVector3Array = []
+	for p in shape:
+		var c: Vector3 = bend.call(p)
+		here.append(c)
+		face.append((bend.call(p + Vector2(0.01, 0)) - c).cross(bend.call(p + Vector2(0, 0.01)) - c).normalized())
+	for s: float in [1.0, -1.0]:
+		var v: PackedVector3Array = []
+		var n: PackedVector3Array = []
+		var uv: PackedVector2Array = []
+		for i in shape.size():
+			v.append(on * (here[i] + face[i] * s * thick / 2))
+			n.append((on.basis * face[i] * s).normalized())
+			uv.append(Vector2.ZERO)
+		var index: PackedInt32Array = []
+		for t in range(0, tris.size(), 3):
+			var a := tris[t]
+			var c := tris[t + 1]
+			var e := tris[t + 2]
+			index.append_array([a, c, e] if (v[c] - v[a]).cross(v[e] - v[a]).dot(n[a] + n[c] + n[e]) < 0.0 else [a, e, c])
+		k._add(mat, v, n, uv, index)
+	if thick < 0.002:
+		return # paint has no edge
+	for i in shape.size():
+		var j := (i + 1) % shape.size()
+		var out := (on.basis * ((here[j] - here[i]).cross(face[i]) * signf(area))).normalized()
+		var v: PackedVector3Array = [on * (here[i] - face[i] * thick / 2), on * (here[j] - face[j] * thick / 2), on * (here[j] + face[j] * thick / 2), on * (here[i] + face[i] * thick / 2)]
+		k._add(mat, v, [out, out, out, out], [Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO], [0, 1, 2, 0, 2, 3] if (v[1] - v[0]).cross(v[2] - v[0]).dot(out) < 0.0 else [0, 2, 1, 0, 3, 2])
+
+const FIGURE: Array[Vector2] = [Vector2(0.05, 1.79), Vector2(0.09, 1.745), Vector2(0.10, 1.67), Vector2(0.085, 1.59), Vector2(0.056, 1.535), Vector2(0.062, 1.485), Vector2(0.15, 1.45), Vector2(0.215, 1.405), Vector2(0.245, 1.31), Vector2(0.265, 1.12), Vector2(0.295, 0.93), Vector2(0.305, 0.80), Vector2(0.275, 0.745), Vector2(0.245, 0.80), Vector2(0.225, 0.95), Vector2(0.20, 1.13), Vector2(0.178, 1.20), Vector2(0.165, 1.06), Vector2(0.18, 0.90), Vector2(0.172, 0.62), Vector2(0.152, 0.36), Vector2(0.142, 0.10), Vector2(0.158, 0.0), Vector2(0.055, 0.0), Vector2(0.05, 0.14), Vector2(0.046, 0.45), Vector2(0.018, 0.80)]
+
+## Somebody standing there: the outline of every target, its points close together so
+## that it can be bent.
+static func figure() -> PackedVector2Array:
+	var round_it: Array[Vector2] = FIGURE.duplicate()
+	for i in range(FIGURE.size() - 1, -1, -1):
+		round_it.append(FIGURE[i] * Vector2(-1, 1))
+	var out: PackedVector2Array = []
+	var n := round_it.size()
+	for i in n:
+		var p := round_it[i]
+		var q := round_it[(i + 1) % n]
+		var steps := maxi(1, int(p.distance_to(q) / 0.05))
+		for s in steps:
+			out.append(p.cubic_interpolate(q, round_it[(i - 1 + n) % n], round_it[(i + 2) % n], float(s) / steps))
+	return out
+
+## Ribbed hose through some points.
+func _hose(points: Array[Vector3], thick: float) -> void:
+	_wire(small, points, thick, black)
+	for i in points.size() - 1:
+		var way := points[i + 1] - points[i]
+		var turn := Basis() if absf(way.normalized().y) > 0.999 else Basis(Quaternion(Vector3.UP, way.normalized()))
+		var n := maxi(1, int(way.length() / 0.045))
+		for s in n:
+			small.cyl(points[i] + way * (s + 0.5) / n, thick * 1.22, 0.018, iron, false, turn, -1.0, 10)
+
+## The same, hanging between two points by its own weight.
+func _slack(from: Vector3, to: Vector3, sag: float, n := 9) -> Array[Vector3]:
+	var points: Array[Vector3] = []
+	for i in n + 1:
+		var t := float(i) / n
+		points.append(from.lerp(to, t) + Vector3.DOWN * sag * 4.0 * t * (1.0 - t))
+	return points
 
 ## Chain through some points, each link turned a quarter from the last.
 func _chain(points: Array[Vector3], size := 0.055) -> void:
@@ -267,118 +340,49 @@ func _chain(points: Array[Vector3], size := 0.055) -> void:
 			n += 1
 		over -= long
 
-func _any_turn() -> Basis:
-	return Basis.from_euler(Vector3(randf_range(-0.6, 0.6), randf() * TAU, randf_range(-0.6, 0.6)))
-
-## Lumps of concrete heaped up around a point, biggest at the bottom.
-func _rubble(k: Kit, middle: Vector3, spread: float, pieces: int) -> void:
-	var mats: Array[Material] = [stone, stone, fac.wall_mat]
-	for i in pieces:
-		var far := spread * sqrt(randf())
-		var a := randf() * TAU
-		var size := Vector3(randf_range(0.5, 1.0), randf_range(0.25, 0.6), randf_range(0.4, 0.9)) * lerpf(0.75, 0.16, float(i) / pieces)
-		var y := maxf(0.0, 0.42 * (1.0 - far / spread)) + size.y * 0.3
-		k.box(middle + Vector3(cos(a) * far, y, sin(a) * far), size, mats.pick_random(), false, _any_turn(), 0.03)
-	k.solid_box(middle + Vector3.UP * 0.25, Vector3(spread * 1.2, 0.5, spread * 1.2))
-
 # --- The vault ---
 
-## The wall with the doorway. One side of it went with the hinges.
+## The wall with the doorway: a stepped bore, and sockets for the bolts.
 func _front() -> void:
 	var wall := Transform3D(Basis(), Vector3(0, 0, EDGE))
-	var angles := _angles(EYE, 120)
-	var bite: Array[float] = []
-	for i in 26:
-		bite.append(randf())
-	var ring := func(extra: float) -> PackedVector2Array:
-		var out := PackedVector2Array()
-		for a in angles:
-			var deg := _from_b(rad_to_deg(a))
-			var r := BORE
-			if deg > TORN.x and deg < TORN.y:
-				var along := (deg - TORN.x) / (TORN.y - TORN.x)
-				var w := smoothstep(0.0, 0.10, along) * smoothstep(1.0, 0.86, along)
-				r += w * (lerpf(0.10, 0.52, bite[int(along * 25.9)]) + extra)
-			out.append(Vector2(a, r))
-		return out
-	var core: PackedVector2Array = ring.call(0.0)
-	var torn_skin: PackedVector2Array = ring.call(0.12)
-	_face_round(shell, wall, HALF, [], skin, EYE, torn_skin)
-	_face_round(shell, wall, HALF - 0.04, [], stone, EYE, core, 0.35)
-	_face_round(shell, wall, -HALF, [], bare, EYE, ring.call(0.06))
-	_face_round(shell, wall, -HALF + 0.03, [], stone, EYE, core, 0.35)
-	_broken_rim(shell, wall, [], EYE, core)
-	_peeled(shell, wall, [], EYE, torn_skin, func(a: float) -> bool: return _from_b(a) > TORN.x + 8 and _from_b(a) < TORN.y - 8, 0.34, 0.16)
-	# The lining steps inwards, and stops where the wall broke
+	var ring := PackedVector2Array()
+	for a in _angles(EYE, 120):
+		ring.append(Vector2(a, BORE))
+	_face_round(shell, wall, HALF, [], skin, EYE, ring)
+	_face_round(shell, wall, -HALF, [], bare, EYE, ring)
 	var on := wall * Transform3D(Basis(), Vector3(EYE.x, EYE.y, 0))
-	var from := _at_b(TORN.y - 6.0)
-	var to := _at_b(TORN.x + 6.0 + 360.0)
-	for step: Array in [[1.41, 0.10, HALF, bare], [1.36, -0.12, 0.10, iron], [1.31, -HALF - 0.02, -0.12, bare], [1.75, HALF, HALF + 0.13, bare]]:
-		_arc(shell, on, step[0], 1.82 if step[0] > 1.5 else 1.47, step[1], step[2], from, to, step[3])
-	_arc(shell, on, BORE, 1.76, HALF, HALF + 0.10, from, to, iron)
-	for i in 30: # bolts round the collar, and the sockets the door's own bolts went into
-		var deg := i * 12.0
-		var rel := _from_b(deg)
-		if (rel > TORN.x - 4 and rel < TORN.y + 4) or EYE.y + sin(deg_to_rad(deg)) * 1.6 < 0.05:
-			continue
+	for step: Array in [[1.41, 0.10, HALF, bare], [1.36, -0.12, 0.10, iron], [1.31, -HALF - 0.02, -0.12, bare], [1.66, HALF, HALF + 0.10, bare]]:
+		_arc(shell, on, step[0], 1.72 if step[0] > 1.5 else 1.47, step[1], step[2], 0, 360, step[3])
+	_arc(shell, on, BORE, 1.66, HALF, HALF + 0.07, 0, 360, iron)
+	for i in 30: # bolts round the collar
+		var way := Vector3(cos(i * PI / 15), sin(i * PI / 15), 0)
+		if EYE.y + way.y * 1.6 > 0.05 and absf(way.y) < 0.95:
+			small.cyl(on * (way * 1.565 + Vector3(0, 0, HALF + 0.09)), 0.036, 0.05, bare, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
+	for deg in _bolt_angles(): # empty sockets, worn bright round the rim
 		var way := Vector3(cos(deg_to_rad(deg)), sin(deg_to_rad(deg)), 0)
-		small.cyl(on * (way * 1.61 + Vector3(0, 0, HALF + 0.11)), 0.036, 0.05, bare, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
-		if i % 2:
+		if EYE.y + way.y * 1.36 < 0.1:
 			continue
-		var across := Basis(Quaternion(Vector3.UP, way))
-		small.cyl(on * (way * 1.405 + Vector3(0, 0, 0.22)), 0.062, 0.02, black, false, across, -1.0, 12)
-		if i % 4 == 0: # and some are in there still, sheared off
-			small.cyl(on * (way * 1.37 + Vector3(0, 0, 0.22)), 0.05, 0.10, bare, false, across * Basis(Vector3.RIGHT, 0.12), 0.043, 12)
-	# Reinforcement, frayed and dragged outwards
-	for i in 9:
-		var y := 0.25 + i * 0.24
-		var root := EYE.x + BORE * cos(asin(clampf((y - EYE.y) / BORE, -1.0, 1.0)))
-		if y > EYE.y + BORE * sin(deg_to_rad(TORN.y)) + 0.1:
-			continue
-		for z: float in [-0.16, 0.14]:
-			var long := randf_range(0.15, 0.5)
-			var start := Vector3(b * (root + 0.62), y, EDGE + z)
-			var bend := Vector3(b * (root + 0.12), y + randf_range(-0.04, 0.04), EDGE + z + 0.06)
-			_wire(small, [start, bend, bend + Vector3(-b * long * 0.6, randf_range(-0.05, 0.08), long * 0.35), bend + Vector3(-b * long * 0.75, randf_range(-0.22, 0.05), long * 0.9)], 0.014, fac.pipe_mat)
-	for x: float in [1.62, 1.86]:
-		var y := randf_range(0.3, 0.6)
-		_wire(small, [Vector3(b * x, 0, EDGE + 0.05), Vector3(b * x, y, EDGE + 0.06), Vector3(b * (x - 0.1), y + 0.25, EDGE + 0.42)], 0.016, fac.pipe_mat)
-	# One hinge is still on the wall, with nothing on it
-	var hinge := Vector3(b * 1.98, 2.62, EDGE + HALF + 0.13)
-	shell.box(hinge + Vector3(0, 0, -0.06), Vector3(0.36, 0.5, 0.10), bare, false, Basis(Vector3.BACK, b * 0.14), 0.02)
-	for i in 3:
-		shell.cyl(hinge + Vector3(-b * 0.12, -0.16 + i * 0.16, 0.08), 0.085, 0.12, iron, false, Basis(Vector3.BACK, b * 0.14 + i * 0.05), -1.0, 16)
-	shell.solid_box(Vector3(-b * 1.76, 1.5, EDGE), Vector3(1.2, 3.0, HALF * 2 + 0.1))
-	shell.solid_box(Vector3(b * 2.06, 1.5, EDGE), Vector3(0.6, 3.0, HALF * 2))
+		var across := Basis(Quaternion(Vector3.UP, way)) if way.y > -0.99 else Basis(Vector3.RIGHT, PI)
+		small.cyl(on * (way * 1.357 + Vector3(0, 0, 0.0)), 0.078, 0.012, bare, false, across, -1.0, 16)
+		small.cyl(on * (way * 1.353 + Vector3(0, 0, 0.0)), 0.060, 0.012, black, false, across, -1.0, 16)
+	for i in 14: # its claws found the edge of the way out long before it opened
+		var deg := randf_range(-60.0, 60.0) + (180.0 if i % 2 else 0.0)
+		for claw in 3:
+			var way := Vector3(cos(deg_to_rad(deg + claw * 3.4)), sin(deg_to_rad(deg + claw * 3.4)), 0)
+			_mark(on * (way * 1.306 + Vector3(0, 0, -0.37)), on * (way * 1.306 + Vector3(0, 0, -randf_range(0.13, 0.24))), 0.02, -way)
+	for x: float in [-1.0, 1.0]:
+		shell.solid_box(Vector3(x * 1.86, 1.5, EDGE), Vector3(1.0, 3.0, HALF * 2 + 0.1))
 	shell.solid_box(Vector3(0, 2.84, EDGE), Vector3(4.6, 0.32, HALF * 2))
 
-## Degrees round the doorway from the side that broke: -180 to 180, up from level.
-func _from_b(deg: float) -> float:
-	return wrapf(deg if b > 0.0 else 180.0 - deg, -180.0, 180.0)
-
-func _at_b(rel: float) -> float:
-	return rel if b > 0.0 else 180.0 - rel
-
-## Plate curling outwards from the edge of a hole, wherever `where` says.
-func _peeled(k: Kit, wall: Transform3D, dents: Array, middle: Vector2, ring: PackedVector2Array, where: Callable, long: float, lift: float) -> void:
-	for i in ring.size() - 1:
-		if not where.call(rad_to_deg(ring[i].x)) or randf() < 0.25:
-			continue
-		var p: Array[Vector3] = []
-		for q: Vector2 in [ring[i], ring[i + 1]]:
-			var e := middle + Vector2.from_angle(q.x) * minf(q.y, _to_rim(middle, Vector2.from_angle(q.x)))
-			p.append(Vector3(e.x, e.y, HALF + _bulge(dents, e)))
-		var mid := (p[0] + p[1]) / 2
-		var inward := Vector3(middle.x - mid.x, middle.y - mid.y, 0).normalized()
-		var far := randf_range(0.4, 1.0)
-		var bow := inward * long * 0.12 * far + Vector3.BACK * lift * far
-		var tip := mid - inward * long * 0.45 * far + Vector3.BACK * (lift + long * 0.55) * far
-		k.shard(wall * p[0], wall * p[1], wall * (p[0] + bow), skin)
-		k.shard(wall * p[1], wall * (p[1] + bow), wall * (p[0] + bow), skin)
-		k.shard(wall * (p[0] + bow), wall * (p[1] + bow), wall * tip, skin)
+func _bolt_angles() -> Array[float]:
+	var out: Array[float] = []
+	for side: float in [0.0, 180.0]:
+		for i in 9:
+			out.append(side - 80.0 + i * 20.0)
+	return out
 
 ## The other three walls: beaten outwards from inside, and braced from outside, again
-## and again. On the side the ceiling fell it had nearly got through before the door went.
+## and again. On the side by the patched ceiling it once got its head through.
 func _braced_walls() -> void:
 	for i in 3:
 		var out: Vector3 = [Vector3.FORWARD, Vector3(-b, 0, 0), Vector3(b, 0, 0)][i]
@@ -398,28 +402,45 @@ func _braced_walls() -> void:
 			if i == 2 and n == 1:
 				continue # nothing left there to score
 			var p: Vector2 = dents[n][0]
-			for claw in 4:
-				var from := Vector2(p.x + (claw - 1.5) * 0.085, p.y + 0.42 + claw % 2 * 0.07)
-				_scratch(wall, dents, from, from + Vector2(0.10, -0.85))
+			for go in 2:
+				var lean := randf_range(-0.25, 0.25)
+				var off := Vector2(randf_range(-0.2, 0.2), randf_range(-0.2, 0.2)) * go
+				for claw in 4:
+					var from := p + off + Vector2((claw - 1.5) * 0.085, 0.42 + claw % 2 * 0.07)
+					_scratch(wall, dents, from, from + Vector2(lean, -0.85 + go * 0.3))
 
-## A claw mark: a strip with no thickness to it, facing `out`.
-func _mark(from: Vector3, to: Vector3, wide: float, out: Vector3, mat: Material) -> void:
-	var side := (to - from).cross(out).normalized() * wide / 2
-	_sheet(small, [PackedVector3Array([from - side, from + side]), PackedVector3Array([to - side, to + side])] as Array[PackedVector3Array], mat, out)
+## A claw mark through some points: narrow at the ends, and bright along one side where
+## the metal was turned up. No thickness to it. `out` is the way the surface faces.
+func _gouge(points: Array[Vector3], wide: float, out: Vector3) -> void:
+	var dark: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array()]
+	var burr: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array()]
+	for i in points.size():
+		var along := points[mini(i + 1, points.size() - 1)] - points[maxi(i - 1, 0)]
+		var side := along.cross(out).normalized()
+		var half := wide / 2 * (0.12 + 0.88 * sin(PI * clampf(float(i) / (points.size() - 1), 0.0, 1.0)))
+		dark[0].append(points[i] - side * half)
+		dark[1].append(points[i] + side * half)
+		burr[0].append(points[i] + side * half)
+		burr[1].append(points[i] + side * (half + 0.0045))
+	_sheet(small, dark, black, out)
+	_sheet(small, burr, bare, out)
+
+## The same, straight.
+func _mark(from: Vector3, to: Vector3, wide: float, out: Vector3) -> void:
+	_gouge([from, from.lerp(to, 0.3), from.lerp(to, 0.7), to], wide, out)
 
 func _scratch(wall: Transform3D, dents: Array, from: Vector2, to: Vector2) -> void:
-	var last := Vector3.ZERO
-	for i in 6:
-		var p := from.lerp(to, i / 5.0)
-		var here := Vector3(p.x, p.y, -HALF - 0.012 + _bulge(dents, p))
-		if i > 0:
-			_mark(wall * last, wall * here, 0.026, -wall.basis.z, black)
-		last = here
+	var points: Array[Vector3] = []
+	for i in 8:
+		var p := from.lerp(to, i / 7.0)
+		points.append(wall * Vector3(p.x, p.y, -HALF - 0.012 + _bulge(dents, p)))
+	_gouge(points, 0.024, -wall.basis.z)
 
-## A hole as big as its head, with the reinforcement bowed out but holding.
+## Where it got its head through. From inside the hole is as it was, the reinforcement
+## bowed out; from outside, a patch of the heaviest plate they had.
 func _wound(wall: Transform3D, dents: Array) -> void:
-	var middle := Vector2(b * 0.75, 1.55) # towards the back
-	dents[1] = [middle, 0.30, 0.62]
+	var middle := Vector2(b * 0.62, 1.52) # towards the back
+	dents[1] = [middle, 0.10, 0.62]
 	dents[2 if b > 0.0 else 0] = [Vector2(b * 1.5, 0.7), 0.12, 0.3]
 	var ring := PackedVector2Array()
 	var wide := PackedVector2Array()
@@ -429,12 +450,14 @@ func _wound(wall: Transform3D, dents: Array) -> void:
 		wide.append(Vector2(a, r + 0.13))
 	for set_of: PackedVector2Array in [ring, wide]:
 		set_of[-1].y = set_of[0].y
-	_face_round(shell, wall, HALF, dents, skin, middle, wide)
-	_face_round(shell, wall, HALF - 0.05, dents, stone, middle, ring, 0.3)
+	_face(shell, wall, HALF, dents, skin)
 	_face_round(shell, wall, -HALF, dents, bare, middle, wide)
 	_face_round(shell, wall, -HALF + 0.04, dents, stone, middle, ring, 0.3)
 	_broken_rim(shell, wall, dents, middle, ring)
-	_peeled(shell, wall, dents, middle, wide, func(_a: float) -> bool: return true, 0.3, 0.10)
+	var behind := HALF + 0.10
+	shell.box(wall * Vector3(middle.x, middle.y, behind - 0.14), Vector3(1.2, 1.2, 0.03), iron, false, wall.basis, 0.0)
+	for claw in 4: # and it has been at the patch
+		small.box(wall * Vector3(middle.x + (claw - 1.5) * 0.09, middle.y + claw % 2 * 0.05, behind - 0.158), Vector3(0.02, 0.5, 0.006), bare, false, wall.basis * Basis(Vector3.BACK, 0.2), 0.0)
 	for i in 5:
 		var off := -0.4 + i * 0.2
 		var half := sqrt(0.62 * 0.62 - off * off)
@@ -443,10 +466,19 @@ func _wound(wall: Transform3D, dents: Array) -> void:
 			for n in 7:
 				var t := lerpf(-half, half, n / 6.0)
 				var p := middle + (Vector2(off, t) if up else Vector2(t, off))
-				points.append(wall * Vector3(p.x, p.y, 0.12 + 0.30 * exp(-(p - middle).length_squared() / 0.2) + (0.03 if up else 0.0) + _bulge(dents, p)))
+				points.append(wall * Vector3(p.x, p.y, -0.02 + 0.22 * exp(-(p - middle).length_squared() / 0.2) + (0.03 if up else 0.0)))
 			if i == 2: # these two have gone
 				points = points.slice(0, 3)
 			_wire(small, points, 0.015, fac.pipe_mat)
+	# The patch: two plates, one on the other, bolted right through
+	var size := Vector2(1.34, 1.34)
+	for n in 2:
+		shell.box(wall * Vector3(middle.x, middle.y, HALF + 0.10 + n * 0.07), Vector3(size.x - n * 0.3, size.y - n * 0.3, 0.07), [skin, bare][n], false, wall.basis * Basis(Vector3.BACK, n * 0.03), 0.012)
+		for i in 5:
+			for j in 5:
+				if i in [0, 4] or j in [0, 4]:
+					var p := Vector2(i - 2, j - 2) * (size.x - n * 0.3 - 0.13) / 4.0
+					small.cyl(wall * Vector3(middle.x + p.x, middle.y + p.y, HALF + 0.145 + n * 0.07), 0.030, 0.045, [bare, iron][n], false, wall.basis * Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
 
 ## Columns first; then red channels across them; then props down to the floor.
 func _braces(wall: Transform3D, dents: Array, side: int) -> void:
@@ -457,12 +489,6 @@ func _braces(wall: Transform3D, dents: Array, side: int) -> void:
 		_band(shell, wall, Vector2(x, 0), Vector2(x, 3), Vector2(0.03, 0.15), 0.07, dents, iron)
 		_band(shell, wall, Vector2(x, 0), Vector2(x, 3), Vector2(0.17, 0.025), 0.15, dents, iron)
 	for y: float in [0.62, 2.42]:
-		if side == 2: # snapped at the hole, and sprung away
-			for s: float in [-1.0, 1.0]:
-				var end := Vector2(b * 0.75 + s * 0.35, y)
-				var reach := Vector2(s * 2.05, y)
-				_band(shell, wall, reach, end, Vector2(0.20, 0.07), 0.20, dents, primer)
-			continue
 		_band(shell, wall, Vector2(-2.05, y), Vector2(2.05, y), Vector2(0.20, 0.07), 0.20, dents, primer)
 		for x in columns:
 			small.cyl(wall * Vector3(x, y, HALF + 0.27 + _bulge(dents, Vector2(x, y))), 0.045, 0.06, bare, false, wall.basis * Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
@@ -472,21 +498,13 @@ func _braces(wall: Transform3D, dents: Array, side: int) -> void:
 		shell.box(wall * (foot + Vector3(0, -0.02, 0)), Vector3(0.44, 0.26, 0.40), stone, true, wall.basis, 0.03)
 		for x: float in [-0.13, 0.13]:
 			small.cyl(wall * (foot + Vector3(x, 0.13, 0.12)), 0.025, 0.07, bare, false, Basis(), -1.0, 6)
-		if side == 2: # the props on this side did not hold: one lies flat, one is bent double
-			var knee := foot.lerp(head, 0.45) + Vector3(s * 0.12, 0, 0.12)
-			_beam(wall, foot, knee, primer)
-			if s == b:
-				_beam(wall, knee, knee + Vector3(0.10, 0.10, 0.42), primer)
-			else:
-				_beam(wall, knee, head, primer)
-			continue
 		_beam(wall, foot, head, primer)
 		shell.box(wall * (head + Vector3(0, 0, -0.04)), Vector3(0.36, 0.36, 0.05), iron, false, wall.basis)
 		var way := (head - foot).normalized()
 		shell.solid_box(wall * ((foot + head) / 2), Vector3(0.18, foot.distance_to(head), 0.18), wall.basis * Basis(Vector3.RIGHT, way, Vector3.RIGHT.cross(way)))
-	for n in 3 - int(side == 2): # each round is dated, and they come closer together
-		var said: String = ["REINFORCED  3 71", "REINFORCED  9 71", "REINFORCED  10 71"][n]
-		small.text(wall * Vector3(columns[n % columns.size()] + 0.02, [1.15, 1.95, 1.15][n], HALF + 0.17 + _bulge(dents, Vector2(columns[n % columns.size()], 1.4)) + 0.01), said, 0.085, pale, wall.basis * Basis(Vector3.BACK, PI / 2))
+	# Each time is dated
+	var p := Vector2(columns[0], 1.5)
+	small.text(wall * Vector3(p.x + 0.02, p.y, HALF + 0.18 + _bulge(dents, p)), ["REINFORCED  3 71", "REINFORCED  9 74", "REINFORCED  10 79"][side], 0.085, pale, wall.basis * Basis(Vector3.BACK, PI / 2))
 
 ## A rolled steel joist between two points in a wall's frame.
 func _beam(wall: Transform3D, from: Vector3, to: Vector3, mat: Material) -> void:
@@ -498,7 +516,7 @@ func _beam(wall: Transform3D, from: Vector3, to: Vector3, mat: Material) -> void
 	for s: float in [-1.0, 1.0]:
 		shell.box(wall * ((from + to) / 2 + turn.z * s * 0.08), Vector3(0.17, long, 0.028), mat, false, wall.basis * turn, 0.006)
 
-## A pier at each corner, and what they thought people should be told.
+## A pier at each corner, the lines to keep behind, the roof and the floor.
 func _corners() -> void:
 	for x: float in [-1.0, 1.0]:
 		for z: float in [-1.0, 1.0]:
@@ -508,9 +526,6 @@ func _corners() -> void:
 				shell.box(p + Vector3.UP * y, Vector3(0.58, 0.10, 0.58), iron, false, Basis(), 0.012)
 			for i in 6:
 				small.cyl(p + Vector3((i % 3 - 1) * 0.2, 0.42 + i / 3 * 2.2, 0.295 * z), 0.026, 0.04, bare, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
-	var post := Vector3(-b * 2.36, 0, 2.36 + 0.262)
-	small.text(post + Vector3(0.085, 0.98, 0.002), "CELL 0", 0.30, pale, Basis(Vector3.BACK, PI / 2))
-	small.text(post * Vector3(-1, 1, 1) + Vector3(0.05, 2.06, 0.002), "TWO-PERSON RULE", 0.10, pale, Basis(Vector3.BACK, PI / 2))
 	for x: float in [-1.0, 1.0]: # keep back
 		for i in 2:
 			small.box(Vector3(x * 2.86, 0.002, 0) if i else Vector3(0, 0.002, x * 2.86), Vector3(0.16, 0.012, 5.88) if i else Vector3(5.56, 0.012, 0.16), stripes, false, Basis(), 0.0)
@@ -518,71 +533,76 @@ func _corners() -> void:
 		shell.box(Vector3(0, 2.90, -1.1 + i * 1.1), Vector3(3.3, 0.16, 0.14), iron, false, Basis(), 0.01)
 	shell.box(Vector3(0, 2.985, 0), Vector3(3.36, 0.03, 3.36), bare, false, Basis(), 0.0)
 	small.box(Vector3(0, 0.004, 0), Vector3(3.3, 0.012, 3.3), Looks.metal(Color(0.20, 0.205, 0.20), -100.0, 0.7), false, Basis(), 0.0)
+	small.box(Vector3(0, 0.006, EDGE + 0.06), Vector3(1.56, 0.014, 0.82), bare, false, Basis(), 0.004) # worn threshold
 	small.cyl(Vector3(-b * 0.75, 0.012, 0.75), 0.21, 0.012, iron, false, Basis(), -1.0, 20) # a drain
 	for i in 5:
 		small.box(Vector3(-b * 0.75, 0.018, 0.75 - 0.12 + i * 0.06), Vector3(0.3, 0.006, 0.022), black, false, Basis(), 0.0)
 
-## Two and a half metres and half a metre thick. Blown off whole, and on its edge
-## against the window it was meant to be watched through.
+## Two and a half metres and half a metre thick, in two halves. The bolts are drawn, and
+## each half stands swung right back on its hinges, with what the entity did to the
+## inside of it turned outwards.
 func _door() -> void:
-	var lean := Basis(Vector3.RIGHT, deg_to_rad(15.0)) * Basis(Vector3.UP, gap * 0.10)
-	var on := Transform3D(lean * Basis(Vector3.BACK, randf_range(-0.5, 0.5)), Vector3(-gap * 2.03, 1.33, 5.13))
-	var fold := Vector2.from_angle(randf() * TAU)
-	var dents := [[Vector2(-0.35, 0.25), 0.20, 0.42], [Vector2(0.45, -0.1), 0.24, 0.40], [Vector2(-0.1, -0.65), 0.15, 0.36]]
-	var warp := func(p: Vector3) -> Vector3:
-		var q := Vector2(p.x, p.y)
-		return p + Vector3.BACK * (_bulge(dents, q) - 0.34 * pow(maxf(0.0, q.dot(fold) - 0.35), 1.4))
-	# Inside, towards the vault, to outside: it narrows inwards in steps, like a plug
-	_arc(shell, on, 0.0, 1.22, -0.24, -0.08, 0, 360, bare, warp, -1.0)
-	_arc(shell, on, 1.12, 1.29, -0.08, 0.07, 0, 360, iron, warp, -1.0)
-	_arc(shell, on, 0.0, 1.38, 0.07, 0.22, 0, 360, skin, warp, 1.0)
-	_arc(shell, on, 1.20, 1.38, 0.07, 0.08, 0, 360, skin, warp, -1.0)
-	_arc(shell, on, 1.20, 1.38, 0.22, 0.27, 0, 360, bare, warp)
-	_arc(shell, on, 0.98, 1.10, -0.29, -0.24, 0, 360, iron, warp)
-	for i in 18: # its bolts: drawn, bent, or snapped off short
-		var deg := i * 20.0
-		var way := Vector3(cos(deg_to_rad(deg)), sin(deg_to_rad(deg)), 0)
-		var long := randf_range(0.07, 0.24)
-		var turn := lean_to(on.basis, way) * Basis.from_euler(Vector3(randf_range(-0.3, 0.3), 0, randf_range(-0.3, 0.3)))
-		shell.cyl(on * warp.call(way * (1.29 + long / 2)), 0.052, long + 0.1, bare, false, turn, -1.0, 12)
-		if i % 2 == 0: # the rods that threw them, across both faces
-			for face: float in [0.27, -0.27]:
-				var a: Vector3 = on * warp.call(way * 0.34 + Vector3(0, 0, face))
-				var c: Vector3 = on * warp.call(way * 0.96 + Vector3(0, 0, face))
-				shell.box((a + c) / 2, Vector3(0.075, a.distance_to(c), 0.05), iron if face > 0.0 else bare, false, lean_to(on.basis, on.basis.inverse() * (c - a).normalized()), 0.008)
-		small.cyl(on * warp.call(way * 1.29 + Vector3(0, 0, 0.28)), 0.03, 0.04, iron, false, on.basis * Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
-	var hub: Vector3 = warp.call(Vector3(0, 0, 0.24))
-	shell.cyl(on * (hub + Vector3(0, 0, 0.05)), 0.36, 0.16, skin, false, on.basis * Basis(Vector3.RIGHT, PI / 2), -1.0, 24)
-	shell.cyl(on * (hub + Vector3(0, 0, 0.18)), 0.09, 0.2, bare, false, on.basis * Basis(Vector3.RIGHT, PI / 2), -1.0, 14)
-	shell.ring(on * (hub + Vector3(0, 0, 0.26)), 0.42, 0.026, bare, on.basis * Basis(Vector3.RIGHT, PI / 2 + 0.16), 28)
-	for i in 3:
-		shell.box(on * (hub + Vector3(0, 0, 0.26)), Vector3(0.82, 0.035, 0.03), bare, false, on.basis * Basis(Vector3.BACK, i * PI / 3), 0.0)
-	var back: Vector3 = warp.call(Vector3(0, 0, -0.24))
-	shell.cyl(on * (back + Vector3(0, 0, -0.05)), 0.34, 0.12, iron, false, on.basis * Basis(Vector3.RIGHT, PI / 2), -1.0, 24)
-	for mark: Array in [[Vector2(-0.75, 0.75), Vector2(-0.35, -0.55)], [Vector2(0.25, 0.85), Vector2(0.55, -0.5)]]:
-		for claw in 4:
-			var last := Vector3.INF
-			for i in 7:
-				var q: Vector2 = (mark[0] as Vector2).lerp(mark[1], i / 6.0) + Vector2(claw * 0.09, claw % 2 * 0.05)
-				var here: Vector3 = on * warp.call(Vector3(q.x, q.y, -0.252))
-				if last != Vector3.INF:
-					_mark(last, here, 0.026, -on.basis.z, black)
-				last = here
-	var plug := CylinderShape3D.new()
-	plug.radius = 1.38
-	plug.height = 0.5
-	shell.solids.append([plug, on * Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3.ZERO)])
-	# It came down on its edge, and the floor under it gave
-	for i in 11:
-		var a := i * TAU / 11 + randf_range(-0.2, 0.2)
-		var from := Vector3(on.origin.x, 0.006, 4.72)
-		_wire(small, [from, from + Vector3(cos(a), 0, sin(a) * 0.5) * 0.4, from + Vector3(cos(a + 0.25), 0, sin(a + 0.25) * 0.5) * randf_range(0.6, 0.95)], 0.007, black)
+	for s: float in [-1.0, 1.0]:
+		var pin := Vector3(s * PIN.x, EYE.y, EDGE + PIN.y)
+		var swing := s * deg_to_rad(166.0 if s == b else 170.0)
+		var on := Transform3D(Basis(), pin) * Transform3D(Basis(Vector3.UP, swing), Vector3.ZERO) * Transform3D(Basis(), Vector3(0, EYE.y, EDGE + 0.17) - pin)
+		var from := -90.0 if s > 0.0 else 90.0
+		var dents := [[Vector2(s * 0.45, 0.35), 0.10, 0.36], [Vector2(s * 0.62, -0.42), 0.12, 0.34], [Vector2(s * 0.18, -0.1), 0.08, 0.30]]
+		var warp := func(p: Vector3) -> Vector3: # cut off level with the floor, and beaten in from inside
+			return Vector3(p.x, maxf(p.y, -1.275), p.z + (_bulge(dents, Vector2(p.x, p.y)) if p.z < -0.1 else 0.0))
+		# Inside, where the entity was, to outside: it widens in steps, like a plug
+		_arc(shell, on, 0.0, 1.22, -0.24, -0.08, from, from + 180.0, bare, warp)
+		_arc(shell, on, 1.05, 1.17, -0.275, -0.235, from, from + 180.0, iron, warp)
+		_arc(shell, on, 0.0, 1.29, -0.08, 0.07, from, from + 180.0, iron, warp)
+		_arc(shell, on, 0.0, 1.38, 0.07, 0.22, from, from + 180.0, skin, warp)
+		_arc(shell, on, 1.20, 1.38, 0.22, 0.27, from, from + 180.0, bare, warp)
+		for i in 9: # its bolts, back in their holes, and the rods that drew them
+			var way := Vector3.RIGHT.rotated(Vector3.BACK, deg_to_rad(from + 10.0 + i * 20.0))
+			var turn := lean_to(on.basis, way)
+			small.cyl(on * (way * 1.292), 0.074, 0.012, bare, false, turn, -1.0, 16)
+			small.cyl(on * (way * 1.297), 0.053, 0.014, black, false, turn, -1.0, 14)
+			small.cyl(on * (way * 1.290), 0.049, 0.03, bare, false, turn, -1.0, 14)
+			small.box(on * (way * 0.78 + Vector3(0, 0, 0.245)), Vector3(0.075, 0.72, 0.05), iron, false, turn, 0.008)
+			small.cyl(on * warp.call(way * 1.11 + Vector3(0, 0, -0.28)), 0.026, 0.03, bare, false, on.basis * Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
+		_arc(shell, on, 0.0, 0.34, 0.22, 0.34, from, from + 180.0, skin)
+		_arc(shell, on, 0.22, 0.27, 0.34, 0.38, from, from + 180.0, bare)
+		# The seam: a rubber lip, and four shear pins or the holes they go into
+		small.box(on * Vector3(-s * 0.006, 0.03, 0.02), Vector3(0.012, 2.3, 0.035), black, false, on.basis, 0.0)
+		for i in 4:
+			var y := -0.9 + i * 0.6
+			small.cyl(on * Vector3(-s * 0.012, y, 0.145), 0.055, 0.024, bare, false, on.basis * Basis(Vector3.BACK, PI / 2), -1.0, 14)
+			small.cyl(on * Vector3(-s * (0.05 if s < 0.0 else 0.014), y, 0.145), 0.036, 0.09 if s < 0.0 else 0.024, bare if s < 0.0 else black, false, on.basis * Basis(Vector3.BACK, PI / 2), -1.0, 12)
+		# Hinges as thick as a leg
+		for y: float in [-0.74, 0.74]:
+			shell.box(on * Vector3(s * 1.30, y, 0.30), Vector3(0.66, 0.30, 0.055), bare, false, on.basis, 0.012)
+			shell.box(Vector3(s * 1.78, EYE.y + y, EDGE + 0.42), Vector3(0.24, 0.52, 0.20), iron, false, Basis(), 0.02)
+			for i in 3:
+				shell.cyl(pin + Vector3(0, y - 0.17 + i * 0.17, 0), 0.095, 0.15, iron if i % 2 else bare, false, Basis(), -1.0, 18)
+			shell.cyl(pin + Vector3(0, y, 0), 0.05, 0.60, bare, false, Basis(), -1.0, 12)
+		# Years of claws, all of them looking for the seam
+		for set_of in 7:
+			var start := Vector2(s * randf_range(0.35, 0.95), randf_range(-0.55, 0.85))
+			var end := start + Vector2(-s * randf_range(0.15, 0.45), -randf_range(0.35, 0.65))
+			for claw in 4:
+				var points: Array[Vector3] = []
+				for i in 9:
+					var q := start.lerp(end, i / 8.0) + Vector2(claw * 0.075, claw % 2 * 0.05)
+					q.x = s * maxf(s * q.x, 0.02)
+					if q.length() < 1.03:
+						points.append(on * (warp.call(Vector3(q.x, q.y, -0.24)) + Vector3(0, 0, -0.006)))
+				if points.size() > 2:
+					_gouge(points, 0.022, -on.basis.z)
+		# Not quite as thick as it looks: the entity comes past within half a metre of the middle
+		shell.solid_box(on * Vector3(s * 0.69, 0, 0.05), Vector3(1.38, 2.6, 0.4), on.basis)
+		# Where its edge swings, painted on the floor
+		var floor_ := Transform3D(Basis(Vector3.RIGHT, -PI / 2), Vector3(pin.x, 0.004, pin.z))
+		_arc(small, floor_, 1.62, 1.68, 0.0, 0.004, -156.0 if s > 0.0 else -168.0, -12.0 if s > 0.0 else -24.0, Heavy._ink(Color(0.42, 0.31, 0.04), 0.7))
 
 ## Upright things turned to point along `way`, inside a turned frame.
 func lean_to(frame: Basis, way: Vector3) -> Basis:
 	return frame * (Basis(Vector3.RIGHT, PI) if way.y < -0.999 else Basis(Quaternion(Vector3.UP, way)))
 
-## The frame it was held in, against the back wall, with every clamp sprung.
+## The frame it was held in, against the back wall. Every clamp has let go.
 func _restraint() -> void:
 	var z := -1.22
 	shell.box(Vector3(0, 0.11, z), Vector3(2.5, 0.22, 0.76), stone, true, Basis(), 0.03)
@@ -596,88 +616,183 @@ func _restraint() -> void:
 		shell.box(Vector3(0, y, z - 0.10), Vector3(2.1, 0.17, 0.14), iron, false, Basis(), 0.01)
 	shell.box(Vector3(0, 1.5, z - 0.05), Vector3(0.62, 2.0, 0.05), bare, false, Basis(), 0.01) # the plate at its back
 	for i in 7: # polished by what never stopped struggling
-		small.box(Vector3(randf_range(-0.2, 0.2), randf_range(0.8, 2.2), z - 0.022), Vector3(0.018, randf_range(0.3, 0.7), 0.008), black, false, Basis(Vector3.BACK, randf_range(-0.5, 0.5)), 0.0)
-	# Four rams with a jaw on each: hands above, feet below, and one for the neck
-	for i in 5:
-		var s := 1.0 if i % 2 else -1.0
-		var root := Vector3(s * 0.88, [2.28, 2.28, 0.66, 0.66][i], z + 0.02) if i < 4 else Vector3(0, 2.66, z)
-		var grip := Vector3(s * 0.52, [2.02, 2.02, 0.55, 0.55][i], z + 0.24) if i < 4 else Vector3(0, 2.26, z + 0.20)
-		if i in [1, 2]: # torn off its mounting, and hanging by the hose
-			grip += Vector3(s * 0.34, -0.42 if i == 1 else -0.12, 0.26)
-		var way := (grip - root).normalized()
-		shell.pipe(root, root.lerp(grip, 0.62), 0.078, primer)
-		shell.pipe(root.lerp(grip, 0.5), grip - way * 0.1, 0.044, bare)
-		shell.ball(root, Vector3.ONE * 0.085, iron, 12)
-		var turn := Basis(Vector3.RIGHT, PI / 2) * Basis(Vector3.UP, randf_range(-0.5, 0.5))
-		var jaw := Transform3D(Basis(Vector3.RIGHT, -0.9 if i == 1 else 0.0) * Basis(Vector3.UP, s * 0.3), grip)
-		for half: float in [0.0, 1.0]: # both halves, forced apart
-			if i == 0 and half == 1.0:
-				continue # that half is on the floor
-			var open := (half * 2 - 1) * (0.10 if i != 4 else 0.13)
-			_arc(shell, jaw * Transform3D(Basis(Vector3.BACK, (half * 2 - 1) * -0.45), Vector3(open, 0, 0)), 0.12, 0.195, -0.075, 0.075, -84 if half else 96, 84 if half else 264, bare)
-		var slack := Vector3(randf_range(-0.05, 0.05), -0.34, 0.10)
-		_wire(small, [root + Vector3(s * 0.05, 0.05, 0.05), root.lerp(grip, 0.35) + slack, grip + turn.z * 0.02 + slack * 0.35], 0.016, black)
-	_arc(shell, Transform3D(Basis(Vector3.RIGHT, -PI / 2 + 0.08), Vector3(-b * 0.95, 0.07, 0.55)), 0.12, 0.195, -0.075, 0.075, 10, 176, bare)
-	# Chains: from the roof, snapped; and to the floor, where the anchors came out
+		var from := Vector3(randf_range(-0.2, 0.2), randf_range(1.2, 2.2), z - 0.021)
+		_mark(from, from + Vector3(randf_range(-0.12, 0.12), -randf_range(0.3, 0.7), 0), 0.016, Vector3.BACK)
+	# Four rams, run back, with a jaw on each standing wide open: hands above, feet below
 	for i in 4:
 		var s := 1.0 if i % 2 else -1.0
-		var top := Vector3(s * 1.25, 2.84, -1.15 if i < 2 else 0.95)
-		var drop: float = [1.15, 0.62, 0.85, 1.35][i]
-		_chain([top, top + Vector3(-s * 0.08, -drop * 0.5, 0.04), top + Vector3(-s * 0.05, -drop, 0.02)])
+		var y: float = [1.98, 1.98, 0.62, 0.62][i]
+		var root := Vector3(s * 0.92, y + 0.12, z + 0.04)
+		var grip := Vector3(s * 0.58, y, z + 0.22)
+		var way := (grip - root).normalized()
+		shell.pipe(root, root.lerp(grip, 0.72), 0.078, primer)
+		shell.pipe(root.lerp(grip, 0.6), grip, 0.044, bare)
+		shell.ball(root, Vector3.ONE * 0.095, iron, 12)
+		var turn := Basis(Quaternion(Vector3.UP, way))
+		shell.cyl(root.lerp(grip, 0.72), 0.088, 0.05, iron, false, turn, -1.0, 14)
+		shell.box(grip, Vector3(0.12, 0.17, 0.12), iron, false, turn, 0.012)
+		for half: float in [-1.0, 1.0]: # hinged at the back, one half up and one half down
+			var jaw := Transform3D(Basis(way.cross(Vector3.UP).normalized() * half, 1.05), grip + way * 0.05)
+			var flat := Basis(way, Vector3.UP, way.cross(Vector3.UP)) # the ring lies in the plane of the ram
+			_arc(shell, jaw * Transform3D(flat, way * 0.16), 0.115, 0.165, -0.06, 0.06, 180.0 if half < 0.0 else 0.0, 360.0 if half < 0.0 else 180.0, bare)
+			_arc(small, jaw * Transform3D(flat, way * 0.16), 0.100, 0.116, -0.055, 0.055, 190.0 if half < 0.0 else 10.0, 350.0 if half < 0.0 else 170.0, black) # padded
+		_wire(small, _slack(root + Vector3(s * 0.03, 0.08, 0.03), root.lerp(grip, 0.68) + Vector3.UP * 0.07, 0.16, 5), 0.014, black)
+	# Chains from the roof and from the floor, their shackles undone
+	for i in 4:
+		var s := 1.0 if i % 2 else -1.0
+		var top := Vector3(s * 1.30, 2.84, -0.85 if i < 2 else 0.80)
+		var drop: float = [1.25, 1.10, 1.30, 1.18][i]
 		small.box(top, Vector3(0.22, 0.05, 0.22), iron)
+		_chain([top, top + Vector3.DOWN * drop])
+		_shackle(top + Vector3.DOWN * (drop + 0.05), Basis(Vector3.UP, randf() * TAU))
 	for s: float in [-1.0, 1.0]:
-		var pit := Vector3(s * 1.2, 0, 0.12)
-		var lump := pit + Vector3(-s * 0.18, 0.13, 1.02)
-		for i in 9:
-			var a := i * TAU / 9
-			var rim := func(n: float) -> Vector3: return pit + Vector3(cos(n), 0, sin(n)) * (0.23 + 0.05 * sin(n * 3.0 + s)) + Vector3.UP * 0.016
-			small.shard(pit + Vector3.UP * 0.016, rim.call(a), rim.call(a + TAU / 9), black)
-		small.box(lump, Vector3(0.30, 0.24, 0.28), stone, false, _any_turn(), 0.05)
-		small.ring(lump + Vector3(0, 0.15, 0), 0.075, 0.018, bare, Basis(Vector3.RIGHT, 1.2), 14)
-		_chain([lump + Vector3(0, 0.17, 0), lump + Vector3(s * 0.22, 0.03, -0.25), pit + Vector3(s * 0.12, 0.03, -0.35), pit + Vector3(-s * 0.35, 0.03, -0.62), Vector3(s * 0.6, 0.30, z + 0.42)])
-	# The pump that drove it all. Somebody put the tracker down on top.
-	var pump := Vector3(-b * 1.30, 0, -0.42)
-	shell.box(pump + Vector3.UP * 0.35, Vector3(0.52, 0.66, 0.50), primer, true, Basis(), 0.03)
-	shell.box(pump + Vector3.UP * 0.70, Vector3(0.58, 0.05, 0.56), bare, true, Basis(), 0.012)
-	for i in 3:
-		small.pipe(pump + Vector3(b * 0.1 - i * 0.1, 0.35 + i * 0.1, -0.25), Vector3(pump.x + b * (0.1 - i * 0.1), 0.3 + i * 0.15, z + 0.1), 0.02, black)
-	small.cyl(pump + Vector3(b * 0.265, 0.45, 0.05), 0.08, 0.03, black, false, Basis(Vector3.BACK, PI / 2), -1.0, 16)
-	fac.tracker_spot = at * (pump + Vector3(0.0, 0.75, 0.04))
+		var ring := Vector3(s * 1.2, 0.02, 0.45)
+		small.box(ring, Vector3(0.30, 0.04, 0.30), iron, false, Basis(), 0.01)
+		for x: float in [-0.11, 0.11]:
+			for y: float in [-0.11, 0.11]:
+				small.cyl(ring + Vector3(x, 0.03, y), 0.017, 0.03, bare, false, Basis(), -1.0, 6)
+		small.ring(ring + Vector3(0, 0.08, 0), 0.075, 0.018, bare, Basis(Vector3.UP, 0.4) * Basis(Vector3.RIGHT, 1.3), 14)
+		var lies: Array[Vector3] = [ring + Vector3(0, 0.14, 0)]
+		for i in 9: # it lies where it fell
+			lies.append(Vector3(s * (1.14 - i * 0.055 + 0.10 * sin(i * 1.5)), 0.035, 0.36 - i * 0.125))
+		_chain(lies)
+		_shackle(lies[-1] + Vector3(-s * 0.06, -0.01, -0.04), Basis(Vector3.RIGHT, PI / 2) * Basis(Vector3.BACK, s))
+	_collar_post()
 
-## Gas for the whole ring, floodlights and cameras on every pier: all of it aimed
-## at the vault, and none of it any use.
+## A bow, and its pin hanging loose beside it.
+func _shackle(p: Vector3, turn: Basis) -> void:
+	var on := Transform3D(turn, p)
+	var bow: Array[Vector3] = []
+	for i in 9:
+		var a := deg_to_rad(-40.0 + i * 32.5)
+		bow.append(on * Vector3(cos(a) * 0.062, sin(a) * 0.062 - 0.02, 0))
+	_wire(small, bow, 0.014, bare)
+	small.pipe(on * Vector3(0.05, -0.07, 0.03), on * Vector3(0.09, -0.19, 0.03), 0.011, bare)
+
+## Where its collar was charged. The collar is out there with it; the remote is still
+## in its place.
+func _collar_post() -> void:
+	var post := Vector3(-b * 1.30, 0, -0.42)
+	var in_ := Vector3(b, 0, 0) # towards the middle
+	shell.box(post + Vector3.UP * 0.34, Vector3(0.50, 0.68, 0.50), skin, true, Basis(), 0.03)
+	shell.box(post + Vector3.UP * 0.70, Vector3(0.56, 0.05, 0.56), bare, true, Basis(), 0.012)
+	for i in 5:
+		small.box(post + in_ * 0.252 + Vector3.UP * (0.16 + i * 0.05), Vector3(0.012, 0.018, 0.30), black, false, Basis(), 0.0)
+	small.box(post + Vector3(b * 0.03, 0.732, 0.05), Vector3(0.24, 0.016, 0.38), black, false, Basis(), 0.004) # a mat the remote lies on
+	# A neck to hang it round, as thick as the real one
+	var neck := post + Vector3(-b * 0.10, 1.32, 0.0)
+	shell.box(post + Vector3(-b * 0.19, 1.02, 0.0), Vector3(0.09, 0.62, 0.14), iron, false, Basis(), 0.012)
+	var on := Transform3D(Basis(Vector3.RIGHT, -PI / 2), neck + in_ * 0.06)
+	_arc(shell, on, 0.0, 0.135, -0.13, 0.13, 0, 360, black)
+	_arc(shell, on, 0.0, 0.15, 0.13, 0.15, 0, 360, bare)
+	_arc(shell, on, 0.0, 0.19, -0.16, -0.13, 0, 360, bare)
+	for i in 6: # contacts
+		var way := Vector3.RIGHT.rotated(Vector3.BACK, i * TAU / 6)
+		small.cyl(on * (way * 0.141), 0.013, 0.02, Looks.paint(Color(0.62, 0.28, 0.12), 0.35, 0.8), false, lean_to(on.basis, way), -1.0, 10)
+	_wire(small, _slack(neck + Vector3(-b * 0.13, -0.1, 0.05), post + Vector3(-b * 0.22, 0.72, 0.18), 0.05, 6), 0.013, black)
+	fac.tracker_spot = at * (post + Vector3(b * 0.03, 0.765, 0.05))
+
+## The interface: made for a head with no eyes in it. A ring of needles goes where eyes
+## would be, a lidar sits outside that, and a cable as thick as a wrist goes to the deck.
+func _head_rig() -> void:
+	var middle := Vector3(0, 2.06, -0.80)
+	var level := Transform3D(Basis(Vector3.RIGHT, -PI / 2), middle) # rings lie flat: their X is X, their Y is -Z
+	var brass := Looks.paint(Color(0.62, 0.28, 0.12), 0.35, 0.8)
+	_arc(shell, level, 0.215, 0.245, -0.035, 0.035, 5.0, 175.0, bare) # the back of the head
+	_arc(shell, level, 0.200, 0.216, -0.03, 0.03, 10.0, 170.0, black)
+	for s: float in [-1.0, 1.0]: # over the crown, and down to the jaw
+		var bow: Array[Vector3] = []
+		for i in 8:
+			var a := i * PI / 14
+			bow.append(middle + Vector3(s * cos(a) * 0.23, sin(a) * 0.27, -0.02))
+		for i in 7:
+			var way := bow[i + 1] - bow[i]
+			shell.box((bow[i] + bow[i + 1]) / 2, Vector3(0.016, way.length() + 0.012, 0.055), bare, false, Basis(Quaternion(Vector3.UP, way.normalized())), 0.004)
+		shell.box(middle + Vector3(s * 0.235, -0.13, 0.0), Vector3(0.022, 0.24, 0.05), bare, false, Basis(), 0.004)
+		shell.box(middle + Vector3(s * 0.205, -0.25, 0.05), Vector3(0.05, 0.05, 0.16), black, false, Basis(Vector3.UP, s * 0.35), 0.015) # jaw pads, swung apart
+		shell.cyl(middle + Vector3(s * 0.248, 0, 0), 0.052, 0.045, iron, false, Basis(Vector3.BACK, PI / 2), -1.0, 18)
+		small.cyl(middle + Vector3(s * 0.275, 0, 0), 0.024, 0.02, bare, false, Basis(Vector3.BACK, PI / 2), -1.0, 6)
+		for i in 3: # screws that went in
+			var a := deg_to_rad(35.0 + i * 24.0)
+			var way := Vector3(s * cos(a), 0, -sin(a))
+			small.pipe(middle + way * 0.15, middle + way * 0.285, 0.007, bare)
+			small.cyl(middle + way * 0.285, 0.017, 0.012, iron, false, Basis(Quaternion(Vector3.UP, way)), -1.0, 12)
+	# The mask, lifted off on its pivots
+	var lift := Transform3D(Basis(Vector3.RIGHT, deg_to_rad(-38.0)), middle)
+	var mask := lift * Transform3D(Basis(Vector3.RIGHT, -PI / 2), Vector3.ZERO)
+	_arc(shell, mask, 0.212, 0.232, -0.085, 0.075, 188.0, 352.0, skin)
+	_arc(shell, mask, 0.222, 0.244, -0.105, -0.080, 184.0, 356.0, bare)
+	_arc(shell, mask, 0.222, 0.244, 0.070, 0.095, 184.0, 356.0, bare)
+	for row in 5:
+		for i in 13: # needles
+			var a := deg_to_rad(212.0 + i * 9.6 + row % 2 * 4.8)
+			var way := Vector3(cos(a), sin(a), 0)
+			var long := 0.085 - 0.012 * absf(row - 2)
+			small.cyl(mask * (way * (0.212 - long / 2) + Vector3(0, 0, (row - 2) * 0.028)), 0.0045, long, bare, false, lean_to(mask.basis, -way), 0.0006, 6)
+			small.cyl(mask * (way * 0.208 + Vector3(0, 0, (row - 2) * 0.028)), 0.009, 0.012, brass, false, lean_to(mask.basis, way), -1.0, 8)
+	# Its lidar: the same lens as on the one you carry, twice
+	var steel := Looks.paint(Color(0.40, 0.41, 0.42), 0.4, 0.85)
+	var front := lift * Transform3D(Basis(Vector3.RIGHT, PI / 2), Vector3(0, -0.005, 0.27))
+	shell.box(front.origin, Vector3(0.25, 0.12, 0.09), Looks.paint(Color(0.15, 0.16, 0.14), 0.6), false, lift.basis, 0.012)
+	shell.box(lift * Vector3(0, -0.005, 0.30), Vector3(0.256, 0.126, 0.018), Looks.paint(Color(0.42, 0.31, 0.05), 0.55), false, lift.basis, 0.004)
+	for i in 6:
+		small.box(lift * Vector3(-0.09 + i * 0.036, 0.064, 0.262), Vector3(0.010, 0.022, 0.07), steel, false, lift.basis, 0.002)
+	for s: float in [-1.0, 1.0]:
+		shell.cyl(lift * Vector3(s * 0.066, -0.005, 0.345), 0.043, 0.09, steel, false, front.basis, -1.0, 22)
+		small.ring(lift * Vector3(s * 0.066, -0.005, 0.39), 0.042, 0.008, black, front.basis, 20)
+		small.cyl(lift * Vector3(s * 0.066, -0.005, 0.388), 0.034, 0.006, Looks.paint(Color(0.02, 0.03, 0.05), 0.05), false, front.basis, -1.0, 20)
+		_wire(small, _slack(lift * Vector3(s * 0.12, 0.03, 0.25), middle + Vector3(s * 0.13, 0.22, -0.05), 0.05, 6), 0.010, black)
+	# It hangs from the roof on a jointed arm, so that it could follow a head that fought
+	var crown := middle + Vector3(0, 0.29, -0.02)
+	var elbow := Vector3(0.0, 2.60, -0.98)
+	shell.cyl(crown, 0.075, 0.07, iron, false, Basis(), -1.0, 18)
+	shell.pipe(crown, elbow, 0.034, bare)
+	shell.cyl(elbow, 0.055, 0.13, iron, false, Basis(Vector3.BACK, PI / 2), -1.0, 16)
+	shell.pipe(elbow, Vector3(0, 2.84, -0.86), 0.05, primer)
+	# The cable: out of the crown, slack, along the roof, and out through the back wall
+	var gland := Vector3(-b * 1.12, 2.60, -1.62)
+	_hose(_slack(middle + Vector3(-b * 0.05, 0.27, -0.09), Vector3(-b * 0.66, 2.76, -0.72), 0.30, 10), 0.040)
+	_hose(_slack(Vector3(-b * 0.66, 2.76, -0.72), gland, 0.05, 5), 0.040)
+	small.box(Vector3(-b * 0.66, 2.80, -0.72), Vector3(0.05, 0.10, 0.14), iron)
+	shell.cyl(gland, 0.095, 0.12, bare, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 18)
+	for i in 6:
+		var way := Vector3.RIGHT.rotated(Vector3.BACK, i * TAU / 6)
+		small.cyl(gland + way * 0.075 + Vector3(0, 0, 0.065), 0.012, 0.02, iron, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
+
+## Gas for the whole ring, floodlights on every pier, all of it aimed at the vault; and
+## the cable from the head-rig, on its way to the deck.
 func _overhead() -> void:
 	var r := 3.02
 	var y := 2.78
-	shell.pipe(Vector3(-b * r, y, -r), Vector3(-b * r, y, r), 0.05, primer)
-	shell.pipe(Vector3(-b * r, y, -r), Vector3(b * 1.5, y, -r), 0.05, primer)
-	shell.pipe(Vector3(b * 1.5, y, -r), Vector3(b * 2.5, y - 0.75, -r + 0.12), 0.05, primer) # brought down with the ceiling
-	shell.pipe(Vector3(-b * r, y, r), Vector3(b * r, y, r), 0.05, primer)
-	shell.pipe(Vector3(b * r, y, r), Vector3(b * r, y, 0.6), 0.05, primer)
-	for p: Vector3 in [Vector3(-b * r, y, -r), Vector3(-b * r, y, r), Vector3(b * r, y, r)]:
-		shell.ball(p, Vector3.ONE * 0.075, primer, 12)
-	for p: Vector3 in [Vector3(-b * r, y, -1.5), Vector3(-b * r, y, 1.5), Vector3(-b * 1.2, y, -r), Vector3(-1.5, y, r), Vector3(1.5, y, r), Vector3(b * r, y, 1.7)]:
-		var inward := (Vector3(0, p.y, 0) - p)
-		inward = (Vector3(signf(inward.x), 0, 0) if absf(inward.x) > absf(inward.z) else Vector3(0, 0, signf(inward.z)))
+	for s: float in [-1.0, 1.0]:
+		shell.pipe(Vector3(s * r, y, -r), Vector3(s * r, y, r), 0.05, primer)
+		shell.pipe(Vector3(-r, y, s * r), Vector3(r, y, s * r), 0.05, primer)
+		for z: float in [-1.0, 1.0]:
+			shell.ball(Vector3(s * r, y, z * r), Vector3.ONE * 0.075, primer, 12)
+	for p: Vector3 in [Vector3(-r, y, -1.5), Vector3(-r, y, 1.5), Vector3(r, y, -1.5), Vector3(r, y, 1.5), Vector3(-b * 1.2, y, -r), Vector3(-1.5, y, r), Vector3(1.5, y, r)]:
+		var inward := Vector3(-signf(p.x), 0, 0) if absf(p.x) > absf(p.z) else Vector3(0, 0, -signf(p.z))
 		small.cyl(p + inward * 0.07 + Vector3.DOWN * 0.09, 0.055, 0.12, bare, false, Basis(Quaternion(Vector3.UP, (inward + Vector3.DOWN).normalized())), 0.025, 10)
 		small.box(p + Vector3.UP * 0.12, Vector3(0.05, 0.2, 0.05), iron, false, Basis(), 0.0)
 	for x: float in [-1.0, 1.0]:
 		for z: float in [-1.0, 1.0]:
-			if x == b and z < 0.0:
-				continue # where the ceiling came down
-			var head := Vector3(x * 2.98, 2.42, z * 2.98)
+			if z < 0.0 and x == b:
+				continue # in the way of the girders
+			var head := Vector3(x * 2.98, 2.50, z * 2.98)
 			var aim := (Vector3(x * 1.2, 0.8, z * 4.6) - head).normalized()
-			if x == b: # torn off its bracket
-				head.y = 1.72
-				aim = Vector3(0.2, -1, 0.1).normalized()
-				_wire(small, [Vector3(x * 2.7, 2.5, z * 2.7), head + Vector3(0, 0.6, 0.05), head - aim * 0.1], 0.014, black)
-			else:
-				shell.box(Vector3(x * 2.78, 2.5, z * 2.78), Vector3(0.5, 0.07, 0.07), iron, false, Basis(Vector3.UP, -PI / 4 * x * z))
+			shell.box(Vector3(x * 2.78, 2.58, z * 2.78), Vector3(0.5, 0.07, 0.07), iron, false, Basis(Vector3.UP, -PI / 4 * x * z))
 			var turn := Basis(Quaternion(Vector3.UP, aim))
 			shell.cyl(head, 0.13, 0.26, iron, false, turn, 0.19, 18)
 			small.cyl(head + aim * 0.132, 0.165, 0.012, Looks.dead_glass(), false, turn, -1.0, 18)
 			for i in 3:
 				small.box(head + aim * 0.15 + turn * Vector3(-0.09 + i * 0.09, 0, 0), Vector3(0.014, 0.014, 0.33), bare, false, turn, 0.0)
+	var run: Array[Vector3] = [Vector3(-b * 1.12, 2.60, -2.40), Vector3(-b * 1.12, 2.90, -2.60), Vector3(-b * 3.30, 2.90, -3.30), Vector3(-b * 3.30, 2.90, 5.78)]
+	_wire(shell, run, 0.042, black)
+	for i in 5:
+		small.box(Vector3(-b * 3.30, 2.92, -2.6 + i * 1.9), Vector3(0.14, 0.16, 0.05), iron, false, Basis(), 0.0)
+	for i in 4: # lamps, switched off for the night
+		var spot := Vector3([-b, -b, 0, b][i] * 4.2, Facility.WALL_H - 0.16, [2.0, -2.0, -4.2, 1.2][i])
+		small.box(spot, Vector3(0.36, 0.09, 1.3), Heavy.steel(), false, Basis(Vector3.UP, PI / 2 * int(i == 2)))
+		small.box(spot + Vector3.DOWN * 0.05, Vector3(0.26, 0.02, 1.2), Looks.paint(Color(0.30, 0.31, 0.31), 0.3), false, Basis(Vector3.UP, PI / 2 * int(i == 2)), 0.0)
 
 ## One emergency lamp in the vault itself, so that the frame stands out through the
 ## doorway. It reaches as far as the back wall and no further, and throws no shadows.
@@ -697,110 +812,278 @@ func _lamp() -> void:
 	lamp.transform = at * Transform3D(Basis.looking_at(Vector3(0, -1.2, -2.8)), place)
 	small.box(place + Vector3(0, 0.1, 0.05), Vector3(0.26, 0.14, 0.2), iron)
 
-# --- What it left behind ---
+# --- The room around it ---
 
-## Out of the frame, through the doorway, round the side, and up.
-func _trail() -> void:
-	var way: Array[Vector3] = [Vector3(0, 0, -0.6), Vector3(0, 0, 2.4), Vector3(b * 0.9, 0, 3.7), Vector3(b * 3.1, 0, 4.0), Vector3(b * 4.0, 0, 3.0), Vector3(b * 4.0, 0, -3.4)]
-	var smear := Heavy.smear()
+## Out of the frame, through the doorway and away. On its hands, at a walk.
+func _marks() -> void:
+	var way: Array[Vector3] = [Vector3(0, 0, -0.5), Vector3(0, 0, 2.7), Vector3(gap * 1.1, 0, 3.9), Vector3(gap * 3.4, 0, 4.1)]
+	var hands := 0
 	for i in way.size() - 1:
 		var step := way[i + 1] - way[i]
 		var along := step.normalized()
 		var side := along.cross(Vector3.UP)
-		var n := int(step.length() / 0.62)
-		small.screen((way[i] + way[i + 1]) / 2 + Vector3.UP * (0.017 + i * 0.001), Vector2(1.5, step.length() + 1.0), smear, Basis(side, along, side.cross(along)))
-		for j in n: # left hand, right hand
-			var hand := way[i] + along * (j + 0.5) * step.length() / n + side * (0.42 if j % 2 else -0.42) + Vector3.UP * 0.013
+		var n := int(step.length() / 0.58)
+		for j in n: # left hand, right hand; and further off its claws were hardly down
+			hands += 1
+			var hand := way[i] + along * (j + 0.5) * step.length() / n + side * (0.40 if hands % 2 else -0.40) + Vector3.UP * 0.021
 			for claw in 4:
-				var from := hand + side * (claw - 1.5) * 0.075
-				var long := randf_range(0.28, 0.5)
-				from += along * (claw % 2) * 0.05 + Vector3.UP * 0.008
-				_mark(from, from + along * long + side * randf_range(-0.03, 0.03), 0.024, Vector3.UP, black)
-	# Where the door skidded, on its edge, to the window
-	var from := Vector3(-gap * 0.35, 0.014, 2.6)
-	var to := Vector3(-gap * 1.75, 0.014, 4.6)
-	for i in 7:
-		var off := Vector3(randf_range(-0.22, 0.22), 0, randf_range(-0.1, 0.1))
-		var line := to - from
-		small.box((from + to) / 2 + off, Vector3(randf_range(0.015, 0.05), 0.014, line.length() * randf_range(0.6, 1.0)), black if i % 3 else bare, false, Basis(Vector3.UP, atan2(line.x, line.z)), 0.0)
-	for i in 13: # black fluid, most of it along the way
-		var leg := randi() % (way.size() - 1)
-		var middle := way[leg].lerp(way[leg + 1], randf()) + Vector3(randf_range(-0.8, 0.8), 0, randf_range(-0.8, 0.8))
-		middle.y = 0.021 + i * 0.0004
-		var size := randf_range(0.10, 0.36)
-		var rim: Array[Vector3] = []
-		for n in 14:
-			rim.append(middle + Vector3(cos(n * TAU / 14), 0, sin(n * TAU / 14)) * size * randf_range(0.65, 1.25))
-		for n in 14:
-			small.shard(middle, rim[n], rim[(n + 1) % 14], fluid)
+				var from := hand + side * (claw - 1.5) * 0.075 + along * (claw % 2) * 0.05
+				_mark(from, from + along * randf_range(0.7, 1.0) * lerpf(0.34, 0.10, hands / 15.0) + side * randf_range(-0.02, 0.02), 0.020, Vector3.UP)
+	for i in 26: # and inside, all the years it only had this floor
+		var from := Vector3(randf_range(-0.9, 0.9), 0.0205, randf_range(-0.6, 1.3))
+		var turn := Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU) * randf_range(0.15, 0.4)
+		for claw in 4:
+			var off := turn.cross(Vector3.UP).normalized() * claw * 0.06
+			_mark(from + off, from + off + turn, 0.010, Vector3.UP)
 
-func _debris() -> void:
-	_rubble(shell, Vector3(b * 1.75, 0, 3.05), 0.42, 16) # the side of the doorway
-	_rubble(shell, Vector3(b * 3.02, 0, -0.75), 0.36, 9) # and what came out of the hole
-	for i in 90:
-		var p := Vector3(randf_range(-5.4, 5.4), 0.015, randf_range(-5.4, 5.4))
-		if i < 45:
-			p = Vector3(b * randf_range(0.2, 3.4), 0.015, randf_range(2.5, 4.8))
-		small.box(p, Vector3.ONE * randf_range(0.03, 0.10), stone, false, _any_turn(), 0.01)
-	for i in 4: # dead lamps, half torn out of the ceiling
-		var spot: Vector2 = [Vector2(-b, 1), Vector2(-b, -1), Vector2(-b, 0), Vector2(b, 1)][i]
-		var up := Vector3(spot.x * 4.4, Facility.WALL_H, spot.y * 4.4) + Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4))
-		var tilt := Basis.from_euler(Vector3(randf_range(-0.2, 0.2), randf() * TAU, randf_range(0.15, 0.35)))
-		small.box(up + Vector3.DOWN * 0.36, Vector3(1.3, 0.05, 0.42), Heavy.steel(), false, tilt)
-		for s: float in [-0.55, 0.55]:
-			_wire(small, [up + tilt * Vector3(s, 0, 0) * Vector3(1, 0, 1), up + Vector3.DOWN * 0.36 + tilt * Vector3(s, 0, 0)], 0.012, black)
+## Steel people on a rail in front of the glass, for something that was learning what to
+## go for. The marked ones have been gone for. The rest have not a scratch on them.
+func _range() -> void:
+	var plate := Looks.metal(Color(0.60, 0.60, 0.56), -100.0, 0.1)
+	var ends := [gap * 1.9, -gap * 5.45]
+	var long := absf(ends[1] - ends[0])
+	var middle := (float(ends[0]) + float(ends[1])) / 2
+	shell.box(Vector3(middle, 2.86, RANGE), Vector3(long, 0.02, 0.14), iron, false, Basis(), 0.0)
+	shell.box(Vector3(middle, 2.80, RANGE), Vector3(long, 0.12, 0.02), iron, false, Basis(), 0.0)
+	shell.box(Vector3(middle, 2.74, RANGE), Vector3(long, 0.02, 0.14), iron, false, Basis(), 0.0)
+	for i in 5:
+		small.box(Vector3(lerpf(ends[0], ends[1], 0.04 + i * 0.23), 2.93, RANGE), Vector3(0.05, 0.14, 0.18), bare, false, Basis(), 0.0)
+	for x: float in ends:
+		small.box(Vector3(x, 2.77, RANGE), Vector3(0.05, 0.22, 0.20), primer, false, Basis(), 0.008)
+	shell.box(Vector3(ends[1] + gap * 0.28, 2.62, RANGE), Vector3(0.40, 0.18, 0.22), primer, false, Basis(), 0.02) # what drives it
+	small.cyl(Vector3(ends[1] + gap * 0.28, 2.62, RANGE - 0.16), 0.085, 0.12, iron, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 16)
+	small.pipe(Vector3(middle, 2.70, RANGE - 0.05), Vector3(ends[1], 2.70, RANGE - 0.05), 0.006, black)
+	for out: float in TARGETS:
+		var x := -gap * out
+		var hung := Transform3D(Basis(Vector3.UP, PI + randf_range(-0.10, 0.10)), Vector3(x, 0.10, RANGE))
+		for s: float in [-1.0, 1.0]: # the carriage
+			small.cyl(Vector3(x + s * 0.07, 2.775, RANGE - 0.045), 0.032, 0.02, bare, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 14)
+			small.pipe(hung * Vector3(s * 0.07, 2.66, 0), hung * Vector3(s * 0.07, 1.42, -0.022), 0.008, bare)
+		small.box(hung * Vector3(0, 2.58, 0), Vector3(0.22, 0.10, 0.03), iron, false, hung.basis, 0.004)
+		small.box(hung * Vector3(0, 1.10, -0.024), Vector3(0.045, 0.72, 0.02), bare, false, hung.basis, 0.003) # and a bar down its back
+		for y: float in [0.82, 1.1, 1.38]:
+			small.cyl(hung * Vector3(0, y, 0.008), 0.013, 0.014, bare, false, hung.basis * Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
+		if TARGETS[out]:
+			_torn(hung, plate, out < 2.0)
+		else:
+			cutout(shell, hung, figure(), 0.010, plate)
+		shell.solid_box(hung * Vector3(0, 0.9, 0), Vector3(0.5, 1.8, 0.08), hung.basis)
 
-# --- The room around it ---
+## The mark they painted on: a broken ring, and four ticks pointing in.
+func _reticle(middle: Vector2, r: float) -> Array[PackedVector2Array]:
+	var out: Array[PackedVector2Array] = []
+	for q in 4:
+		var a := q * PI / 2 + PI / 4
+		var near: PackedVector2Array = []
+		var far: PackedVector2Array = []
+		for i in 9:
+			var way := Vector2.from_angle(a + lerpf(-0.60, 0.60, i / 8.0))
+			near.append(middle + way * r * 0.80)
+			far.append(middle + way * r)
+		far.reverse()
+		near.append_array(far)
+		out.append(near)
+		var tick := Vector2.from_angle(q * PI / 2)
+		var side := tick.orthogonal() * r * 0.10
+		out.append(PackedVector2Array([middle + tick * r * 1.25 - side, middle + tick * r * 1.25 + side, middle + tick * r * 0.45 + side * 0.6, middle + tick * r * 0.45 - side * 0.6]))
+	return out
 
-## A corner of the ceiling is down: a black hole above, and the heap below.
-func _breach() -> void:
-	var c := Vector3(b, 0, -1) * Facility.CELL
-	var high := Facility.WALL_H
-	var body := StaticBody3D.new()
-	fac.add_child(body)
-	body.transform = at * Transform3D(Basis(), c)
-	for d in Facility.DIRS: # the space above the ceiling
-		var out := Vector3(d.x, 0, d.y)
-		Props.box(body, out * EDGE + Vector3.UP * (high + 0.75), out.cross(Vector3.UP).abs() * Facility.CELL + out.abs() * 0.1 + Vector3.UP * 1.5, fac.wall_mat)
-	Props.box(body, Vector3.UP * (high + 1.5), Vector3(Facility.CELL, 0.1, Facility.CELL), fac.wall_mat)
-	var k := Kit.new()
-	for d in Facility.DIRS: # what still hangs on round the edge, broken off unevenly
-		var out := Vector3(d.x, 0, d.y)
-		var side := out.cross(Vector3.UP)
-		for i in 5:
-			var long := randf_range(0.35, 1.0)
-			var spot := out * (EDGE - long / 2) + side * (-1.6 + i * 0.8)
-			k.box(spot + Vector3.UP * (high + 0.1), Vector3(0.84, 0.19, long), fac.wall_mat, false, Basis(side, Vector3.UP, -out), 0.03)
-			if randf() < 0.7: # bent reinforcement
-				var end := spot - out * long / 2 + Vector3.UP * (high + 0.08)
-				k.pipe(end, end - out * 0.25 + Vector3.DOWN * randf_range(0.05, 0.3), 0.01, fac.pipe_mat)
-	for i in 3: # pipes and ducts up in the dark
-		k.pipe(Vector3(-2, high + 0.7 + i * 0.2, -1.1 + i * 0.8), Vector3(2, high + 0.7 + i * 0.2, -0.9 + i * 0.8), 0.07, fac.pipe_mat)
-	for i in 9:
-		var a := randf() * TAU
-		_hanging_wire(k, Vector3(cos(a) * 1.3, high + 0.6, sin(a) * 1.3), randf_range(0.8, 1.5))
-	# The biggest pieces slid into the far corner; the rest lies against the vault.
-	var far := Vector3(b, 0, -1)
-	var foot := far * 1.02
-	var head := far * 1.62 + Vector3.UP * 2.0
-	var yaw := Basis(Vector3.UP, atan2(far.x, far.z))
-	var lean := atan2(head.distance_to(Vector3(foot.x, 2.0, foot.z)), 2.0)
-	k.box((foot + head) / 2, Vector3(1.1, 2.2, 0.2), fac.wall_mat, true, yaw * Basis(Vector3.RIGHT, lean), 0.03)
-	k.box((foot + head) / 2 + far * 0.1 + Vector3.UP * 0.35, Vector3(0.7, 2.0, 0.12), fac.panel_mat, false, yaw * Basis(Vector3.BACK, 0.3) * Basis(Vector3.RIGHT, lean + 0.12), 0.02)
-	_rubble(k, far * 1.45, 0.5, 16)
-	_rubble(k, far * -1.0, 0.45, 20)
+## One it has been at: four claws down through the chest, again and again, the strips
+## between them dragged outwards, and what came off on the floor below. `worst`: more so.
+func _torn(on: Transform3D, plate: Material, worst: bool) -> void:
+	var whole: Array[PackedVector2Array] = [figure()]
+	var paint := _reticle(Vector2(0, 1.22), 0.15)
+	var cuts: Array[PackedVector2Array] = []
+	var slant := Vector2(-0.52, -0.86).normalized() # down across the body
+	var pitch := 0.088
+	var start := Vector2(0.30, 1.50)
+	var over := slant.orthogonal() # from one claw to the next
+	if over.x > 0.0:
+		over = -over
+	for claw in 4:
+		var from := start + over * (claw - 1.0) * pitch - slant * 0.15
+		var cut: PackedVector2Array = []
+		var back: PackedVector2Array = []
+		var long := randf_range(0.62, 0.74) + (0.12 if worst else 0.0)
+		for i in 9: # ragged
+			var p := from + slant * long * i / 8.0
+			var w := 0.016 * sin(PI * minf(1.0, i / 8.0 * 0.85 + 0.15)) + 0.002
+			cut.append(p + over * (w + randf_range(-0.004, 0.006)))
+			back.append(p - over * (w + randf_range(-0.004, 0.006)))
+		back.reverse()
+		cut.append_array(back)
+		cuts.append(cut)
+	# An arm gone, or the head with it
+	var gone: PackedVector2Array = []
+	var line: Array[Vector2] = [Vector2(-0.42, 1.62), Vector2(-0.10, 1.50), Vector2(-0.16, 1.36), Vector2(-0.13, 1.22), Vector2(-0.19, 1.08), Vector2(-0.18, 0.6), Vector2(-0.42, 0.6)]
+	if worst:
+		line = [Vector2(-0.42, 2.0), Vector2(0.4, 2.0), Vector2(0.4, 1.60), Vector2(0.10, 1.57), Vector2(0.05, 1.50), Vector2(-0.02, 1.53), Vector2(-0.09, 1.45), Vector2(-0.16, 1.36), Vector2(-0.13, 1.22), Vector2(-0.19, 1.08), Vector2(-0.18, 0.6), Vector2(-0.42, 0.6)]
+	gone.append_array(line)
+	var off: Array[PackedVector2Array] = Geometry2D.intersect_polygons(whole[0], gone)
+	var left := func(shapes: Array[PackedVector2Array], minus: PackedVector2Array) -> Array[PackedVector2Array]:
+		var out: Array[PackedVector2Array] = []
+		for s in shapes:
+			out.append_array(Geometry2D.clip_polygons(s, minus))
+		return out
+	whole = left.call(whole, gone)
+	paint = left.call(paint, gone)
+	for cut in cuts:
+		whole = left.call(whole, cut)
+		paint = left.call(paint, cut)
+	var pull: Array[float] = []
 	for i in 6:
-		var from := far * -0.95 + Vector3(randf_range(-0.35, 0.35), 0.3, randf_range(-0.35, 0.35))
-		k.pipe(from, from + Vector3(randf_range(-0.3, 0.3), randf_range(0.3, 0.8), randf_range(-0.3, 0.3)), 0.012, fac.pipe_mat)
+		pull.append(randf_range(0.10, 0.34) if i % 2 else randf_range(-0.06, 0.12))
+	var bend := func(p: Vector2, lift: float) -> Vector3:
+		var q := p - start
+		var strip := clampi(floori(q.dot(over) / pitch + 1.0) + 1, 0, 5)
+		var down := q.dot(slant) # the strips stay fast at the lower end
+		var free := smoothstep(0.62, 0.05, down) * smoothstep(-0.05, 0.10, p.x) * smoothstep(0.85, 1.0, p.y)
+		return Vector3(p.x + 0.12 * free * pull[strip], p.y - 0.18 * free * absf(pull[strip]), lift + pull[strip] * free)
+	for s in whole:
+		if s.size() > 2:
+			cutout(shell, on, s, 0.010, plate, bend.bind(0.0))
+	for s in paint:
+		if s.size() > 2:
+			cutout(small, on, s, 0.001, marker, bend.bind(0.0066))
+	for i in off.size(): # what came away, on the floor under it
+		var flat := Basis(Vector3.UP, randf() * TAU) * Basis(Vector3.RIGHT, -PI / 2 + randf_range(-0.05, 0.05))
+		var size := off[i].size()
+		var centre := Vector2.ZERO
+		for p in off[i]:
+			centre += p / size
+		var curl := randf_range(0.5, 1.1)
+		cutout(shell, Transform3D(flat, on.origin * Vector3(1, 0, 1) + Vector3(-gap * (0.30 - i * 0.45), 0.03, randf_range(-0.12, 0.10))), off[i], 0.010, plate, func(p: Vector2) -> Vector3: return Vector3(p.x - centre.x, p.y - centre.y, curl * p.distance_squared_to(centre)))
+	for i in 7: # and splinters of it
+		var p := on.origin * Vector3(1, 0, 1) + Vector3(randf_range(-0.5, 0.5), 0.008, randf_range(-0.55, 0.25))
+		var a := randf() * TAU
+		small.shard(p, p + Vector3(cos(a), 0.1, sin(a)) * randf_range(0.05, 0.13), p + Vector3(cos(a + 0.6), 0.25, sin(a + 0.6)) * randf_range(0.04, 0.09), bare)
+
+## The control box of the vault's lock, beside the way to the deck. Neat wiring, and
+## what one person did to it with the wrong tools: see Research for the other half.
+func _lock() -> void:
+	var on := Transform3D(Basis(Vector3.UP, PI).scaled(Vector3.ONE * 0.84), Vector3(gap * LOCK, 1.45, 5.845)) # Z into the room
+	var put := func(p: Vector3, size: Vector3, mat: Material, turn := Basis(), bevel := 0.004) -> void:
+		small.box(on * p, size, mat, false, on.basis * turn, bevel)
+	var deep := 0.17
+	for x: float in [-0.24, 0.24]:
+		shell.box(on * Vector3(x, 0, deep / 2), Vector3(0.018, 0.70, deep), skin, false, on.basis, 0.003)
+	for y: float in [-0.345, 0.345]:
+		shell.box(on * Vector3(0, y, deep / 2), Vector3(0.498, 0.018, deep), skin, false, on.basis, 0.003)
+	put.call(Vector3(0, 0, 0.012), Vector3(0.47, 0.68, 0.012), Looks.paint(Color(0.20, 0.21, 0.21), 0.5))
+	# Its door, forced and hanging open
+	var hinge := on * Transform3D(Basis(Vector3.UP, deg_to_rad(-118.0)), Vector3(-0.245, 0, deep)) * Transform3D(Basis(Vector3.BACK, -0.02), Vector3(0.245, 0, 0))
+	shell.box(hinge.origin, Vector3(0.49, 0.70, 0.016), skin, false, hinge.basis, 0.004)
+	small.cyl(hinge * Vector3(0.18, 0.0, 0.014), 0.022, 0.02, bare, false, hinge.basis * Basis(Vector3.RIGHT, PI / 2), -1.0, 14)
+	small.shard(hinge * Vector3(0.245, 0.06, 0.009), hinge * Vector3(0.19, 0.02, 0.011), hinge * Vector3(0.262, -0.05, 0.05), bare) # prised here
+	small.shard(hinge * Vector3(0.245, -0.09, 0.009), hinge * Vector3(0.20, -0.04, 0.011), hinge * Vector3(0.258, -0.03, 0.035), bare)
+	# As it was built: relays in rows, a rail of terminals, looms laced square
+	var ceramic := Looks.paint(Color(0.50, 0.50, 0.46), 0.5)
+	var bronze := Looks.paint(Color(0.62, 0.28, 0.12), 0.35, 0.8)
+	for row in 2:
+		put.call(Vector3(0.03, 0.235 - row * 0.15, 0.026), Vector3(0.36, 0.02, 0.012), bare)
+		for i in 5:
+			var x := -0.12 + i * 0.075
+			put.call(Vector3(x, 0.235 - row * 0.15, 0.058), Vector3(0.056, 0.092, 0.07), black if (i + row) % 3 else ceramic)
+			put.call(Vector3(x, 0.235 - row * 0.15, 0.095), Vector3(0.036, 0.05, 0.004), Looks.dead_glass())
+	put.call(Vector3(0.02, -0.115, 0.034), Vector3(0.38, 0.045, 0.03), ceramic)
+	for i in 14:
+		small.cyl(on * Vector3(-0.150 + i * 0.026, -0.115, 0.052), 0.007, 0.008, bronze, false, on.basis * Basis(Vector3.RIGHT, PI / 2), -1.0, 8)
+		var x := -0.150 + i * 0.026
+		var run := -0.205 + i * 0.004
+		if i in [4, 5, 9]:
+			continue # these were cut
+		_wire(small, [on * Vector3(x, -0.13, 0.05), on * Vector3(x, -0.185 - i * 0.004, 0.045), on * Vector3(run, -0.185 - i * 0.004, 0.045), on * Vector3(run, 0.31, 0.04)], 0.0035, black)
+	for i in 6:
+		put.call(Vector3(-0.182, -0.14 + i * 0.085, 0.043), Vector3(0.068, 0.010, 0.018), ceramic)
+	# Two throws, for the two halves of the door: both over
+	for i in 2:
+		var pivot := Vector3(0.09 + i * 0.09, -0.265, 0.03)
+		put.call(pivot, Vector3(0.06, 0.12, 0.03), iron)
+		small.pipe(on * pivot, on * (pivot + Vector3(0, -0.055, 0.085)), 0.009, bare)
+		small.ball(on * (pivot + Vector3(0, -0.055, 0.085)), Vector3.ONE * 0.017, primer, 10)
+	# And what does not belong: the same beige box, blue tape and odd wires as on the cradle
+	var plastic := Looks.paint(Color(0.46, 0.43, 0.35), 0.85)
+	var tape := Looks.paint(Color(0.05, 0.13, 0.26), 0.85)
+	var solder := Looks.paint(Color(0.40, 0.41, 0.42), 0.4, 0.85)
+	var yellow := Looks.paint(Color(0.62, 0.46, 0.06), 0.7)
+	var white := Looks.paint(Color(0.55, 0.55, 0.52), 0.7)
+	var red := Looks.paint(Color(0.45, 0.05, 0.03), 0.7)
+	var askew := Basis(Vector3.BACK, 0.19) * Basis(Vector3.UP, -0.15)
+	var box := Vector3(0.105, -0.045, 0.145)
+	put.call(box, Vector3(0.115, 0.080, 0.055), plastic, askew, 0.006)
+	put.call(box + Vector3(-0.02, 0.0, 0.0), Vector3(0.026, 0.084, 0.060), tape, askew, 0.002)
+	put.call(box + Vector3(0.005, 0.058, 0.004), Vector3(0.050, 0.028, 0.030), black, askew, 0.003) # a battery
+	put.call(box + Vector3(0.030, 0.063, 0.004), Vector3(0.014, 0.029, 0.031), bronze, askew, 0.002)
+	small.cyl(on * (box + Vector3(0.035, -0.018, 0.034)), 0.006, 0.014, black, false, on.basis * Basis(Vector3.RIGHT, PI / 2), -1.0, 10)
+	for i in 2: # a clamp from a workbench, screwed up tight across two relays
+		put.call(box + Vector3(0.07, 0.012 - i * 0.035, -0.045), Vector3(0.012, 0.012, 0.12), solder, askew, 0.002)
+	small.cyl(on * (box + Vector3(0.07, -0.005, 0.030)), 0.011, 0.045, bare, false, on.basis * Basis(Vector3.RIGHT, PI / 2), -1.0, 10)
+	var odd := [yellow, white, red, yellow]
+	for i in 4: # straight across everything, to the terminals they cut
+		var x: float = [-0.046, -0.020, 0.084, 0.006][i]
+		var mid := Vector3(0.02 + i * 0.012, -0.02 - i * 0.022, 0.165 + i * 0.008)
+		var end := Vector3(x, -0.118, 0.062) if i < 3 else Vector3(-0.10, 0.10, 0.10)
+		var line: Array[Vector3] = [box + Vector3(-0.055, 0.02 - i * 0.013, 0.01), mid, mid.lerp(end, 0.55) + Vector3(-0.03 + i * 0.012, -0.045, 0.025), end]
+		var here: Array[Vector3] = []
+		for p in 13: # they sag as they like
+			var t := p / 12.0 * 3.0
+			var j := mini(int(t), 2)
+			here.append(on * line[j].cubic_interpolate(line[j + 1], line[maxi(j - 1, 0)], line[mini(j + 2, 3)], t - j))
+		_wire(small, here, 0.0042, odd[i])
+		small.ball(here[8], Vector3(0.012, 0.012, 0.012), tape, 8)
+		for n in 2:
+			small.pipe(here[8], here[8] + on.basis * Vector3(-0.012 + n * 0.022, 0.014, 0.012), 0.0014, bronze)
+	var spare: Array[Vector3] = [on * (box + Vector3(0.02, -0.04, 0.01)), on * Vector3(0.10, -0.20, 0.17), on * Vector3(0.02, -0.40, 0.185), on * Vector3(0.05, -0.52, 0.10), on * Vector3(0.02, -0.60, 0.06)]
+	_wire(small, spare, 0.0042, red) # one was not needed
+	for i in 2: # the ends of their own wires, left sticking out
+		small.pipe(on * Vector3(-0.046 + i * 0.026, -0.14, 0.05), on * Vector3(-0.052 + i * 0.034, -0.165, 0.085), 0.0035, black)
+	# Its conduit, up and over to the head of the door
+	shell.pipe(on * Vector3(0, 0.35, 0.09), on * Vector3(0, 1.71, 0.09), 0.032, iron)
+	shell.pipe(on * Vector3(0, 1.71, 0.09), Vector3(gap * LOCK, 2.89, 2.6), 0.032, iron)
+	shell.pipe(Vector3(gap * LOCK, 2.89, 2.6), Vector3(gap * 1.2, 2.89, 2.42), 0.032, iron)
+
+## It went up through the ceiling here, years ago. They closed the hole with plate, put
+## girders under that, and stood the girders on the floor.
+func _patched_ceiling() -> void:
+	var c := Vector3(b, 0, -1) * Facility.CELL
+	var k := Kit.new()
+	var high := Facility.WALL_H
+	k.solid_box(Vector3.UP * (high + 0.1), Vector3(Facility.CELL + 0.2, 0.2, Facility.CELL + 0.2))
+	for i in 3: # plates overlapping like scales
+		for j in 2:
+			var lie := Vector3((i - 1) * 1.36, high + 0.02 - (i + j) % 2 * 0.022, (j - 0.5) * 2.06)
+			k.box(lie, Vector3(1.46, 0.05, 2.14), bare if (i + j) % 2 else Heavy.steel(), false, Basis(), 0.008)
+			for x: float in [-0.64, 0.0, 0.64]:
+				for z: float in [-0.97, 0.97]:
+					small.cyl(c + lie + Vector3(x, -0.035, z), 0.028, 0.03, iron, false, Basis(), -1.0, 6)
+	for x: float in [-1.15, 1.35]: # and one prop at either end of each girder
+		var on := x * b
+		for y: float in [2.955, 2.775]:
+			k.box(Vector3(on, y, 0), Vector3(0.18, 0.025, 3.7), primer, false, Basis(), 0.004)
+		k.box(Vector3(on, 2.865, 0), Vector3(0.025, 0.17, 3.7), primer, false, Basis(), 0.0)
+		for z: float in [-1.55, 1.40]:
+			var foot := Vector3(on, 0, z)
+			k.box(foot + Vector3.UP * 0.02, Vector3(0.30, 0.04, 0.30), iron, false, Basis(), 0.006)
+			k.cyl(foot + Vector3.UP * 0.78, 0.062, 1.5, primer, false, Basis(), -1.0, 16)
+			k.cyl(foot + Vector3.UP * 2.1, 0.046, 1.3, bare, false, Basis(), -1.0, 14)
+			k.cyl(foot + Vector3.UP * 1.55, 0.082, 0.12, iron, false, Basis(), -1.0, 16)
+			k.pipe(foot + Vector3(-0.15, 1.56, 0.0), foot + Vector3(0.15, 1.56, 0.0), 0.012, bare)
+			k.box(foot + Vector3.UP * 2.745, Vector3(0.24, 0.03, 0.24), iron, false, Basis(), 0.004)
+			k.solid_box(foot + Vector3.UP * 1.4, Vector3(0.14, 2.8, 0.14))
+	for set_of in 3: # it has tried since
+		var from := c + Vector3(randf_range(-0.8, 0.5), high - 0.030, randf_range(-0.9, 0.3))
+		var way := Vector3(randf_range(-0.3, 0.3), 0, randf_range(0.5, 0.8))
+		for claw in 4:
+			_mark(from + Vector3(claw * 0.08, 0, claw % 2 * 0.05), from + Vector3(claw * 0.08, 0, 0) + way, 0.022, Vector3.DOWN)
 	_put(k, c)
 
-## Walls beaten out of shape from the inside, clawed, and coming apart; and the
-## things that were thrown at them.
-func _battered_walls() -> void:
-	var battered := Looks.displaced({"tint": Color(0.34, 0.33, 0.31), "deep": Color(0.17, 0.155, 0.145), "amount": 0.24, "scale": 0.10, "shine": 0.9})
+## The walls it faced when it did get out. They are clad in plate now, and some of that
+## has been changed since.
+func _outer_walls() -> void:
 	var body := StaticBody3D.new() # keeps you from putting your head through them
 	body.set_meta("stand_in", true)
 	fac.add_child(body)
+	var olive := Looks.metal(Color(0.25, 0.27, 0.25), 0.30)
 	var k := Kit.new()
 	var free: Array[Array] = []
 	for x in 3:
@@ -818,118 +1101,157 @@ func _battered_walls() -> void:
 					free.append([c, d])
 				var out := Vector3(d.x, 0, d.y)
 				var side := out.cross(Vector3.UP)
-				var flat := fac.cell_pos(c) + out * (Facility.CELL / 2 - Facility.WALL_T / 2 - 0.19)
-				fac._skin(flat + Vector3.UP * Facility.WALL_H / 2, -out, Vector2(Facility.CELL, Facility.WALL_H), battered)
 				var c_box := CollisionShape3D.new()
 				var box := BoxShape3D.new()
 				box.size = side.abs() * Facility.CELL + out.abs() * 0.2 + Vector3.UP * Facility.WALL_H
 				c_box.shape = box
 				body.add_child(c_box)
 				c_box.position = fac.cell_pos(c) + out * (Facility.CELL / 2 - Facility.WALL_T / 2 - 0.1) + Vector3.UP * Facility.WALL_H / 2
+				# From here on in the vault's frame, Z into the room from the face of the wall
+				var turn := at.basis.inverse() * Basis(Vector3.UP, atan2(-out.x, -out.z))
+				var wall := Transform3D(turn, at.affine_inverse() * (fac.cell_pos(c) + out * (Facility.CELL / 2 - Facility.WALL_T / 2)))
+				shell.box(wall * Vector3(0, 1.5, 0.05), Vector3(3.99, 3.0, 0.08), iron, false, turn, 0.0)
+				for i in 4:
+					var p := Vector3((i % 2 - 0.5) * 1.99, 0.74 + i / 2 * 1.51, 0.12)
+					var changed := randf() < 0.18
+					shell.box(wall * p, Vector3(1.955, 1.47, 0.06), bare if changed else olive, false, turn, 0.012)
+					for n in 14: # bolts all round
+						var q := Vector2(-0.90 + n * 0.30, 0.66) if n < 7 else Vector2(-0.90 + (n - 7) * 0.30, -0.66)
+						small.cyl(wall * (p + Vector3(q.x, q.y, 0.04)), 0.028, 0.035, bare if changed else iron, false, turn * Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
+				for s: float in [-1.0, 1.0]: # straps over the seams
+					shell.box(wall * Vector3(s * 1.995, 1.5, 0.155), Vector3(0.05, 3.0, 0.03), iron, false, turn, 0.004)
 				var climbs := c == fac.breach # up here, and out
-				for set_of in 4 if climbs else randi_range(1, 2): # four claws at a time
-					var from := side * randf_range(-1.4, 1.0) + Vector3.UP * (2.95 - set_of * 0.45 if climbs else randf_range(1.2, 2.5))
-					var slant := side * randf_range(-0.5, 0.5)
-					var long := randf_range(0.6, 1.1)
+				for set_of in 4 if climbs else randi_range(0, 1): # four claws at a time
+					var from := Vector3(randf_range(-1.6, 1.1), 2.9 - set_of * 0.5 if climbs else randf_range(1.2, 2.5), 0.1535)
+					var way := Vector3(randf_range(-0.5, 0.5), -1, 0) * randf_range(0.5, 0.95)
 					for claw in 4:
-						var line: PackedVector3Array = []
-						for i in 7:
-							line.append(flat + from + side * claw * 0.085 + (slant + Vector3.DOWN) * long * (i / 6.0 + claw % 2 * 0.06))
-						line = Looks.pushed(battered, line, [-out])
-						for i in 6:
-							var way := line[i + 1] - line[i]
-							k.box((line[i] + line[i + 1]) / 2, Vector3(0.022, way.length() + 0.01, 0.014), fluid, false, Basis(Quaternion(Vector3.UP, way.normalized())), 0.0)
+						_mark(wall * (from + Vector3(claw * 0.085, claw % 2 * 0.06, 0)), wall * (from + Vector3(claw * 0.085, 0, 0) + way), 0.024, wall.basis.z)
 	free.shuffle()
-	for i in free.size():
+	for i in mini(3, free.size()): # against the walls: more people for it, a gurney, a trolley
 		var c: Vector2i = free[i][0]
 		var out := Vector3(free[i][1].x, 0, free[i][1].y)
-		var side := out.cross(Vector3.UP)
-		var wall := fac.cell_pos(c) + out * (Facility.CELL / 2 - Facility.WALL_T / 2 - 0.3)
-		var turn := Basis(Vector3.UP, atan2(-out.x, -out.z)) # local Z points into the room
-		if i < 3: # thrown down against the wall
-			var thing := Furniture.make(["cabinet", "gurney", "trolley"][i])
+		var turn := Basis(Vector3.UP, atan2(-out.x, -out.z))
+		var wall := fac.cell_pos(c) + out * (Facility.CELL / 2 - Facility.WALL_T / 2 - 0.20)
+		fac.depth[[c, free[i][1]]] = 9.0
+		if i > 0:
+			var thing := Furniture.make(["gurney", "trolley"][i - 1])
 			fac.add_child(thing)
-			thing.basis = turn * Basis(Vector3.BACK, PI / 2)
-			thing.position = wall + Vector3.UP * [0.6, 0.95, 0.48][i] + side * 0.4
-			if i == 1: # on its side, wheels to the room
-				thing.basis = turn * Basis(Vector3.UP, 0.1) * Basis(Vector3.RIGHT, -PI / 2)
-				thing.position = wall + Vector3.UP * 0.76 - out * 0.05
-			fac.depth[[c, free[i][1]]] = 9.0
-		else: # cladding peeled off, hanging by its top edge or slumped on the floor
-			var slumped := i % 2 == 0
-			var tilt := randf_range(0.18, 0.3)
-			var at := wall + side * randf_range(-1.0, 1.0) + Vector3.UP * (0.62 if slumped else 1.9) - out * (0.12 if slumped else 0.2)
-			k.box(at, Vector3(1.2, 1.25, 0.03), fac.panel_mat, false, turn * Basis(Vector3.BACK, randf_range(-0.25, 0.25)) * Basis(Vector3.RIGHT, -tilt if slumped else tilt), 0.005)
+			thing.transform = Transform3D(turn, wall)
+			continue
+		var on := Transform3D(turn, wall)
+		var plate := Looks.metal(Color(0.60, 0.60, 0.56), -100.0, 0.1)
+		for n in 7:
+			var lean := Transform3D(Basis(Vector3.RIGHT, -0.13 - n * 0.012), Vector3(-0.75 + n * 0.05 + (0.55 if n > 3 else 0.0), 0.005, 0.30 + n * 0.035))
+			cutout(k, on * lean, figure(), 0.010, plate)
+		k.box(on * Vector3(-0.35, 0.05, 0.62), Vector3(1.7, 0.10, 0.06), primer, false, turn, 0.01) # so that they do not slide
+		k.solid_box(on * Vector3(-0.35, 0.9, 0.32), Vector3(1.6, 1.8, 0.55), turn)
 	fac._put(k, Vector3.ZERO)
 
-## The observation deck: consoles under a window that burst inwards, on them.
+## The observation deck, tidied up for the night. Consoles under two windows; the glass
+## is as thick as a hand, and one pane shows how much it needed to be.
 func _deck() -> void:
-	var steel := bare
-	var glass := Looks.paint(Color(0.45, 0.62, 0.66, 0.28), 0.19) # not so smooth that a lamp burns a white spot in it
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.45, 0.62, 0.66, 0.10)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.12
+	glass.specular_mode = BaseMaterial3D.SPECULAR_DISABLED # or every red lamp is a sun in it
 	var frosted := Looks.paint(Color(0.62, 0.70, 0.71), 0.95)
-	var k := Kit.new()
 	var out := Vector3(fac.deck_way.x, 0, fac.deck_way.y) # from the chamber to the deck
-	var side := out.cross(Vector3.UP)
-	var fallen := false
+	var panes := Kit.new()
+	var first := true
 	for i: int in [-1, 0, 1]:
 		var inside := fac.lair + fac.deck_way + Vector2i(absi(fac.deck_way.y), absi(fac.deck_way.x)) * i
 		var c := inside + fac.deck_way
 		var walls := fac.wall_dirs(c)
 		for w in walls.size():
 			if fac.windows.has(fac._edge(c, c + walls[w])):
-				fac._stand("console", c, w, 1 if fallen else 0)
+				fac._stand("console", c, w, 1 if first else 2)
 				fac.depth[[c, walls[w]]] = 9.0
-				fallen = true
+				first = false
 			elif randf() < 0.75:
 				fac._stand(["cabinet", "lockers", "screens"].pick_random(), c, w)
 		if not fac.windows.has(fac._edge(inside, c)):
 			continue
-		var chair := Furniture.make("chair") # kicked over against the back wall
+		var mid := at.affine_inverse() * (fac.cell_pos(inside) + out * Facility.CELL / 2)
+		var chair := Furniture.make("chair") # pushed in, or nearly
 		fac.add_child(chair)
-		chair.position = fac.cell_pos(c) + out * 1.35 + side * randf_range(-1.2, 1.2) + Vector3.UP * 0.24
-		chair.basis = Basis(Vector3.UP, randf() * TAU) * Basis(Vector3.BACK, PI / 2)
-		var mid := fac.cell_pos(inside) + out * Facility.CELL / 2
+		chair.transform = at * Transform3D(Basis(Vector3.UP, randf_range(-0.5, 0.5)), mid + Vector3(randf_range(-0.6, 0.6), 0, 1.12))
 		for y: float in [Facility.SILL + 0.03, Facility.LINTEL - 0.03]:
-			k.box(mid + Vector3.UP * y, Vector3(Facility.CELL, 0.07, 0.36), steel, false, Basis(side, Vector3.UP, side.cross(Vector3.UP)))
+			shell.box(mid + Vector3.UP * y, Vector3(Facility.CELL, 0.07, 0.36), bare)
 		for s: float in [-1.0, 1.0]:
-			k.box(mid + side * s * 1.96 + Vector3.UP * (Facility.SILL + Facility.LINTEL) / 2, Vector3(0.09, Facility.LINTEL - Facility.SILL, 0.34), steel, true, Basis(side, Vector3.UP, side.cross(Vector3.UP)))
-		# The bar down the middle has been bent out of the way.
-		var knee := mid + Vector3.UP * (Facility.SILL + 0.75) + out * 0.42 + side * 0.15
-		k.pipe(mid + Vector3.UP * Facility.SILL, knee, 0.035, steel)
-		k.pipe(knee, mid + Vector3.UP * Facility.LINTEL, 0.035, steel)
-		for n in 26: # teeth of glass all round the frame
-			var along := randf_range(-1.85, 1.85)
-			var wide := randf_range(0.08, 0.26)
-			var up := n % 2 == 0
-			var root := mid + side * along + Vector3.UP * (Facility.SILL + 0.06 if up else Facility.LINTEL - 0.06)
-			var tip := root + Vector3.UP * randf_range(0.1, 0.55) * (1.0 if up else -1.0) + side * randf_range(-0.15, 0.15)
-			k.shard(root - side * wide, root + side * wide, tip, glass)
-		for n in 46: # and the rest of it on the floor, mostly on the deck
-			var at := mid + side * randf_range(-1.9, 1.9) + out * (randf_range(0.9, 3.2) if n % 4 else randf_range(-1.6, -0.3)) + Vector3.UP * 0.012
-			var a := randf() * TAU
-			var size := randf_range(0.04, 0.17)
-			k.shard(at, at + Vector3(cos(a), 0.05, sin(a)) * size, at + Vector3(cos(a + 0.9), 0.02, sin(a + 0.9)) * size * randf_range(0.6, 1.3), glass)
-	fac._put(k, Vector3.ZERO)
-	# One pane by the end held, more or less
-	var pane := Transform3D(Basis(), Vector3(-gap * 4.95, 0, 6.0))
-	var hole := Vector2(gap * 0.25, 1.75)
-	var rays: Array[Vector2] = []
-	var bored: Array[Vector2] = []
-	for i in 22:
-		var way := Vector2.from_angle(i * TAU / 22 + randf_range(-0.1, 0.1))
-		var x := ((0.98 if way.x > 0.0 else -0.98) - hole.x) / way.x if absf(way.x) > 0.01 else INF
-		var y := ((Facility.LINTEL - 0.05 if way.y > 0.0 else Facility.SILL + 0.05) - hole.y) / way.y if absf(way.y) > 0.01 else INF
-		rays.append(hole + way * minf(x, y))
-		bored.append(hole + way * randf_range(0.10, 0.19))
-	for i in 22:
-		var n := (i + 1) % 22
-		var points: Array[Vector3] = []
-		for q: Vector2 in [bored[i], bored[n], rays[i], rays[n]]:
-			points.append(pane * Vector3(q.x, q.y, 0))
-		small.shard(points[0], points[1], points[2], glass)
-		small.shard(points[1], points[3], points[2], glass)
-		_wire(small, [points[0], points[2]], 0.004, frosted)
-		for ring: float in [0.22, 0.5]:
-			_wire(small, [points[0].lerp(points[2], ring), points[1].lerp(points[3], ring + randf_range(-0.05, 0.05))], 0.003, frosted)
+			shell.box(mid + Vector3(s * 1.96, (Facility.SILL + Facility.LINTEL) / 2, 0), Vector3(0.09, Facility.LINTEL - Facility.SILL, 0.34), bare, true)
+		shell.box(mid + Vector3.UP * (Facility.SILL + Facility.LINTEL) / 2, Vector3(0.07, Facility.LINTEL - Facility.SILL, 0.20), bare)
+		for s: float in [-1.0, 1.0]:
+			var size := Vector2(1.86, Facility.LINTEL - Facility.SILL - 0.13)
+			var middle := mid + Vector3(s * 0.975, (Facility.SILL + Facility.LINTEL) / 2, 0)
+			panes.box(middle, Vector3(size.x, size.y, 0.05), glass, false, Basis(), 0.0)
+			for n in 8: # clamped all round
+				var x := -0.8 + n % 4 * 0.533
+				small.cyl(middle + Vector3(x, (size.y / 2 - 0.02) * (1 if n > 3 else -1), 0.10), 0.018, 0.03, iron, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
+			for y: float in [-1.0, 1.0]:
+				small.box(middle + Vector3(0, y * (size.y / 2 - 0.015), 0.07), Vector3(size.x, 0.055, 0.05), iron, false, Basis(), 0.004)
+			if absf(middle.x) > 4.0:
+				_starred(middle, size, frosted)
+	# No shape to it: the lidar goes through glass, and nothing else ever gets to it
+	var sheet := MeshInstance3D.new()
+	sheet.mesh = panes.mesh()
+	sheet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fac.add_child(sheet)
+	sheet.transform = at
+	_sheets()
 	# For whoever sat here
 	small.text(Vector3(0, 2.67, 6.158), "DO NOT ANSWER IT", 0.24, ink)
+
+## Something hit this pane, from the inside, once. It held; they strapped it anyway.
+func _starred(middle: Vector3, size: Vector2, frosted: Material) -> void:
+	var hit := Vector2(gap * 0.22, 0.12)
+	var rays: Array[Array] = []
+	for i in 19:
+		var a := i * TAU / 19 + randf_range(-0.12, 0.12)
+		var ray: Array[Vector2] = [hit]
+		var long := randf_range(0.35, 0.95)
+		for n in 5:
+			a += randf_range(-0.13, 0.13)
+			ray.append(ray[-1] + Vector2.from_angle(a) * long / 5.0)
+		for n in ray.size():
+			ray[n] = ray[n].clamp(-size / 2, size / 2)
+		rays.append(ray)
+	for i in rays.size():
+		var points: Array[Vector3] = []
+		for q: Vector2 in rays[i]:
+			points.append(middle + Vector3(q.x, q.y, -0.028))
+		_wire(small, points, 0.0022, frosted)
+		var beside: Array = rays[(i + 1) % rays.size()]
+		for n in [1, 2, 3]:
+			if n == 1 or randf() < 0.5:
+				var q: Vector2 = beside[n]
+				_wire(small, [points[n], middle + Vector3(q.x, q.y, -0.028)], 0.0018, frosted)
+		var way := (rays[i][1] as Vector2) - hit
+		small.shard(points[0], points[0] + Vector3(way.x, way.y, 0) * 0.8, middle + Vector3(beside[1].x, beside[1].y, -0.028).lerp(Vector3(hit.x, hit.y, -0.028), 0.4), frosted)
+	for s: float in [-1.0, 1.0]:
+		var turn := Basis(Vector3.BACK, s * atan2(size.y, size.x))
+		shell.box(middle + Vector3(0, 0, 0.045 + s * 0.006), Vector3(size.length() - 0.05, 0.075, 0.010), bare, false, turn, 0.002)
+
+## What it saw, as they printed it out: nothing at first, then something, then somebody,
+## and then the one it was told to go for. Beside the way in to it.
+func _sheets() -> void:
+	var paper := Looks.paint(Color(0.60, 0.59, 0.53), 0.95)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 40 # they are the same sheets in every building
+	var shape := figure()
+	small.box(Vector3(gap * LOCK, 1.50, 6.168), Vector3(0.37, 1.76, 0.022), iron, false, Basis(), 0.004)
+	for n in 4:
+		var on := Transform3D(Basis(Vector3.BACK, rng.randf_range(-0.03, 0.03)), Vector3(gap * LOCK, 2.145 - n * 0.43, 6.183))
+		small.box(on.origin, Vector3(0.31, 0.40, 0.003), paper, false, on.basis, 0.0)
+		small.box(on * Vector3(0, 0.188, 0.004), Vector3(0.09, 0.022, 0.008), bare, false, on.basis, 0.002)
+		var stray: float = [0.36, 0.085, 0.004, 0.0][n]
+		for i in 330 if n < 2 else 1100:
+			var p := Vector2(rng.randf_range(-0.32, 0.32), rng.randf_range(0.0, 1.8))
+			if not Geometry2D.is_point_in_polygon(p, shape):
+				continue
+			p = (p - Vector2(0, 0.9)) + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * stray * 1.6
+			p = (p * 0.19).clamp(Vector2(-0.145, -0.19), Vector2(0.145, 0.17))
+			small.screen(on * Vector3(p.x, p.y, 0.0022), Vector2.ONE * 0.0042, black, on.basis)
+		if n == 3:
+			for q in _reticle(Vector2(0, 0.06), 0.053):
+				cutout(small, on * Transform3D(Basis(), Vector3(0, 0, 0.0035)), q, 0.001, marker)

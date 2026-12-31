@@ -117,7 +117,10 @@ static func _frenzy(t: Node) -> void:
 	t.check(m.state == Monster.S.FRENZY and m.surface == 0 and m.global_position.distance_to(at) < 0.01, "then it stops dead")
 	m.timer = Tuning.FRENZY_STILL + 9.0
 	await t.frames(20)
-	m.hear(m.global_position + Vector3(8, 0, 0), 40.0, true)
+	var some: Array = f.cells.filter(func(c: Vector2i) -> bool: # somewhere it can walk to, and hear from
+		var d := f.cell_pos(c).distance_to(m.global_position)
+		return d > 9.0 and d < 20.0 and not f.dead_air(f.cell_pos(c)))
+	m.hear(f.cell_pos(some.pick_random()), 40.0, true)
 	await t.frames(5)
 	t.check(m.state == Monster.S.INVESTIGATE, "a noise puts an end to it")
 

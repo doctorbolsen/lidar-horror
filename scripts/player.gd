@@ -10,6 +10,7 @@ var number := 1
 var local := true
 var alive := true
 var escaped := false
+var safe := 0.0 ## seconds fresh from the tank, in which the entity does not notice them
 var cam := Camera3D.new()
 var shape := CollisionShape3D.new()
 var lidar: Lidar
@@ -100,6 +101,50 @@ func remove_from_play() -> void:
 		else:
 			thief.caught()
 	remove_from_group("radar_contact")
+
+## Out of the tank, on every computer: alive, whole, and with next to nothing in the lidar.
+func grow_back(at: Vector3, yaw: float) -> void:
+	alive = true
+	safe = Tuning.CLONE_SAFE
+	busy = false
+	crouching = false
+	cranking = false
+	firing = false
+	stamina = 1.0
+	winded = false
+	loudness = 0.0
+	wet = false
+	step_dist = 0.0
+	velocity = Vector3.ZERO
+	global_position = at
+	rotation = Vector3(0, yaw, 0)
+	cam.transform = Transform3D(Basis(), Vector3(0, 1.6, 0))
+	net_pos = at
+	net_yaw = yaw
+	net_pitch = 0.0
+	tool = Tool.LIDAR
+	swap_left = 0.0
+	if thief: # that one is dead, and its shapes with it
+		thief.strip()
+		thief.queue_free()
+		body_mesh.remove_child(thief)
+		thief = null
+		remove_child(body_mesh)
+	body_mesh.visible = true
+	collision_layer = 2
+	if not local:
+		add_to_group("radar_contact")
+		_show_body()
+		return
+	_ice.clear()
+	_smacked.clear()
+	smacking = 0.0
+	_pushing = 0.0
+	ping_cool = 0.0
+	lidar.charge = Tuning.CLONE_CHARGE
+	lidar.heat = 0.0
+	lidar.glitching = false
+	radar.contacts.clear()
 
 func _unhandled_input(e: InputEvent) -> void:
 	if not local or not alive or escaped or busy or game.state != Game.State.PLAY or game.paused:

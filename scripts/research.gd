@@ -5,6 +5,10 @@ class_name Research
 ## generator.
 
 const CRADLE := Vector3(0, 1.17, 0.36) ## where the lidar lies on its bench, lens to the wall
+const EYEPIECE := Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0.825, -0.565), Vector3(0, 0.565, 0.825)), Vector3(0.315, 0.995, 0.43)) ## where the eyepiece lies beside it, leaning back
+const CONTACT := Vector3(-0.068, 1.128, 0.415) ## the hinge of the switch that somebody else added
+const TELLTALE := Vector3(-0.150, 1.0975, 0.462) ## and its little lamp
+const SPRUNG := -1.25 ## how far the switch falls over once nothing holds it
 const DIAL := 0.047 ## radius of the radar's screen
 
 static func build(kind: String, k: Kit, rng: RandomNumberGenerator, v: int) -> void:
@@ -159,6 +163,13 @@ static func _cradle(k: Kit) -> void:
 	k.box(Vector3(0.45, 1.50, 0.05), Vector3(0.24, 0.32, 0.09), Heavy.steel())
 	k.cyl(Vector3(0.45, 1.56, 0.10), 0.045, 0.02, _card(), false, Basis(Vector3.RIGHT, PI / 2), -1.0, 18)
 	k.box(Vector3(0.45, 1.565, 0.112), Vector3(0.004, 0.035, 0.002), rubber, false, Basis(Vector3.BACK, 0.5), 0.0)
+	# A tray of foam cut to shape, for the eyepiece
+	var foam := Looks.paint(Color(0.30, 0.31, 0.31), 0.95)
+	var e := EYEPIECE.origin
+	k.box(Vector3(e.x, 0.931, e.z), Vector3(0.23, 0.012, 0.17), Heavy.steel(), false, Basis(), 0.003)
+	k.box(Vector3(e.x, 0.944, e.z), Vector3(0.21, 0.016, 0.15), foam, false, Basis(), 0.004)
+	k.box(Vector3(e.x, 0.966, e.z - 0.038), Vector3(0.12, 0.046, 0.03), foam, false, Basis(Vector3.RIGHT, -0.6), 0.004)
+	_tampered(k)
 	for i in 3: # places for the others, all empty
 		var x := -0.66 + i * 0.19
 		k.box(Vector3(x, 0.95, 0.24), Vector3(0.13, 0.05, 0.24), Heavy.iron())
@@ -168,7 +179,104 @@ static func _cradle(k: Kit) -> void:
 	k.text(Vector3(-0.35, 1.47, 0.047), "SIGN OUT EVERY UNIT", 0.042, Looks.paint(Color(0.55, 0.54, 0.48), 0.95))
 	k.box(Vector3(0.66, 0.935, 0.38), Vector3(0.22, 0.02, 0.30), _card(), false, Basis(Vector3.UP, -0.25), 0.0) # the book to sign
 
+## What does not belong there: a cheap box clamped to the cradle, with a switch that
+## the lidar holds shut, and wires twisted together by hand that go into the wall.
+static func _tampered(k: Kit) -> void:
+	var z := CRADLE.z
+	var plastic := Looks.paint(Color(0.46, 0.43, 0.35), 0.85)
+	var tape := Looks.paint(Color(0.05, 0.13, 0.26), 0.85)
+	var solder := Looks.paint(Color(0.40, 0.41, 0.42), 0.4, 0.85)
+	var copper := Looks.paint(Color(0.62, 0.28, 0.12), 0.35, 0.8)
+	var yellow := Looks.paint(Color(0.62, 0.46, 0.06), 0.7)
+	var white := Looks.paint(Color(0.55, 0.55, 0.52), 0.7)
+	var red := Looks.paint(Color(0.45, 0.05, 0.03), 0.7)
+	var askew := Basis(Vector3.UP, 0.16) * Basis(Vector3.BACK, 0.07)
+	k.box(Vector3(-0.135, 1.060, z + 0.095), Vector3(0.072, 0.048, 0.100), plastic, false, askew, 0.005)
+	k.box(Vector3(-0.135, 1.060, z + 0.075), Vector3(0.075, 0.051, 0.022), tape, false, askew, 0.002)
+	k.box(Vector3(-0.182, 1.058, z + 0.100), Vector3(0.018, 0.046, 0.028), Looks.paint(Color(0.05, 0.05, 0.055), 0.6), false, askew, 0.003) # a battery
+	k.box(Vector3(-0.182, 1.078, z + 0.100), Vector3(0.019, 0.014, 0.029), copper, false, askew, 0.002)
+	k.cyl(Vector3(TELLTALE.x, TELLTALE.y - 0.008, TELLTALE.z), 0.006, 0.012, Heavy.iron(), false, Basis(), -1.0, 10)
+	for y: float in [1.044, 1.074]: # hose clamps, round the leg of the cradle
+		k.ring(Vector3(-0.074, y, z + 0.108), 0.021, 0.0035, solder, Basis(Vector3.BACK, 0.10), 18)
+		k.box(Vector3(-0.094, y, z + 0.124), Vector3(0.014, 0.011, 0.016), solder, false, Basis(), 0.002)
+	# The switch: an arm, a hinge, and a strip that would stand where the lidar is
+	k.box(Vector3(-0.092, 1.105, z + 0.062), Vector3(0.010, 0.055, 0.012), solder, false, Basis(Vector3.BACK, -0.75), 0.001)
+	k.cyl(CONTACT, 0.005, 0.026, solder, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 10)
+	_strip(k, Transform3D(Basis(Vector3.BACK, SPRUNG), CONTACT))
+	# Wires, over the bench and up to a plate prised off the wall
+	_wire(k, [Vector3(-0.140, 1.050, z + 0.05), Vector3(-0.165, 1.020, z - 0.01), Vector3(-0.186, 0.935, z - 0.06), Vector3(-0.196, 0.932, 0.14), Vector3(-0.180, 0.950, 0.05), Vector3(-0.190, 1.06, 0.022), Vector3(-0.170, 1.135, 0.012)], 0.0036, yellow)
+	_wire(k, [Vector3(-0.128, 1.045, z + 0.05), Vector3(-0.150, 1.035, z - 0.03), Vector3(-0.200, 0.935, z - 0.03), Vector3(-0.182, 0.933, 0.18), Vector3(-0.196, 0.945, 0.04), Vector3(-0.160, 1.05, 0.026), Vector3(-0.160, 1.135, 0.012)], 0.0036, white)
+	_wire(k, [Vector3(-0.092, 1.10, z + 0.055), Vector3(-0.118, 1.115, z + 0.04), Vector3(-0.140, 1.085, z + 0.075)], 0.0026, red)
+	_wire(k, [Vector3(-0.115, 1.042, z + 0.145), Vector3(-0.105, 0.985, z + 0.165), Vector3(-0.02, 0.973, z + 0.170), Vector3(0.07, 0.975, z + 0.155), Vector3(0.115, 0.99, z + 0.165)], 0.0032, red) # it runs off their own charger
+	for joint: Vector3 in [Vector3(-0.194, 0.937, 0.20), Vector3(-0.187, 0.938, 0.165)]:
+		k.ball(joint, Vector3(0.009, 0.008, 0.019), tape, 8)
+	for i in 3: # bare ends
+		k.pipe(Vector3(-0.191 + i * 0.003, 0.944, 0.183), Vector3(-0.200 + i * 0.008, 0.958, 0.176), 0.0010, copper)
+	k.box(Vector3(-0.165, 1.150, 0.004), Vector3(0.090, 0.120, 0.008), Looks.paint(Color(0.012, 0.012, 0.014), 0.95), false, Basis(), 0.0)
+	for x: float in [-0.047, 0.047]:
+		k.box(Vector3(-0.165 + x, 1.150, 0.006), Vector3(0.008, 0.130, 0.014), Heavy.iron(), false, Basis(), 0.002)
+	for y: float in [-0.063, 0.063]:
+		k.box(Vector3(-0.165, 1.150 + y, 0.006), Vector3(0.102, 0.008, 0.014), Heavy.iron(), false, Basis(), 0.002)
+	k.box(Vector3(-0.098, 1.120, 0.022), Vector3(0.100, 0.130, 0.004), Heavy.steel(), false, Basis(Vector3.UP, -0.22) * Basis(Vector3.BACK, -0.62), 0.001) # hanging by one screw
+	k.cyl(Vector3(-0.119, 1.205, 0.020), 0.005, 0.020, solder, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 8)
+
+static func _wire(k: Kit, points: Array[Vector3], thick: float, mat: Material) -> void:
+	for i in points.size() - 1:
+		k.pipe(points[i], points[i + 1], thick, mat)
+		k.ball(points[i + 1], Vector3.ONE * thick, mat, 8)
+
+## A springy strip of metal, standing on its hinge.
+static func _strip(k: Kit, x: Transform3D) -> void:
+	var bright := Looks.paint(Color(0.62, 0.50, 0.26), 0.35, 0.85, true)
+	k.box(x * Vector3(0, 0.026, 0), Vector3(0.0016, 0.052, 0.013), bright, false, x.basis, 0.0)
+	k.box(x * Vector3(-0.003, 0.054, 0), Vector3(0.007, 0.006, 0.013), bright, false, x.basis, 0.001)
+
+static func strip() -> ArrayMesh:
+	var k := Kit.new()
+	_strip(k, Transform3D())
+	return k.mesh()
+
 # --- What you hold ---
+
+## What lets you see the dots: a pane for both eyes in a thin frame, and the board
+## that draws on it. Seen from behind, as you wear it.
+static func eyepiece() -> ArrayMesh:
+	var k := Kit.new()
+	var dark := Looks.paint(Color(0.055, 0.06, 0.065), 0.55, 0.0, true)
+	var case := Looks.paint(Color(0.15, 0.16, 0.14), 0.6, 0.0, true)
+	var steel := Looks.paint(Color(0.40, 0.41, 0.42), 0.4, 0.85, true)
+	var rubber := Looks.paint(Color(0.03, 0.03, 0.032), 0.95)
+	var green := Looks.paint(Color(0.03, 0.16, 0.08), 0.5, 0.0, true)
+	var gold := Looks.paint(Color(0.62, 0.45, 0.14), 0.35, 0.85, true)
+	k.box(Vector3(0, 0.038, 0), Vector3(0.172, 0.010, 0.018), case, false, Basis(), 0.003) # the brow
+	k.box(Vector3(0, 0.0445, 0.002), Vector3(0.110, 0.004, 0.012), steel, false, Basis(), 0.001)
+	k.box(Vector3(0, 0.036, 0.014), Vector3(0.150, 0.010, 0.012), rubber, false, Basis(), 0.004) # soft, against the forehead
+	for x: float in [-1.0, 1.0]:
+		k.box(Vector3(x * 0.082, 0.004, 0), Vector3(0.008, 0.066, 0.014), case, false, Basis(), 0.003)
+		k.box(Vector3(x * 0.047, -0.036, 0), Vector3(0.070, 0.006, 0.010), case, false, Basis(), 0.002)
+		k.pipe(Vector3(x * 0.013, -0.035, 0), Vector3(x * 0.006, -0.018, 0.002), 0.003, steel) # over the nose
+		k.ball(Vector3(x * 0.011, -0.024, 0.008), Vector3(0.0035, 0.008, 0.005), rubber, 8)
+		k.box(Vector3(x * 0.088, 0.014, 0.016), Vector3(0.006, 0.020, 0.034), dark, false, Basis(), 0.002) # stubs of the arms
+		for y: float in [0.034, -0.022]:
+			k.cyl(Vector3(x * 0.082, y, 0.008), 0.0028, 0.003, steel, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 6)
+	k.pipe(Vector3(-0.006, -0.018, 0.002), Vector3(0.006, -0.018, 0.002), 0.003, steel)
+	k.screen(Vector3(0, 0.001, -0.002), Vector2(0.158, 0.068), Looks.paint(Color(0.35, 0.75, 0.68, 0.11), 0.06))
+	k.box(Vector3(0.044, 0.006, 0.0), Vector3(0.020, 0.016, 0.004), Looks.paint(Color(0.55, 0.85, 0.80, 0.16), 0.05), false, Basis(), 0.001) # a prism before one eye
+	# The board, bare, on top at the left
+	k.box(Vector3(-0.046, 0.054, 0.002), Vector3(0.066, 0.024, 0.0025), green, false, Basis(), 0.0)
+	k.box(Vector3(-0.052, 0.055, 0.005), Vector3(0.016, 0.013, 0.004), dark, false, Basis(), 0.0005)
+	k.box(Vector3(-0.030, 0.058, 0.0045), Vector3(0.009, 0.007, 0.003), dark, false, Basis(), 0.0005)
+	for i in 6:
+		k.box(Vector3(-0.0585 + i * 0.0026, 0.0465, 0.0045), Vector3(0.0012, 0.003, 0.002), gold, false, Basis(), 0.0)
+		k.box(Vector3(-0.034 + i * 0.0028, 0.0490, 0.0040), Vector3(0.0014, 0.0024, 0.0016), gold if i % 2 else steel, false, Basis(), 0.0)
+	for x: float in [-0.076, -0.016]:
+		k.cyl(Vector3(x, 0.062, 0.004), 0.0022, 0.003, steel, false, Basis(Vector3.RIGHT, PI / 2), -1.0, 8)
+	k.box(Vector3(-0.082, 0.052, 0.003), Vector3(0.010, 0.013, 0.010), dark, false, Basis(), 0.001) # a socket, and a cable cut short
+	for at: Array in [[Vector3(-0.087, 0.052, 0.003), Vector3(-0.098, 0.046, 0.006)], [Vector3(-0.098, 0.046, 0.006), Vector3(-0.102, 0.028, 0.010)], [Vector3(-0.102, 0.028, 0.010), Vector3(-0.099, 0.008, 0.012)]]:
+		k.pipe(at[0], at[1], 0.0032, rubber)
+		k.ball(at[1], Vector3.ONE * 0.0032, rubber, 8)
+	k.cyl(Vector3(-0.0985, 0.002, 0.0125), 0.0050, 0.014, steel, false, Basis(), -1.0, 10)
+	return k.mesh()
 
 ## The lidar itself: a grip, a lens, and a little screen to see it by.
 static func lidar() -> ArrayMesh:
@@ -264,31 +372,46 @@ const HANDS := [
 	[Color(0.070, 0.045, 0.080), Color(0.050, 0.045, 0.060), Color(0.105, 0.062, 0.150), Color(0.47, 0.35, 0.29)]]
 
 ## A fingerless glove closed round a grip that stands at the origin, and the sleeve
-## behind. `number` is the player's, from 1.
-static func glove(number := 1) -> ArrayMesh:
+## behind. `number` is the player's, from 1. With `pinch` it is finger and thumb on
+## the right edge of something thin instead.
+static func glove(number := 1, pinch := false) -> ArrayMesh:
 	var k := Kit.new()
 	var look: Array = HANDS[posmod(number - 1, 4)]
 	var hide := Looks.paint(look[0], 0.9, 0.0, true)
 	var worn := Looks.paint(look[1], 0.92, 0.0, true)
 	var cloth := Looks.paint(look[2], 0.95 if number != 4 else 0.5, 0.0, true)
 	var skin := Looks.paint(look[3], 0.92, 0.0, true)
-	k.ball(Vector3(0.038, 0.0, 0.012), Vector3(0.024, 0.050, 0.044), hide)
-	k.ball(Vector3(0.036, -0.03, 0.030), Vector3(0.026, 0.036, 0.034), hide)
+	var fingers := []
 	for i in 4:
 		var y := 0.036 - i * 0.024
-		var joints := [Vector3(0.046, y, -0.018), Vector3(0.028, y - 0.002, -0.046), Vector3(-0.014, y - 0.004, -0.050), Vector3(-0.035, y - 0.004, -0.024)]
+		fingers.append([Vector3(0.046, y, -0.018), Vector3(0.028, y - 0.002, -0.046), Vector3(-0.014, y - 0.004, -0.050), Vector3(-0.035, y - 0.004, -0.024)])
+	var thumb := [Vector3(0.040, 0.012, 0.040), Vector3(0.012, 0.036, 0.048), Vector3(-0.024, 0.044, 0.030)]
+	var wrist := Vector3(0.050, -0.055, 0.062)
+	var elbow := Vector3(0.150, -0.270, 0.330)
+	if pinch:
+		fingers = [
+			[Vector3(0.066, -0.004, -0.016), Vector3(0.046, 0.016, -0.036), Vector3(0.016, 0.012, -0.030), Vector3(-0.004, 0.004, -0.016)],
+			[Vector3(0.070, -0.026, -0.018), Vector3(0.046, -0.010, -0.042), Vector3(0.016, -0.012, -0.034), Vector3(-0.002, -0.016, -0.017)],
+			[Vector3(0.072, -0.048, -0.014), Vector3(0.046, -0.036, -0.036), Vector3(0.024, -0.042, -0.024), Vector3(0.028, -0.050, -0.004)],
+			[Vector3(0.072, -0.068, -0.006), Vector3(0.050, -0.060, -0.026), Vector3(0.032, -0.064, -0.014), Vector3(0.038, -0.070, 0.004)]]
+		thumb = [Vector3(0.062, -0.040, 0.034), Vector3(0.030, -0.022, 0.030), Vector3(0.0, -0.004, 0.017)]
+		wrist = Vector3(0.094, -0.098, 0.052)
+		elbow = Vector3(0.200, -0.290, 0.320)
+		k.ball(Vector3(0.076, -0.040, 0.008), Vector3(0.024, 0.044, 0.034), hide)
+		k.ball(Vector3(0.076, -0.058, 0.024), Vector3(0.026, 0.036, 0.030), hide)
+	else:
+		k.ball(Vector3(0.038, 0.0, 0.012), Vector3(0.024, 0.050, 0.044), hide)
+		k.ball(Vector3(0.036, -0.03, 0.030), Vector3(0.026, 0.036, 0.034), hide)
+	for joints: Array in fingers:
 		for j in 3:
 			k.pipe(joints[j], joints[j + 1], 0.0118 - j * 0.0012, hide if j == 0 else skin)
 			k.ball(joints[j], Vector3.ONE * (0.0128 - j * 0.0011), hide if j < 2 else skin, 8)
 		k.pipe(joints[1], joints[1].lerp(joints[2], 0.3), 0.0122, hide) # cut off here
 		k.ball(joints[3], Vector3.ONE * 0.0092, skin, 8)
-	var thumb := [Vector3(0.040, 0.012, 0.040), Vector3(0.012, 0.036, 0.048), Vector3(-0.024, 0.044, 0.030)]
 	for j in 2:
 		k.pipe(thumb[j], thumb[j + 1], 0.0135 - j * 0.0018, hide if j == 0 else skin)
 		k.ball(thumb[j + 1], Vector3.ONE * (0.0130 - j * 0.0014), hide if j == 0 else skin, 8)
-	var wrist := Vector3(0.050, -0.055, 0.062)
-	var elbow := Vector3(0.150, -0.270, 0.330)
-	k.pipe(Vector3(0.040, -0.025, 0.032), wrist, 0.031, hide)
+	k.pipe(Vector3(0.040, -0.025, 0.032) if not pinch else Vector3(0.078, -0.056, 0.022), wrist, 0.031, hide)
 	k.pipe(wrist, wrist.lerp(elbow, 0.16), 0.040, worn) # the cuff
 	for i in 7: # a sleeve too long for them, pushed up in folds
 		var at := wrist.lerp(elbow, 0.12 + 0.145 * i)

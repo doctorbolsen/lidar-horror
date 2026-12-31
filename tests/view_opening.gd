@@ -23,7 +23,7 @@ static func run(t) -> void:
 	g.to_menu()
 	await t.wait(0.1)
 	g._begin(9, PackedInt32Array([1, 2, 3, 4]), true) # and with company
-	for when: float in [1.6, 4.2, 5.6, 8.0, 13.6, 14.3, 15.2, 16.6, 19.0]:
+	for when: float in [1.6, 4.2, 5.6, 8.0, 9.9, 11.2, 16.6, 17.3, 18.2, 19.6, 22.0]:
 		while g.intro.clock < when:
 			await t.get_tree().process_frame
 		await RenderingServer.frame_post_draw

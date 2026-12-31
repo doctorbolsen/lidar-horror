@@ -83,6 +83,23 @@ static func _scene(t) -> void:
 				seen["calm"] = seen.get("calm", true) and here and not f.lights_on and not intro.siren.playing and cam.current
 			if c > Intro.BLIP + 0.1 and c < Intro.BLIP + 0.5:
 				seen["blip"] = intro.radar.visible and intro.radar.get_node("face/blip").visible
+			var frame: Node3D = intro.visor.get_node("frame")
+			var view: MeshInstance3D = intro.visor.get_node("view")
+			var glass: ShaderMaterial = view.material_override
+			if c < Intro.TAKE: # on the bench, right of the lidar, and nothing before your eyes
+				seen["lying"] = seen.get("lying", true) and frame.visible and not view.visible and frame.global_position.distance_to(f.to_global(f.cradle * (Research.EYEPIECE.origin - Research.CRADLE))) < 0.01
+			if c > Intro.TAKE - 0.04 and c < Intro.WEAR: # the hand never lets go of it on the way
+				seen["pinched"] = seen.get("pinched", true) and intro.hand.visible and (frame.transform * Intro.PINCH.origin).distance_to(intro.hand.position) < 0.02 and frame.position.z < -0.05
+			if c > Intro.WEAR and c < Intro.WEAR + 0.04:
+				seen["worn"] = frame.position.length() < 0.06 and view.visible and glass.get_shader_parameter("rim") > 0.95
+			if c > Intro.DOTS + 0.5 and c < Intro.REACH - 0.2:
+				seen["dots"] = seen.get("dots", true) and not frame.visible and view.visible and glass.get_shader_parameter("dots") == 1.0 and g.player.lidar.count == 0
+			if c > Intro.REACH + 0.65:
+				seen["clear"] = seen.get("clear", true) and not frame.visible and not view.visible
+			if c < Intro.LIFT:
+				seen["untouched"] = seen.get("untouched", true) and (intro.contact.get_node("strip") as Node3D).rotation.z == 0.0
+			if c > Intro.CUT - 0.2 and c < Intro.CUT:
+				seen["sprung"] = absf((intro.contact.get_node("strip") as Node3D).rotation.z - Research.SPRUNG) < 0.01
 			if c > Intro.REACH and c < Intro.LIFT - 0.1:
 				seen["reach"] = intro.scanner.visible and intro.scanner.global_position.distance_to(f.to_global(f.cradle.origin)) < 0.01 and not intro.radar.visible
 			if c > Intro.LIFT + 0.8 and c < Intro.CUT:
@@ -94,8 +111,8 @@ static func _scene(t) -> void:
 			if c > Intro.SHUT and c < Intro.SHUT + 0.1:
 				seen["hall"] = not here and f.outside.visible
 			await t.frames(1)
-		var all := ["calm", "blip", "reach", "held", "cut", "alarm", "hall"].filter(func(k: String) -> bool: return not seen.get(k, false))
-		t.check(all.is_empty(), "map %d: radar, lidar, panel, alarms, hall, in that order %s" % [map, all if all else ""])
+		var all := ["calm", "blip", "lying", "pinched", "worn", "dots", "clear", "untouched", "reach", "sprung", "held", "cut", "alarm", "hall"].filter(func(k: String) -> bool: return not seen.get(k, false))
+		t.check(all.is_empty(), "map %d: radar, eyepiece, lidar, switch, panel, alarms, hall, in that order %s" % [map, all if all else ""])
 		t.check(hit.is_empty(), "map %d: never inside a wall or a bench %s" % [map, hit.slice(0, 8) if hit else ""])
 		t.check(jump < 0.13 and turned < 0.12, "map %d: no jumps (%.3f m, %.3f rad a frame at most)" % [map, jump, turned])
 		await t.until(func() -> bool: return g.state == Game.State.PLAY, 2.0)
@@ -147,4 +164,6 @@ static func _together(t) -> void:
 
 static func _flashes(t) -> void:
 	t.check(1.0 / Intro.FLASH < 3.0, "the red swells under three times a second")
+	var orders := [Intro.WALK, Intro.FETCH, Intro.TAKE, Intro.WEAR, Intro.BOOT, Intro.DOTS, Intro.REACH, Intro.LIFT, Intro.SPRING, Intro.CUT]
+	t.check(range(1, orders.size()).all(func(i: int) -> bool: return orders[i] > orders[i - 1]) and Intro.REACH - Intro.FETCH < 3.5, "the eyepiece takes about three seconds, before the lidar")
 	t.check(Intro.END > 25.0 and Intro.END < 32.0, "%.0f seconds in all" % Intro.END)

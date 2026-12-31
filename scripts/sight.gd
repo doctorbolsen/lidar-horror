@@ -26,6 +26,8 @@ func _ready() -> void:
 func watch(l: Light3D) -> void:
 	var p := fac.to_local(l.global_position)
 	var reach: float = l.get_param(Light3D.PARAM_RANGE)
+	if l is AreaLight3D: # from its ends, not only its middle
+		reach += l.area_size.length() / 2
 	var ids := PackedInt32Array()
 	var span := ceili(reach / Facility.CELL) + 1
 	var mid := Vector2i(floori(p.x / Facility.CELL), floori(p.z / Facility.CELL))
