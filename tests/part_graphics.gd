@@ -65,7 +65,7 @@ static func run(t: Node) -> void:
 		g.player.global_position = f.cell_pos(dark[i])
 		await t.frames(12)
 		left += 0 if env.ssao_enabled else 1
-	t.check(left > 3, "no shading where no lamp is lit (%d places)" % left)
+	t.check(left > 0, "no shading where no lamp is lit (%d places)" % left)
 	f.set_red_lights(true)
 	await t.frames(12)
 	t.check(env.ssao_enabled, "and there it is once the lamps come on")

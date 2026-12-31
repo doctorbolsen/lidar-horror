@@ -23,6 +23,7 @@ var events: RandomEvents
 var title := Title.new()
 var intro: Intro ## the opening scene, while it plays
 var tutorial := false ## this run is the tutorial map
+var advanced := false ## and it is the second one
 var level: int = Settings.level ## one of Levels; the host's, in co-op
 var rules: Dictionary = Levels.ALL[level] ## what that means in this run
 var lesson: Tutorial
@@ -171,6 +172,8 @@ func _ready() -> void:
 		join_game.call_deferred(OS.get_cmdline_user_args()[-1])
 	elif "--tutorial" in OS.get_cmdline_user_args():
 		start_tutorial.call_deferred()
+	elif "--advanced" in OS.get_cmdline_user_args():
+		start_tutorial.call_deferred(true)
 	elif Settings.persist: # not for the tests
 		warning.open()
 
@@ -296,8 +299,9 @@ func start() -> void:
 	_begin.rpc(randi(), ids, state in [State.MENU, State.LOBBY] and not skip_intro, level)
 
 ## The small map that teaches the basics. Solo only.
-func start_tutorial() -> void:
+func start_tutorial(second := false) -> void:
 	tutorial = true
+	advanced = second
 	_begin(4, PackedInt32Array([1]), false)
 
 func _clear_world() -> void:
@@ -358,6 +362,7 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1)
 	seed(map_seed)
 	facility = Facility.new()
 	facility.tutorial = tutorial
+	facility.advanced = advanced
 	facility.rules = rules
 	world.add_child(facility)
 	facility.build()
@@ -427,7 +432,7 @@ func _play_begins() -> void:
 	state = State.PLAY
 	hush(false)
 	if tutorial:
-		lesson = Tutorial.new()
+		lesson = AdvancedTutorial.new() if advanced else Tutorial.new()
 		lesson.game = self
 		world.add_child(lesson)
 		return
@@ -857,6 +862,9 @@ func ping_team() -> void:
 	for p in living():
 		if p != player:
 			player.radar.mark(p.global_position + Vector3.UP * 1.2, Tuning.PINGER_DOT_LIFE, Color(0.45, 0.7, 1.0), "Player %d" % p.number)
+	for id: int in remains: # theirs still answers. Whoever is being carried is where the carrier is
+		player.radar.mark(remains[id].global_position, Tuning.PINGER_DOT_LIFE, Color(0.72, 0.68, 0.58), "Player %d, remains" % players[id].number)
+		shared_sound("chirp", remains[id].global_position, -10.0)
 
 ## Both ends chirp: the device you use, and the ones that answer.
 func make_ping_noise() -> void:

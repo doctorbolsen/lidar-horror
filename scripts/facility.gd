@@ -29,6 +29,9 @@ const TUNNEL_H := 1.95
 const STRIP_REACH := 1.7 ## how far the light strips shine
 const SILL := 0.95 ## bottom and top of the observation window
 const LINTEL := 2.35
+const WORKS := [Kind.COOLANT, Kind.GENERATOR] ## the loud and dirty end of the building
+const QUIET_GAP := 4 ## cells between that and the two test rooms, at least
+const TEST_GAP := 4 ## and between those two, at most
 const CLONING_WALK := 8 ## cells from the entity's chamber to the cloning chamber, at most
 ## The generator hall on a 5 x 5 patch: a stem and two diagonal arms.
 const Y_WALK: Array[Vector2i] = [Vector2i(2, 4), Vector2i(2, 3), Vector2i(2, 2), Vector2i(1, 1), Vector2i(0, 0), Vector2i(3, 1), Vector2i(4, 0)]
@@ -85,8 +88,8 @@ var lair := Vector2i.ZERO ## where the entity starts
 var tracker_spot := Vector3.ZERO ## where the tracker lies in the entity's chamber
 var deck_way := Vector2i.ZERO ## from the chamber towards its observation deck
 var windows := {} ## edges with a window in them, instead of a whole wall
-var clone_lab: CloneLab ## the cloning chamber; none on the tutorial map
-var ranging: Ranging ## the lidar test room; none on the tutorial map
+var clone_lab: CloneLab ## the cloning chamber; none on the first tutorial map
+var ranging: Ranging ## the lidar test room; none on the first tutorial map
 var breach := Vector2i.ZERO ## the cell of the chamber whose ceiling was broken through once, and plated over
 var surging := false ## the emergency lighting is being overloaded
 var grate_mat := ShaderMaterial.new()
@@ -97,9 +100,12 @@ var alarm := false
 var rules: Dictionary = Levels.ALL[Levels.MEDIUM]
 var plot := Rect2i(0, 0, GW, GH) ## the part of the grid this building may use
 var tutorial := false ## build the fixed tutorial map instead (see TutorialMap)
+var advanced := false ## the second of them (see AdvancedMap)
 
 func build() -> void:
-	if tutorial:
+	if tutorial and advanced:
+		AdvancedMap.lay(self)
+	elif tutorial:
 		TutorialMap.lay(self)
 	else:
 		while not _layout():
@@ -112,7 +118,9 @@ func build() -> void:
 	_build_geometry()
 	seed(after)
 	_build_tunnels()
-	if tutorial:
+	if tutorial and advanced:
+		AdvancedMap.fill(self)
+	elif tutorial:
 		TutorialMap.fill(self)
 	else:
 		_populate()
@@ -327,6 +335,7 @@ func _layout() -> bool:
 	lair = rooms[-1].rect.position + Vector2i.ONE
 	if not _add_deck() or not _add_cloning():
 		return false
+	# The works: coolant by the generator. Then, well away from its noise, the test rooms.
 	if not _add_room(Kind.COOLANT, [Vector2i(3, 3), Vector2i(4, 3), Vector2i(3, 4)].pick_random()):
 		return false
 	var lobbies := 0
@@ -340,7 +349,8 @@ func _layout() -> bool:
 	if not _add_room(Kind.RANGING, [Vector2i(2, 3), Vector2i(3, 2)].pick_random()):
 		return false
 	for i in randi_range(rules.fillers.x, rules.fillers.y):
-		_add_room([Kind.LAB, Kind.LAB, Kind.STORAGE, Kind.SERVERS, Kind.PLANT].pick_random(), [Vector2i(2, 2), Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random())
+		if _add_room(Kind.STORAGE, [Vector2i(2, 2), Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random()):
+			rooms[-1].kind = _kind_for(rooms[-1].rect)
 	# Second and third doors, so most rooms lead somewhere.
 	for i in rooms.size():
 		if rooms[i].kind in [Kind.DEVICES, Kind.CONTAINMENT, Kind.SHAFT, Kind.GENERATOR, Kind.LOBBY, Kind.OBSERVATION]:
@@ -450,8 +460,48 @@ func _run_hall(from: Vector2i, d: Vector2i, length: int, area: Rect2i) -> void:
 		edges[_edge(last, n)] = false
 		last = n
 
+## Cells between two rooms: 0 if they touch.
+static func gap(a: Rect2i, b: Rect2i) -> int:
+	return maxi(0, maxi(maxi(a.position.x - b.end.x, b.position.x - a.end.x), maxi(a.position.y - b.end.y, b.position.y - a.end.y)))
+
+## Cells from here to the nearest room of one of these kinds. 99 if there is none.
+func _gap_to(rect: Rect2i, kinds: Array) -> int:
+	var best := 99
+	for r in rooms:
+		if r.kind in kinds:
+			best = mini(best, gap(rect, r.rect))
+	return best
+
+## Would anybody have built one of these here?
+func _makes_sense(kind: Kind, rect: Rect2i) -> bool:
+	match kind:
+		Kind.COOLANT: # it feeds the generator, and nobody wants it by the desk or the front door
+			return _gap_to(rect, [Kind.SECURITY, Kind.DEVICES]) >= 2 and _gap_to(rect, [Kind.GENERATOR]) in [0, 1, 2, 3, 99]
+		Kind.ANECHOIC: # they measure silence in one and distance in the other
+			return _gap_to(rect, WORKS) >= QUIET_GAP
+		Kind.RANGING:
+			return _gap_to(rect, WORKS) >= QUIET_GAP and _gap_to(rect, [Kind.ANECHOIC]) <= TEST_GAP
+	return true
+
+## What an ordinary room is for depends on what is round it, but never for certain.
+func _kind_for(rect: Rect2i) -> Kind:
+	var odds := {Kind.LAB: 4, Kind.STORAGE: 2, Kind.SERVERS: 2, Kind.PLANT: 2}
+	if _gap_to(rect, [Kind.ANECHOIC, Kind.RANGING]) <= 2: # nothing that thumps or hums
+		odds = {Kind.LAB: 5, Kind.STORAGE: 2, Kind.SERVERS: 0, Kind.PLANT: 0}
+	elif _gap_to(rect, WORKS) <= 2: # pumps, and servers that need cooling
+		odds = {Kind.LAB: 0, Kind.STORAGE: 2, Kind.SERVERS: 3, Kind.PLANT: 5}
+	elif _gap_to(rect, [Kind.CLONING, Kind.OBSERVATION]) <= 2:
+		odds = {Kind.LAB: 6, Kind.STORAGE: 1, Kind.SERVERS: 2, Kind.PLANT: 1}
+	elif _gap_to(rect, [Kind.DEVICES]) <= 4: # goods in
+		odds = {Kind.LAB: 1, Kind.STORAGE: 6, Kind.SERVERS: 1, Kind.PLANT: 1}
+	var bag: Array[Kind] = []
+	for k: Kind in odds:
+		for i: int in odds[k]:
+			bag.append(k)
+	return bag.pick_random()
+
 func _add_room(kind: Kind, room_size: Vector2i) -> bool:
-	for attempt in 150:
+	for attempt in 600 if kind in [Kind.COOLANT, Kind.ANECHOIC, Kind.RANGING] else 150:
 		var base: Vector2i = cells.pick_random()
 		var d: Vector2i = DIRS.pick_random()
 		var n := base + d
@@ -471,7 +521,7 @@ func _add_room(kind: Kind, room_size: Vector2i) -> bool:
 			fits = false
 		if kind == Kind.RANGING and Vector2(rect.get_center()).distance_to(exit_cell) < 9.0:
 			fits = false
-		if not fits:
+		if not fits or not _makes_sense(kind, rect):
 			continue
 		var room := Room.new()
 		room.rect = rect

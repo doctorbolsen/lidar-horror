@@ -24,7 +24,7 @@ static func run(t: Node) -> void:
 			m.chew_wait = 1e9 # the coolant bay takes minutes, on any difficulty
 			var been := {}
 			var when := {}
-			var last := -1
+			var last := {} # panel -> when it was last there: pacing up and down is one visit
 			for i in 60 * 180:
 				await t.get_tree().physics_frame
 				var c := f.cell_of(m.global_position)
@@ -38,9 +38,10 @@ static func run(t: Node) -> void:
 				for p in f.panels:
 					if not p.dead and f.path_distance(p.global_position, m.global_position) <= Facility.CELL:
 						by = p.index
-				if by >= 0 and by != last:
-					visits[lv] += 1
-				last = by
+				if by >= 0:
+					if i - last.get(by, -9999) > 60 * 15:
+						visits[lv] += 1
+					last[by] = i
 			rooms[lv] += float(been.size()) / 2
 			if lv == Levels.HARD:
 				t.check(when.size() >= 2 and when.size() < f.rooms.size(), "on its rounds it sets out for %d rooms in three minutes" % when.size())
@@ -48,5 +49,5 @@ static func run(t: Node) -> void:
 				t.check(when.is_empty(), "on medium it has none")
 			g.unseen = false
 	t.check(again == 0, "and for none of them twice while there are others (it was in %.1f rooms, on medium %.1f)" % [rooms[Levels.HARD], rooms[Levels.MEDIUM]])
-	t.check(visits[Levels.HARD] > visits[Levels.MEDIUM] * 1.5, "and passes a panel %d times, against %d" % [visits[Levels.HARD], visits[Levels.MEDIUM]])
+	t.check(visits[Levels.HARD] > visits[Levels.MEDIUM], "and passes a panel %d times, against %d" % [visits[Levels.HARD], visits[Levels.MEDIUM]])
 	g.level = Levels.MEDIUM

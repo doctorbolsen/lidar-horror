@@ -33,7 +33,8 @@ static func run(t: Node) -> void:
 	var kept := g.cold
 	g.burst_coolant()
 	t.check(g.cold == kept, "only once")
-	var edge: Vector2i = g.cold.zone.keys().filter(func(c: Vector2i) -> bool: return g.cold.zone[c] == Tuning.COLD_REACH)[0]
+	var last: int = g.cold.zone.values().max() # it may be hemmed in before it gets as far as it can
+	var edge: Vector2i = g.cold.zone.find_key(last)
 	await t.frames(5)
 	t.check(g.is_cold(bay) and not g.is_cold(f.cell_pos(edge)), "the gas starts in the bay")
 	await t.frames(60 * 6)

@@ -43,7 +43,7 @@ static func run(t: Node) -> void:
 	g.skip_intro = true
 	t.add_child(g)
 	await t.frames(2)
-	for i in 3:
+	for i in Title.ITEMS.find("JOIN CO-OP"):
 		t.press(KEY_DOWN)
 	t.press(KEY_ENTER)
 	await t.frames(2)

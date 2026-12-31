@@ -14,7 +14,7 @@ static func run(t: Node) -> void:
 	await point(t, g.title._row(5).end + Vector2(30, 0))
 	click(t)
 	t.check(o.page == OptionsUI.Page.NONE, "a click beside the plates does nothing")
-	await point(t, g.title._row(4).position + Vector2(2, 2))
+	await point(t, g.title._row(Title.ITEMS.find("OPTIONS")).position + Vector2(2, 2))
 	click(t)
 	t.check(o.page == OptionsUI.Page.OPTIONS, "a click on the very corner of OPTIONS opens them")
 	# Faders

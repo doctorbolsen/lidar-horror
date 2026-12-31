@@ -3,10 +3,10 @@ extends Control
 ## The title screen: the way out, seen from the side you are trying to reach.
 
 const TITLE_SIZE := Vector2(1000, 170)
-const ITEMS := ["PLAY", "TUTORIAL", "HOST CO-OP", "JOIN CO-OP", "OPTIONS", "CONTROLS", "QUIT"]
-const NOTES := ["One person", "Induction", "Up to four, anywhere", "With a code", "", "", ""]
+const ITEMS := ["PLAY", "TUTORIAL", "ADVANCED TUTORIAL", "HOST CO-OP", "JOIN CO-OP", "OPTIONS", "CONTROLS", "QUIT"]
+const NOTES := ["One person", "Induction", "The rest of the site", "Up to four, anywhere", "With a code", "", "", ""]
 const BACK := "BACK"
-const ROW := Vector2(236, 32)
+const ROW := Vector2(268, 32)
 const CYCLE := 26.0 ## seconds between the lamp failing
 
 var game: Game
@@ -193,11 +193,12 @@ func choose() -> void:
 	match choice:
 		0: _pick(true)
 		1: game.start_tutorial()
-		2: game.host_game()
-		3: game.ask_address()
-		4: game.options.open(OptionsUI.Page.OPTIONS)
-		5: game.options.open(OptionsUI.Page.CONTROLS)
-		6: get_tree().quit()
+		2: game.start_tutorial(true)
+		3: game.host_game()
+		4: game.ask_address()
+		5: game.options.open(OptionsUI.Page.OPTIONS)
+		6: game.options.open(OptionsUI.Page.CONTROLS)
+		7: get_tree().quit()
 
 func _draw() -> void:
 	# Darker on the left, where the words are
@@ -228,7 +229,7 @@ func _draw() -> void:
 		var r := game.address.get_rect()
 		var near := game.reach.nearby
 		Style.panel(self, r.grow_individual(Style.PAD, 60, Style.PAD, Style.PAD + 34 + (near.size() * 44 if near else 0)))
-		Style.stencil(self, r.position + Vector2(0, -16), ITEMS[3], 26)
+		Style.stencil(self, r.position + Vector2(0, -16), ITEMS[4], 26)
 		MenuRows.words(self, r.position + Vector2(0, r.size.y + 28), "On this network:" if near else "The host's code, or an address", Style.SMALL, MenuRows.PALE)
 		for i in near.size():
 			var on := _near(i).has_point(MenuRows.pointer) or i == 0 and game.address.text == ""

@@ -1023,7 +1023,7 @@ func _choose_target() -> void:
 			target = fac.cell_pos(fac.random_cell_near(fac.cell_of(choices.pick_random().global_position), 4))
 		elif not _patrol():
 			target = _somewhere()
-	elif randf() < Tuning.WANDER_OFFICE:
+	elif randf() < Tuning.WANDER_OFFICE and not fac.boards.is_empty():
 		target = fac.cell_pos(fac.cell_of(fac.boards.pick_random().global_position))
 	elif randf() < _now(Tuning.WANDER_BIAS) and not choices.is_empty():
 		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(choices.pick_random().global_position), 4))

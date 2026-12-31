@@ -99,6 +99,11 @@ static func _carrying(t) -> void:
 	await fell(t, c)
 	t.check(g.carried.is_empty() and g.remains.size() == 3 and g.remains[2].bagged and not g.remains[4].bagged, "whoever is caught drops it, and both can be collected")
 	var r: Remains = g.remains[2]
+	g.player.radar.contacts.clear()
+	g.ping_team()
+	var found := g.player.radar.contacts.filter(func(e: Dictionary) -> bool: return e.label.ends_with("remains"))
+	t.check(found.size() == 3 and g.remains.values().all(func(o: Remains) -> bool: return found.any(func(e: Dictionary) -> bool: return e.pos.is_equal_approx(o.global_position))), "the pinger finds all three, bodies and sack")
+	t.check(g.player.radar.contacts.size() == 3, "and marks nobody dead as alive")
 	t.check(r.global_position.distance_to(c.global_position) < 1.0 and f.cell_of(r.global_position) in f.cells, "right where they were")
 	await t.face(r, r.global_position + Vector3(0, 0, 0.5))
 	for id in [3, 4]: # not the bodies beside it

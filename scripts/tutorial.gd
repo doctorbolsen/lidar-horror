@@ -50,8 +50,7 @@ var _mark := Vector3.INF
 func _ready() -> void:
 	game.message_left = 0.0
 	game.events.process_mode = Node.PROCESS_MODE_DISABLED # nothing goes wrong by chance
-	game.player.global_position = game.facility.cell_pos(TutorialMap.START)
-	game.player.rotation.y = -PI * 0.75
+	_stand()
 	page.layer = 2 # over the board, and clear of the tunnel vision
 	add_child(page)
 	page.add_child(paper)
@@ -63,8 +62,26 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	game.unseen = false
 
+func _stand() -> void:
+	game.player.global_position = game.facility.cell_pos(TutorialMap.START)
+	game.player.rotation.y = -PI * 0.75
+
+## What AdvancedTutorial has its own of: these, and everything about its steps.
+func steps() -> Array:
+	return STEPS
+
+func heading() -> String:
+	return "TUTORIAL"
+
+func ending() -> Array[String]:
+	return ["INDUCTION COMPLETE", "The site is larger. The layout varies."]
+
+## Where the entity waits before the run to the exit.
+func behind() -> Vector2i:
+	return TutorialMap.BEHIND
+
 func now() -> String:
-	return STEPS[step][0]
+	return steps()[step][0]
 
 func threat() -> bool:
 	return now() in ["stun", "run"]
@@ -77,13 +94,17 @@ func _enter(i: int) -> void:
 	amount = 0.0
 	hint = ""
 	var p := game.player
-	var f := game.facility
 	start = p.global_position
 	_yaw = p.rotation.y
 	_last = p.global_position
 	_point(Vector3.INF)
 	if i > 0:
 		Sfx.play("pickup", -16.0, 1.3)
+	_begin_step()
+
+func _begin_step() -> void:
+	var p := game.player
+	var f := game.facility
 	match now():
 		"crank":
 			p.lidar.charge = minf(p.lidar.charge, 0.2)
@@ -144,6 +165,18 @@ func _physics_process(dt: float) -> void:
 	since += dt
 	var moved := Vector2(p.global_position.x - _last.x, p.global_position.z - _last.z).length()
 	_last = p.global_position
+	_count(dt, moved)
+	_scanned = p.lidar.next
+	for panel in game.facility.panels: # a slip here should not cost a long wait
+		if panel.cooldown > 4.0:
+			panel.cooldown = 4.0
+			hint = "Failed. The panel reopens in a moment."
+	_lead()
+	if step < steps().size() - 1 and _done():
+		_enter(step + 1)
+
+func _count(_dt: float, moved: float) -> void:
+	var p := game.player
 	match now():
 		"look":
 			amount += absf(angle_difference(_yaw, p.rotation.y))
@@ -158,14 +191,6 @@ func _physics_process(dt: float) -> void:
 			amount += moved if p.velocity.length() > Tuning.WALK_SPEED + 0.6 else 0.0
 		"radar": # never leave anybody stuck with a flat one
 			p.radar.battery = maxf(p.radar.battery, 0.2)
-	_scanned = p.lidar.next
-	for panel in game.facility.panels: # a slip here should not cost a long wait
-		if panel.cooldown > 4.0:
-			panel.cooldown = 4.0
-			hint = "Failed. The panel reopens in a moment."
-	_lead()
-	if step < STEPS.size() - 1 and _done():
-		_enter(step + 1)
 
 var _scanned := 0
 var _hunting := false ## its head start in the escape is over
@@ -202,14 +227,8 @@ func _lead() -> void:
 	m.threat_set = Tuning.THREAT_DOORS if now() == "stun" else 0.0
 	if m.state in [Monster.S.KILL, Monster.S.STUN]:
 		return
-	if game.escaping: # it comes after you, rather than wrecking the place
-		if m.state in [Monster.S.HAVOC, Monster.S.FRENZY]:
-			_hunting = true
-		if _hunting and m.state != Monster.S.CHASE:
-			m.state = Monster.S.INVESTIGATE
-			m.target = game.player.global_position
-			m.aggression = 0.5
-			m.timer = 1.0
+	if game.escaping:
+		_hunt()
 		return
 	m.stalk_rest = 60.0
 	m.leap_wait = maxf(m.leap_wait, 3.0) # no leaping at beginners
@@ -234,6 +253,17 @@ func _lead() -> void:
 		here = TutorialMap.FAR
 	m.target = game.facility.cell_pos(here)
 
+## It comes after you, rather than wrecking the place.
+func _hunt() -> void:
+	var m := game.monster
+	if m.state in [Monster.S.HAVOC, Monster.S.FRENZY]:
+		_hunting = true
+	if _hunting and m.state != Monster.S.CHASE:
+		m.state = Monster.S.INVESTIGATE
+		m.target = game.player.global_position
+		m.aggression = 0.5
+		m.timer = 1.0
+
 ## It got you, and the scene has played. Back a little, with some advice.
 func put_back() -> void:
 	var m := game.monster
@@ -245,7 +275,7 @@ func put_back() -> void:
 	m.rage = 0.0
 	if game.escaping:
 		_hunting = false
-		m.global_position = game.facility.cell_pos(TutorialMap.BEHIND)
+		m.global_position = game.facility.cell_pos(behind())
 		m.state = Monster.S.SEARCH
 		m.target = m.global_position
 		m.timer = Tuning.ESCAPE_STUN + 2.0
@@ -287,8 +317,8 @@ func _draw_page() -> void:
 		return
 	if game.state != Game.State.PLAY or game.paused or game.kill_clock >= 0.0:
 		return
-	var what := words(STEPS[step][1])
-	var why := words(hint if hint != "" else STEPS[step][2])
+	var what := words(steps()[step][1])
+	var why := words(hint if hint != "" else steps()[step][2])
 	var wide := minf(WIDE, paper.size.x - 60.0)
 	var inner := wide - Style.PAD * 2.0
 	var first := font.get_multiline_string_size(what, HORIZONTAL_ALIGNMENT_LEFT, inner, 19).y
@@ -301,7 +331,7 @@ func _draw_page() -> void:
 	Style.bolts(paper, r, 11.0, 9.0)
 	Style.lamp(paper, r.position + Vector2(Style.PAD + 7, 22), 1.0 if since < 0.7 or hint != "" else 0.0, 5.0)
 	var o := r.position + Vector2(Style.PAD, 0)
-	MenuRows.words(paper, o + Vector2(22, 27), "TUTORIAL   %d / %d" % [step + 1, STEPS.size()], 14, MenuRows.PALE, Style.HEAD)
+	MenuRows.words(paper, o + Vector2(22, 27), "%s   %d / %d" % [heading(), step + 1, steps().size()], 14, MenuRows.PALE, Style.HEAD)
 	paper.draw_multiline_string(font, o + Vector2(0, 36 + font.get_ascent(19)), what, HORIZONTAL_ALIGNMENT_LEFT, inner, 19, -1, Color(0.90, 0.88, 0.81))
 	if why != "":
 		paper.draw_multiline_string(font, o + Vector2(0, 41 + first + font.get_ascent(16)), why, HORIZONTAL_ALIGNMENT_LEFT, inner, 16, -1, MenuRows.AMBER if hint != "" else MenuRows.PALE)
@@ -310,6 +340,6 @@ func _draw_end() -> void:
 	var soft := clampf((game.hud.end_time - 2.0) / 1.5, 0.0, 1.0)
 	var w := paper.size.x
 	var y := paper.size.y
-	Style.banner(paper, y * 0.71, w, "INDUCTION COMPLETE", 66, Color(0.86, 0.85, 0.80, soft), Color(0.05, 0.06, 0.09))
-	Style.typed(paper, y * 0.78, w, "The site is larger. The layout varies.", 19, Color(0.82, 0.81, 0.76, soft))
+	Style.banner(paper, y * 0.71, w, ending()[0], 66, Color(0.86, 0.85, 0.80, soft), Color(0.05, 0.06, 0.09))
+	Style.typed(paper, y * 0.78, w, ending()[1], 19, Color(0.82, 0.81, 0.76, soft))
 	Style.typed(paper, y * 0.85, w, "[Enter] Menu", 17, Color(0.72, 0.71, 0.66, soft))

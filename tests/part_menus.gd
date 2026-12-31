@@ -7,7 +7,7 @@ static func run(t: Node) -> void:
 	await t.frames(2)
 	t.check(not Settings.persist and Settings.keys.is_empty(), "the tests leave the player's own settings alone")
 	# Options, from the title, by keyboard
-	for i in 4:
+	for i in Title.ITEMS.find("OPTIONS"):
 		t.press(KEY_DOWN)
 	t.press(KEY_ENTER)
 	var o := g.options
@@ -80,7 +80,7 @@ static func run(t: Node) -> void:
 	t.press(KEY_ESCAPE)
 	t.check(o.page == OptionsUI.Page.OPTIONS, "Esc goes back a page")
 	t.press(KEY_ESCAPE)
-	t.check(not o.visible and g.state == Game.State.MENU and g.title.choice == 4, "and back to the title")
+	t.check(not o.visible and g.state == Game.State.MENU and g.title.choice == Title.ITEMS.find("OPTIONS"), "and back to the title")
 	Settings.mouse = 1.0
 	# How hard
 	g.title.choice = 0

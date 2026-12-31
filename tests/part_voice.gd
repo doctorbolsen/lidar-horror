@@ -90,7 +90,7 @@ static func _cues(t: Node) -> void:
 static func _wording(t: Node) -> void:
 	var banned := ["it heard", "it is blind", "getting worse", "try again\"", "has begun to move", "the exit is sealed", "control fault", "will not like", "found you", "cannot hear you"]
 	for file in DirAccess.get_files_at("res://scripts"):
-		if not file.ends_with(".gd") or file == "tutorial.gd":
+		if not file.ends_with(".gd") or file in ["tutorial.gd", "tutorial_advanced.gd"]:
 			continue
 		for line in FileAccess.get_file_as_string("res://scripts/" + file).split("\n"):
 			var said := line.get_slice("#", 0).to_lower()

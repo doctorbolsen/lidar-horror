@@ -605,10 +605,14 @@ func _entity() -> void:
 	g.monster.aggression = 0.0
 	NoiseBus.emit_noise(m + Vector3(20, 0, 0), 12.0)
 	check(g.monster.state == Monster.S.WANDER, "quiet noise far away is ignored")
-	NoiseBus.emit_noise(m + Vector3(8, 0, 0), 12.0)
+	var close_by := m + Vector3(8, 0, 0)
+	for way: Vector3 in [Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]: # not in the echo test chamber
+		if f.dead_air(close_by):
+			close_by = m + way * 8.0
+	NoiseBus.emit_noise(close_by, 12.0)
 	check(g.monster.state == Monster.S.INVESTIGATE and g.monster.aggression < 0.2, "first noise: slow approach")
 	for i in 8:
-		NoiseBus.emit_noise(m + Vector3(8, 0, 0), 12.0)
+		NoiseBus.emit_noise(close_by, 12.0)
 	check(g.monster.aggression > 0.7, "repeated noise: much more aggressive")
 	# It must never pass through walls or get stuck, on several maps.
 	var clean := true
@@ -1272,12 +1276,12 @@ func _story() -> void:
 	add_child(g)
 	await frames(3)
 	check(g.title.visible and g.title.outside != null and g.look_env.background_mode == Environment.BG_SKY, "title screen, with the night outside")
-	for i in 5:
+	for i in Title.ITEMS.find("CONTROLS"):
 		press(KEY_S)
 	press(KEY_ENTER)
 	check(g.options.page == OptionsUI.Page.CONTROLS and g.state == Game.State.MENU, "S and Enter reach the controls page")
 	press(KEY_ESCAPE)
-	for i in 5:
+	for i in Title.ITEMS.find("CONTROLS"):
 		press(KEY_W)
 	check(g.options.page == OptionsUI.Page.NONE and g.title.choice == 0, "and back up to PLAY")
 	press(KEY_ENTER) # PLAY, and then how hard

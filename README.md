@@ -93,7 +93,7 @@ These are the keys to begin with; the CONTROLS page changes them.
 | E | Interact; hold it to crank a blast door open |
 | 1, 2, 3 | Lidar, radar, emergency bypass board |
 | 4 | Tracker, once you have found it |
-| 0 | Pinger (co-op) |
+| 0 | Pinger (co-op): marks teammates, alive or dead |
 | Q | Next tool |
 | Left mouse | Use the tool |
 | R | Crank the lidar or the bypass board (noisy) |
@@ -105,6 +105,11 @@ These are the keys to begin with; the CONTROLS page changes them.
 A tiny fixed map that teaches the basics one step at a time, in about four minutes.
 Getting caught there only sends you back a little. `-- --tutorial` starts it directly.
 The steps are in `scripts/tutorial.gd` and the map in `scripts/tutorial_map.gd`.
+
+The advanced tutorial covers the rest: machines on the radar, airlocks, the echo test chamber,
+the lidar test room with lidar and radar docked, cranking a blast door, the cloning chamber, the
+tracker, and the coolant bay with its ice. `-- --advanced` starts it directly. It is in
+`scripts/tutorial_advanced.gd` and `scripts/tutorial_advanced_map.gd`.
 
 ## The entity
 
