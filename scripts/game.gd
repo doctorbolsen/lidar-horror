@@ -42,6 +42,7 @@ var message := ""
 var message_left := 0.0
 var menu_note := ""
 var run_time := 0.0
+var together := false ## this run was begun with others
 var heartbeat := 0.0
 var dead_for := 0.0
 var watched: Player ## whose eyes you look through once you are out of the run
@@ -72,6 +73,10 @@ var kill_from := Transform3D()
 var kill_lamp: OmniLight3D
 # Cheats, for testing. Solo or host only.
 var god := false
+var fair := true ## nobody has used god mode in this run, so its time counts
+var new_best := false ## and it was the quickest yet
+var graphics := Graphics.new()
+var warning := WarningUI.new()
 var unseen := false
 var bright := false
 var look_env: Environment
@@ -118,6 +123,11 @@ func _ready() -> void:
 		layer.add_child(ui)
 		ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(warning)
+	warning.game = self
+	warning.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	graphics.game = self
+	add_child(graphics)
 	reach.game = self
 	add_child(reach)
 	address.max_length = 60
@@ -156,6 +166,8 @@ func _ready() -> void:
 		join_game.call_deferred(OS.get_cmdline_user_args()[-1])
 	elif "--tutorial" in OS.get_cmdline_user_args():
 		start_tutorial.call_deferred()
+	elif Settings.persist: # not for the tests
+		warning.open()
 
 # --- Menus and lobby ---
 
@@ -362,6 +374,9 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1)
 	escaping = false
 	paused = false
 	run_time = 0.0
+	fair = not god
+	new_best = false
+	together = ids.size() > 1
 	dead_for = 0.0
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	state = State.INTRO if opening else State.PLAY
@@ -1503,6 +1518,7 @@ func _cheat_key(k: Key) -> bool:
 		return false
 	if k == KEY_F1:
 		god = not god
+		fair = false
 	elif not god:
 		return false
 	elif k == KEY_F2:
@@ -1517,7 +1533,7 @@ func _cheat_key(k: Key) -> bool:
 	look_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if bright else Environment.AMBIENT_SOURCE_DISABLED
 	look_env.ambient_light_color = Color.WHITE
 	look_env.ambient_light_energy = 0.55
-	look_env.volumetric_fog_enabled = not bright
+	graphics.apply()
 	return true
 
 @rpc("any_peer", "call_local", "reliable")
@@ -1576,6 +1592,8 @@ func _finish(won: bool) -> void:
 		parting = Transform3D(Basis(Vector3.UP, PI), facility.outside.global_position + Vector3(0, 1.6, Outside.TUNNEL + 1.0))
 	for s in facility.speakers:
 		s.set_on(false)
+	if won and player.escaped and fair and not tutorial:
+		new_best = Settings.got_out(level, together, run_time)
 	if not tutorial:
 		recap.prepare(record, won)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

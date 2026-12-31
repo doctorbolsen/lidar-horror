@@ -50,7 +50,7 @@ func _draw() -> void:
 		Game.State.WON:
 			var soft := clampf((end_time - 3.0) / 1.5, 0.0, 1.0)
 			Style.banner(self, size.y * 0.73, size.x, "YOU GOT OUT", 72, Color(0.86, 0.85, 0.80, soft), Color(0.05, 0.06, 0.09))
-			Style.typed(self, size.y * 0.81, size.x, "%s   %d:%02d     %s" % [Levels.NAMES[game.level], int(game.run_time) / 60, int(game.run_time) % 60, _again()], 19, Color(0.80, 0.80, 0.76, soft))
+			Style.typed(self, size.y * 0.81, size.x, "%s   %s%s     %s" % [Levels.NAMES[game.level], Levels.clock(game.run_time), _best(), _again()], 19, Color(0.80, 0.80, 0.76, soft))
 
 ## Waiting for the others: a cabinet with the code in its window.
 func _draw_lobby() -> void:
@@ -73,7 +73,8 @@ func _draw_lobby() -> void:
 		lines = ["No answer yet. Tell the host this code.", "They press [R] and type it in."]
 	var well := 58.0 if host or code else 0.0
 	var joined := host or game.multiplayer.multiplayer_peer is ENetMultiplayerPeer and not game.multiplayer.get_peers().is_empty()
-	var tall := 126.0 + (52.0 if joined else 0.0) + (well + 24.0 if well else 0.0) + lines.size() * 24.0 + (52.0 if typing else 0.0) + 30.0 + (26.0 if host else 0.0) + Style.PAD + 18.0
+	var timed := range(Levels.NAMES.size()).any(func(i: int) -> bool: return Settings.best_time(i, true) > 0.0)
+	var tall := 126.0 + (52.0 + (18.0 if timed else 0.0) if joined else 0.0) + (well + 24.0 if well else 0.0) + lines.size() * 24.0 + (52.0 if typing else 0.0) + 30.0 + (26.0 if host else 0.0) + Style.PAD + 18.0
 	var r := Rect2(((size - Vector2(560, tall)) / 2).floor(), Vector2(560, tall))
 	Style.panel(self, r)
 	Style.stencil(self, r.position + Vector2(Style.PAD + 4, Style.PAD + 38), "CO-OP", MenuRows.HEAD_PX, Style.BONE, Color(0.22, 0.22, 0.21))
@@ -87,7 +88,10 @@ func _draw_lobby() -> void:
 		for i in Levels.NAMES.size():
 			_levels.append(Rect2(r.position + Vector2((r.size.x - 440) / 2 + i * 150, y), Vector2(140, 32)))
 			MenuRows.row(self, _levels[i], Levels.NAMES[i], i == game.level, "", -1.0, 18)
-		y += 52.0
+			var best := Settings.best_time(i, true)
+			if best > 0.0:
+				MenuRows.words(self, _levels[i].position + Vector2(MenuRows.IN, 50), "best " + Levels.clock(best), Style.SMALL, MenuRows.PALE)
+		y += 52.0 + (18.0 if timed else 0.0)
 	if well:
 		var glass := Rect2(r.position + Vector2((r.size.x - 440) / 2, y), Vector2(440, well))
 		draw_rect(glass, Color(0.02, 0.022, 0.02))
@@ -141,6 +145,10 @@ func _dying() -> bool:
 func _death_black() -> Color:
 	var cut := 1.0 if game.kill_clock > Tuning.KILL_BITE + 0.14 else 0.0
 	return Color(0, 0, 0, cut if _dying() else clampf(end_time - 0.3, 0, 1))
+
+func _best() -> String:
+	var best := Settings.best_time(game.level, game.together)
+	return "   NEW BEST" if game.new_best else ("   best " + Levels.clock(best) if best > 0.0 else "")
 
 func _again() -> String:
 	return "[Enter] Again     [Esc] Menu" if game.multiplayer.is_server() else "Waiting for the host     [Esc] Menu"

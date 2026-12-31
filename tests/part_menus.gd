@@ -13,6 +13,7 @@ static func run(t: Node) -> void:
 	var o := g.options
 	t.check(o.visible and o.page == OptionsUI.Page.OPTIONS and g.title.covered(), "OPTIONS opens from the title")
 	t.press(KEY_S)
+	t.press(KEY_S)
 	t.press(KEY_ENTER)
 	t.check(o.page == OptionsUI.Page.SOUND and o.rows() == Settings.CHANNELS.size() + 1, "every channel has its slider on the sound page")
 	t.press(KEY_LEFT)

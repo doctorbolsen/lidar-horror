@@ -7,7 +7,7 @@ extends Node
 signal changed
 
 const FILE := "user://settings.cfg"
-const KEPT := ["fullscreen", "volumes", "mouse", "tips", "keys", "level"]
+const KEPT := ["fullscreen", "volumes", "mouse", "tips", "keys", "level", "gfx", "vsync", "best"]
 ## The volume controls, in the order to show them. Which sound is on which: Sfx.CHANNEL.
 const CHANNELS := [["master", "Master"], ["ambience", "Ambience"], ["entity", "Entity"], ["tools", "Tools and player"], ["facility", "Facility"], ["interface", "Interface"], ["music", "Music"]]
 const MOUSE_RANGE := Vector2(0.2, 3.0)
@@ -27,6 +27,9 @@ var fullscreen := false
 var volumes := {} ## channel -> 0 to 1; every one of CHANNELS is always in it
 var mouse := 1.0 ## times Tuning.MOUSE_SENS
 var level: int = Levels.MEDIUM ## the difficulty last played
+var gfx := Graphics.HIGH.duplicate() ## what the graphics card has to do: see Graphics
+var vsync := true
+var best := {} ## the quickest way out, in seconds: see best_time
 var tips := true ## explain the tools at the start of a run
 var keys := {} ## action -> its key, as in DEFAULTS, only where it differs from the default
 var persist := true ## the tests turn this off
@@ -37,6 +40,8 @@ func _ready() -> void:
 	if Array(OS.get_cmdline_args()).any(func(a: String) -> bool: return a.begins_with("res://tests/")):
 		persist = false # never touch, or depend on, what the real player chose
 		tips = false
+	else:
+		gfx = Graphics.suggested()
 	load_file()
 	apply()
 
@@ -54,6 +59,10 @@ func load_file(path := FILE) -> void:
 	_check_volumes()
 	mouse = clampf(mouse, MOUSE_RANGE.x, MOUSE_RANGE.y)
 	level = clampi(level, 0, Levels.ALL.size() - 1)
+	gfx = Graphics.checked(gfx)
+	for id: Variant in best.keys():
+		if not id is int or id < 0 or id >= Levels.ALL.size() * 2 or not (best[id] is float) or not is_finite(best[id]) or best[id] <= 0.0:
+			best.erase(id)
 	for action: Variant in keys.keys():
 		if not DEFAULTS.has(action) or not keys[action] is int or not bindable(keys[action]):
 			keys.erase(action)
@@ -81,6 +90,9 @@ func apply() -> void:
 		Sfx.set_volume(id, volumes[id])
 	if fullscreen != is_full():
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED)
+	var sync := DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED
+	if DisplayServer.window_get_vsync_mode() != sync and persist: # the tests measure without
+		DisplayServer.window_set_vsync_mode(sync)
 	for action: String in DEFAULTS:
 		if InputMap.has_action(action):
 			InputMap.action_erase_events(action)
@@ -101,6 +113,25 @@ func _input(e: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		fullscreen = not fullscreen
 		save()
+
+# --- Best times ---
+
+## Alone and with others are different things: the second half is for co-op.
+static func _which(how_hard: int, together: bool) -> int:
+	return how_hard + (Levels.ALL.size() if together else 0)
+
+## The quickest anybody got out on this computer, or 0.
+func best_time(how_hard: int, together: bool) -> float:
+	return best.get(_which(how_hard, together), 0.0)
+
+## You got out in this time. True if that is the best yet.
+func got_out(how_hard: int, together: bool, secs: float) -> bool:
+	var had := best_time(how_hard, together)
+	if secs <= 0.0 or had > 0.0 and secs >= had:
+		return false
+	best[_which(how_hard, together)] = secs
+	save()
+	return true
 
 # --- Keys ---
 

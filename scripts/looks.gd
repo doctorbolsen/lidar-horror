@@ -191,5 +191,9 @@ static func environment() -> Environment:
 	e.volumetric_fog_ambient_inject = 0.0
 	e.volumetric_fog_length = 40.0
 	e.volumetric_fog_sky_affect = 0.0
+	# Used instead of the haze when that is off: it takes away as much with distance
+	e.fog_light_color = Color.BLACK
+	e.fog_density = e.volumetric_fog_density
+	e.fog_sky_affect = 0.0
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED # the night sky must not shine indoors
 	return e

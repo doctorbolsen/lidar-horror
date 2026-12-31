@@ -47,16 +47,26 @@ static func run(t: Node) -> void:
 	click(t)
 	t.check(Settings.tips != was, "a click throws the breaker")
 	Settings.tips = was
+	# The quality has three plates to press
+	o._go(OptionsUI.Page.GRAPHICS)
+	_fits(t, g, o.size)
+	await point(t, o._preset(0, 0).get_center())
+	click(t)
+	t.check(Graphics.preset(Settings.gfx) == 0, "a click on LOW")
+	await point(t, o._preset(0, 2).get_center())
+	click(t)
+	t.check(Graphics.preset(Settings.gfx) == 2, "and on HIGH")
+	o._go(OptionsUI.Page.OPTIONS)
 	# More channels go on a page of their own
 	var had := o.channels
 	o.channels = [["master", "Master"], ["a", "A"], ["b", "B"], ["c", "C"], ["d", "D"], ["e", "E"], ["f", "F"]]
 	_fits(t, g, o.size)
-	await point(t, o._row(1).get_center())
+	await point(t, o._row(2).get_center())
 	click(t)
 	t.check(o.page == OptionsUI.Page.SOUND and o.rows() == 8, "several channels get a page")
 	_fits(t, g, o.size)
 	t.press(KEY_ESCAPE)
-	t.check(o.page == OptionsUI.Page.OPTIONS and o.choice == 1, "and Esc comes back from it")
+	t.check(o.page == OptionsUI.Page.OPTIONS and o.choice == 2, "and Esc comes back from it")
 	o.channels = had
 	for i in o.rows():
 		if o._line(i) == "controls":

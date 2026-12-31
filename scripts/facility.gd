@@ -1635,7 +1635,7 @@ func _red_light(p: Vector3) -> void:
 	lamp.light_color = red
 	lamp.light_energy = 6.5
 	lamp.light_volumetric_fog_energy = 2.0
-	lamp.light_size = 0.25
+	Graphics.soft(lamp, 0.25)
 	lamp.spot_range = 11.0
 	lamp.spot_angle = 60.0
 	lamp.shadow_enabled = true

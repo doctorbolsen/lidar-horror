@@ -2,7 +2,7 @@ class_name OptionsUI
 extends Control
 ## The options, and the controls with their keys. Opened from the title and the pause menu.
 
-enum Page { NONE, OPTIONS, CONTROLS, SOUND }
+enum Page { NONE, OPTIONS, CONTROLS, SOUND, GRAPHICS }
 
 const GROUPS := [["MOVING", 7], ["TOOLS", 11]] ## heading, and how many of ACTIONS go under it
 const ACTIONS := [
@@ -11,6 +11,10 @@ const ACTIONS := [
 	["tool_lidar", "Lidar"], ["tool_radar", "Radar"], ["tool_flash", "Emergency bypass board"], ["tool_tracker", "Tracker", "once found"], ["tool_pinger", "Pinger", "co-op"], ["tool_swap", "Next tool"],
 	["use_tool", "Use tool", "hold"], ["crank", "Crank lidar or bypass", "hold, noisy"], ["smack", "Beat ice off a tool", "hold, loud"], ["spread_up", "Wider beam"], ["spread_down", "Narrower beam"],
 ]
+
+## The lines of the graphics page that are on or off, and those of Settings.gfx.
+const SWITCHES := [["soft", "Soft shadows"], ["haze", "Haze"], ["shading", "Corner shading"], ["mirrors", "Puddle reflections"]]
+const PRESET := Vector2(104, 28) ## LOW, MEDIUM and HIGH
 
 const ROW := Vector2(560, 36) ## a line of the options
 const SET := 224.0 ## where what you set begins, along a line
@@ -37,8 +41,10 @@ func lines() -> Array:
 		var out := channels.map(func(c: Array) -> Array: return ["volume:" + c[0], c[1], ""])
 		out.append(["back", "Back", ""])
 		return out
+	if page == Page.GRAPHICS:
+		return [["quality", "Quality", ""], ["scale", "Resolution", ""]] + SWITCHES.map(func(s: Array) -> Array: return ["gfx:" + s[0], s[1], ""]) + [["vsync", "V-sync", ""], ["back", "Back", ""]]
 	var sound: Array = ["sound", "Sound", ""] if channels.size() > 1 else ["volume:master", "Master volume", ""]
-	return [["fullscreen", "Fullscreen", "[F11]"], sound, ["mouse", "Mouse sensitivity", ""],
+	return [["fullscreen", "Fullscreen", "[F11]"], ["graphics", "Graphics", ""], sound, ["mouse", "Mouse sensitivity", ""],
 		["tips", "Equipment cards", "At the start of a run"], ["controls", "Controls", ""], ["back", "Back", ""]]
 
 func _line(i: int) -> String:
@@ -48,6 +54,8 @@ func _line(i: int) -> String:
 func level(id: String) -> float:
 	if id == "mouse":
 		return inverse_lerp(Settings.MOUSE_RANGE.x, Settings.MOUSE_RANGE.y, Settings.mouse)
+	if id == "scale":
+		return inverse_lerp(Graphics.LEAST, 1.0, Settings.gfx.scale)
 	var all: Variant = Settings.get("volumes")
 	return all.get(id.get_slice(":", 1), 1.0) if all is Dictionary else Settings.get("volume")
 
@@ -56,14 +64,24 @@ func set_level(id: String, v: float) -> void:
 	if id == "mouse":
 		Settings.mouse = snappedf(lerpf(Settings.MOUSE_RANGE.x, Settings.MOUSE_RANGE.y, v), 0.05)
 		return
+	if id == "scale":
+		Settings.gfx.scale = snappedf(lerpf(Graphics.LEAST, 1.0, v), 0.01)
+		return
 	var all: Variant = Settings.get("volumes")
 	if all is Dictionary:
 		all[id.get_slice(":", 1)] = snappedf(v, 0.01)
 	elif id == "volume:master":
 		Settings.set("volume", snappedf(v, 0.01))
 
+## The breakers: on or off.
+static func switches(id: String) -> bool:
+	return id in ["fullscreen", "tips", "vsync"] or id.begins_with("gfx:")
+
+static func is_on(id: String) -> bool:
+	return Settings.gfx[id.get_slice(":", 1)] if id.begins_with("gfx:") else Settings.get(id)
+
 static func slides(id: String) -> bool:
-	return id == "mouse" or id.begins_with("volume:")
+	return id in ["mouse", "scale"] or id.begins_with("volume:")
 
 func open(p: Page) -> void:
 	root = p
@@ -83,8 +101,8 @@ func _go(p: Page) -> void:
 	var from := page
 	page = p
 	choice = 0
-	if p == Page.OPTIONS and from in [Page.CONTROLS, Page.SOUND]:
-		choice = 4 if from == Page.CONTROLS else 1
+	if p == Page.OPTIONS and from in [Page.CONTROLS, Page.SOUND, Page.GRAPHICS]:
+		choice = {Page.CONTROLS: 5, Page.SOUND: 2, Page.GRAPHICS: 1}[from]
 	note = ""
 	taking = ""
 	_mouse = MenuRows.pointer
@@ -188,7 +206,11 @@ func _unhandled_input(e: InputEvent) -> void:
 		for i in rows():
 			if _row(i).has_point(_mouse):
 				choice = i
-				if slides(_line(i)):
+				if _line(i) == "quality":
+					for q in Graphics.NAMES.size():
+						if _preset(i, q).has_point(_mouse):
+							set_quality(q)
+				elif slides(_line(i)):
 					dragging = _track(i).grow_individual(14, 19, 14, 19).has_point(_mouse)
 					if dragging:
 						_slide_to(_mouse.x)
@@ -224,13 +246,27 @@ func _sideways(x: int) -> void:
 			set_level(id, snappedf(level(id) + x * 0.05, 0.05))
 		Settings.save()
 		MenuRows.tick(self)
-	elif id in ["fullscreen", "tips"]:
+	elif id == "quality":
+		var now := Graphics.preset(Settings.gfx)
+		set_quality(clampi(now + x, 0, Graphics.NAMES.size() - 1) if now >= 0 else (0 if x < 0 else Graphics.NAMES.size() - 1))
+	elif switches(id):
 		choose()
 
 func _slide_to(x: float) -> void:
 	var t := _track(choice)
 	set_level(_line(choice), (x - t.position.x) / t.size.x)
 	Settings.apply()
+	if _line(choice) == "scale":
+		game.graphics.apply()
+
+func set_quality(q: int) -> void:
+	Settings.gfx = Graphics.PRESETS[q].duplicate()
+	Settings.save()
+	MenuRows.tick(self)
+
+func _preset(i: int, q: int) -> Rect2:
+	var r := _row(i)
+	return Rect2(r.position + Vector2(SET + q * (PRESET.x + Style.GAP), (r.size.y - PRESET.y) / 2), PRESET)
 
 func choose() -> void:
 	MenuRows.tick(self, "key")
@@ -246,12 +282,16 @@ func choose() -> void:
 			back()
 		return
 	match _line(choice):
-		"fullscreen":
-			Settings.fullscreen = not Settings.fullscreen
+		"quality": # round to the next
+			set_quality((Graphics.preset(Settings.gfx) + 1) % Graphics.NAMES.size())
+		var id when switches(id):
+			if id.begins_with("gfx:"):
+				Settings.gfx[id.get_slice(":", 1)] = not is_on(id)
+			else:
+				Settings.set(id, not is_on(id))
 			Settings.save()
-		"tips":
-			Settings.tips = not Settings.tips
-			Settings.save()
+		"graphics":
+			_go(Page.GRAPHICS)
 		"sound":
 			_go(Page.SOUND)
 		"controls":
@@ -263,8 +303,10 @@ func _draw() -> void:
 	if page == Page.NONE:
 		return
 	var on := _sheet()
-	MenuRows.door(self, size, on, ["", "OPTIONS", "CONTROLS", "SOUND"][page])
+	MenuRows.door(self, size, on, ["", "OPTIONS", "CONTROLS", "SOUND", "GRAPHICS"][page], 0.3 if page == Page.GRAPHICS else 0.72) # to see what changes
 	if page != Page.CONTROLS:
+		if page == Page.GRAPHICS: # what it comes to
+			MenuRows.words(self, Vector2(on.end.x - Style.PAD - 74, on.position.y + Style.PAD + 34), "%3d fps" % Engine.get_frames_per_second(), 20, MenuRows.PALE, Style.DIAL)
 		for i in rows():
 			_draw_option(i)
 		MenuRows.foot(self, on, ["Arrows or mouse to choose and change     [Enter] select     [Esc] back"])
@@ -301,9 +343,16 @@ func _draw_option(i: int) -> void:
 	var id: String = line[0]
 	var lit := i == choice
 	var middle := r.size.y / 2
-	MenuRows.row(self, r, line[1], lit, line[2], SET + 84 + Style.ASIDE if id in ["fullscreen", "tips"] else SET, 20)
-	if id in ["fullscreen", "tips"]:
-		Style.breaker(self, Rect2(r.position + Vector2(SET, middle - 13), Vector2(84, 26)), Settings.get(id), lit)
+	MenuRows.row(self, r, line[1], lit, line[2], SET + 84 + Style.ASIDE if switches(id) else SET, 20)
+	if id == "quality":
+		for q in Graphics.NAMES.size():
+			var plate := _preset(i, q)
+			var on := q == Graphics.preset(Settings.gfx)
+			Style.plate(self, plate, 0.30 if on else 0.9, q, on)
+			var wide := MenuRows.width(Graphics.NAMES[q], 17, Style.HEAD)
+			MenuRows.words(self, plate.position + Vector2((plate.size.x - wide) / 2, 20), Graphics.NAMES[q], 17, MenuRows.ink(on), Style.HEAD)
+	elif switches(id):
+		Style.breaker(self, Rect2(r.position + Vector2(SET, middle - 13), Vector2(84, 26)), is_on(id), lit)
 	elif slides(id):
 		Style.fader(self, _track(i), level(id), lit)
-		MenuRows.etched(self, r.position + Vector2(SET + 236 + Style.PAD, middle + 7), "%.2fx" % Settings.mouse if id == "mouse" else "%d%%" % roundi(level(id) * 100), 20, lit, Style.DIAL)
+		MenuRows.etched(self, r.position + Vector2(SET + 236 + Style.PAD, middle + 7), "%.2fx" % Settings.mouse if id == "mouse" else "%d%%" % roundi((Settings.gfx.scale if id == "scale" else level(id)) * 100), 20, lit, Style.DIAL)

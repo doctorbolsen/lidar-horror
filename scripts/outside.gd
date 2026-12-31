@@ -10,6 +10,7 @@ extends Node3D
 const LAYER := 16 ## the moon only shines on things out here
 const TUNNEL := 5.0
 const FAR := 150.0
+const PATCH := 30.0 ## the trees are drawn by the patch, so those behind you are left out
 
 static var _ground: ArrayMesh
 static var _trees: Array[ArrayMesh] = []
@@ -250,17 +251,22 @@ func _forest() -> void:
 		var x := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(size, size * rng.randf_range(0.9, 1.15), size)), Vector3(p.x, height(p.x, p.y) - 0.1, p.y))
 		spots[rng.randi() % 5].append(x)
 	for i in 5:
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = _trees[i]
-		mm.instance_count = spots[i].size()
-		for j in spots[i].size():
-			mm.set_instance_transform(j, spots[i][j])
-		var m := MultiMeshInstance3D.new()
-		m.multimesh = mm
-		m.material_override = bark
-		m.layers = LAYER
-		add_child(m)
+		var patches := {}
+		for x: Transform3D in spots[i]:
+			patches.get_or_add(Vector2i((Vector2(x.origin.x, x.origin.z) / PATCH).floor()), []).append(x)
+		for patch: Array in patches.values():
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = _trees[i]
+			mm.instance_count = patch.size()
+			for j in patch.size():
+				mm.set_instance_transform(j, patch[j])
+			var m := MultiMeshInstance3D.new()
+			m.multimesh = mm
+			m.material_override = bark
+			m.layers = LAYER
+			m.extra_cull_margin = 0.5 # they sway
+			add_child(m)
 
 ## Route markers: poles leading off into the trees.
 func _markers() -> void:

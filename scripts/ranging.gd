@@ -502,7 +502,7 @@ func _make_light() -> void:
 	_light.spot_angle = 82.0
 	_light.spot_angle_attenuation = 0.5
 	_light.spot_attenuation = 0.9
-	_light.light_size = 0.5
+	Graphics.soft(_light, 0.5)
 	_light.light_specular = 0.3
 	_light.light_volumetric_fog_energy = 0.7
 	_light.shadow_enabled = true

@@ -28,3 +28,6 @@ const ALL: Array[Dictionary] = [
 		panels = 5, lone_path = 28.0, offices = 2, speakers = 4, doors = 10, airlocks = 3, tunnels = 6, batteries = 13, machines = 4,
 		threat = 1.0, hearing = 1.0, echo = 1.0, speed = 1.0, warning = 1.0, mercy = 1.0, grace = 1.0, rounds = true},
 ]
+
+static func clock(secs: float) -> String:
+	return "%d:%02d" % [int(secs) / 60, int(secs) % 60]

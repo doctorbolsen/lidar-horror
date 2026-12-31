@@ -18,7 +18,7 @@ func _ready() -> void:
 
 func _process(_dt: float) -> void:
 	var eye := get_parent().get_viewport().get_camera_3d()
-	var wanted := eye != null and facility.lit_near(eye.global_position) and facility.puddles.any(
+	var wanted: bool = Settings.gfx.mirrors and eye != null and facility.lit_near(eye.global_position) and facility.puddles.any(
 		func(p: Vector3) -> bool: return Vector2(p.x - eye.global_position.x, p.y - eye.global_position.z).length() < 16.0)
 	render_target_update_mode = SubViewport.UPDATE_ALWAYS if wanted else SubViewport.UPDATE_DISABLED
 	facility.puddle_mat.set_shader_parameter("mirror_on", 1.0 if wanted else 0.0)

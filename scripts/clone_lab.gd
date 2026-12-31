@@ -214,7 +214,7 @@ func _ready() -> void:
 	_light.light_color = Color(0.90, 0.84, 0.50)
 	_light.omni_range = 6.0
 	_light.omni_attenuation = 1.3
-	_light.light_size = 0.3
+	Graphics.soft(_light, 0.3)
 	_light.light_specular = 0.0 # it is outside the glass, and would show in it
 	_light.light_volumetric_fog_energy = 0.8
 	_light.shadow_enabled = true # or it would shine through the walls

@@ -71,7 +71,6 @@ func sync() -> void:
 	age = 0.0
 	choice = 0
 	picking = false
-	music.play()
 	backdrop = Node3D.new()
 	game.add_child(backdrop)
 	outside = Outside.new()
@@ -95,6 +94,10 @@ func sync() -> void:
 func _process(dt: float) -> void:
 	if backdrop == null:
 		return
+	if game.warning.visible: # nothing begins until that has been read
+		return
+	if not music.playing:
+		music.play()
 	age += dt
 	letters.position = Vector2(MenuRows.left(size), size.y * 0.10)
 	var beat := fmod(age, CYCLE)
@@ -135,7 +138,11 @@ func items() -> Array:
 	return Levels.NAMES + [BACK] if picking else ITEMS
 
 func notes() -> Array:
-	return Levels.NOTES + [""] if picking else NOTES
+	if not picking:
+		return NOTES
+	return range(Levels.NOTES.size()).map(func(i: int) -> String:
+		var best := Settings.best_time(i, false)
+		return Levels.NOTES[i] + ("     best " + Levels.clock(best) if best > 0.0 else "")) + [""]
 
 func _pick(on: bool) -> void:
 	picking = on

@@ -178,6 +178,31 @@ func _survey(p: Vector2, start: Vector2i) -> void:
 		for n: Vector2i in fac.diagonals.get(c, []):
 			seen[_id(n)] = true
 
+## Whether the shadow of something here could fall on anything in view: light goes
+## through openings only, and no lamp throws a shadow further than so many cells.
+func shadow_seen(at: Vector3, steps := 4) -> bool:
+	var c := fac.cell_of(at)
+	if everything or _holes.is_empty() or _room(c) == -9:
+		return true
+	var been := {c: true}
+	var edge: Array[Vector2i] = [c]
+	for n in steps + 1:
+		var next: Array[Vector2i] = []
+		for a in edge:
+			if seen.has(_id(a)):
+				return true
+			var holes := _holes[(a.y + 1) * (Facility.GW + 2) + a.x + 1]
+			var ways: Array = fac.diagonals.get(a, []).duplicate()
+			for i in 4:
+				if holes & (1 << i):
+					ways.append(a + Facility.DIRS[i])
+			for b: Vector2i in ways:
+				if not been.has(b):
+					been[b] = true
+					next.append(b)
+		edge = next
+	return false
+
 func _find_holes() -> void:
 	for y in range(-1, Facility.GH + 1):
 		for x in range(-1, Facility.GW + 1):

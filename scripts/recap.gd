@@ -203,15 +203,17 @@ func colour(id: int) -> Color:
 	return FRIENDS[(p.number if p else 0) % FRIENDS.size()]
 
 func _write_stats(fac: Facility) -> void:
-	var secs := int(game.run_time)
+	var best := Settings.best_time(game.level, game.together)
 	var hacked := panels.filter(func(p: Dictionary) -> bool: return p.dead and not p.smashed).size()
 	var smashed := panels.filter(func(p: Dictionary) -> bool: return p.smashed).size()
 	stats = [
-		["TIME INSIDE", "%d:%02d" % [secs / 60, secs % 60]],
+		["TIME INSIDE", Levels.clock(game.run_time)],
 		["READINGS", _grouped(log.beams)],
 		["BUILDING MAPPED", "%d%%" % roundi(share * 100.0)],
 		["PANELS", "%d of %d down" % [hacked + smashed, panels.size()]],
 	]
+	if best > 0.0:
+		stats.insert(1, ["", "new best" if game.new_best else "best " + Levels.clock(best)])
 	if smashed > 0:
 		stats.append(["", "%d smashed" % smashed])
 	if log.closest < INF:

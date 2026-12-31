@@ -16,8 +16,18 @@ F11 switches full screen on and off. The options menu has that too, with a volum
 for each kind of sound, mouse sensitivity, equipment cards and every key. What you choose is kept in `settings.cfg`,
 in the game's own folder of saved files.
 
-Warning: red lights pulse in the opening scene, and the emergency bypass board makes
-them flash for several seconds.
+If it does not run smoothly, open Options, then Graphics. LOW takes less than half the
+work of HIGH where it is needed most, in the red alarm light, and you can make out as
+much. Below the three presets are the separate settings, and the frame rate is in the
+corner. A computer without a graphics card of its own begins on LOW.
+
+Your best time for each difficulty is kept too, with one of its own for co-op. It counts
+if you get out yourself and never used god mode in that run.
+
+**Warning:** this game has flashing red lights, which may cause seizures in people with
+photosensitive epilepsy, and sudden loud noises, jumpscares and blood. Red lights pulse in
+the opening scene, and the emergency bypass board makes them flash for several seconds.
+The game says so too each time it starts.
 
 ## Working on it
 
@@ -227,7 +237,9 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/game.gd`: menus, networking, winning and losing
 - `scripts/title.gd`, `scripts/intro.gd`: the title screen and the opening scene
 - `scripts/research.gd`, `shaders/eyepiece.gdshader`: the device room the scene starts in, the radar and lidar you hold, and the eyepiece that shows the dots
-- `scripts/settings.gd`: saved options, the volume channels and the default keys
+- `scripts/settings.gd`: saved options and best times, the volume channels and the default keys
+- `scripts/graphics.gd`: the graphics presets, and what is left out because nobody could see it
+- `scripts/warning_ui.gd`: the warning when the game starts
 - `scripts/sfx.gd`: playing sounds, and which volume channel each one is on
 - `scripts/cues.gd`, `scripts/lock_sign.gd`: what the building does and shows when something changes, in place of messages
 - `scripts/options_ui.gd`, `scripts/pause_ui.gd`, `scripts/tips_ui.gd`: options and controls, the pause menu, the cards about each tool
