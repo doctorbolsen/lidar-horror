@@ -58,6 +58,12 @@ def show(a):
                 LEVELS[lv], len(runs), clean, 100 * clean / len(runs), caught[len(runs) // 2], caught[len(runs) // 4], caught[3 * len(runs) // 4],
                 mins[len(runs) // 2], mins[len(runs) // 4], mins[3 * len(runs) // 4], met[len(runs) // 2], met[len(runs) // 4], met[3 * len(runs) // 4],
                 sum(run[-1]["unfinished"] for run in runs)))
+            every = [[r for r in run] for run in runs]
+            long = sorted(run[-1].get("quiet", 0) for run in runs)
+            share = lambda key: spread(every, lambda rs: 100 * sum(r.get(key, 0) for r in rs) / max(1, sum(r["caught"] for r in rs)))
+            print("  of %d catches, unheard %% %s, sudden %% %s; longest it stayed away %.0f s (%.0f-%.0f); breath held %.1f%% of the time" % (
+                sum(caught), share("unheard"), share("sudden"), long[len(runs) // 2], long[len(runs) // 4], long[3 * len(runs) // 4],
+                100 * sum(r.get("held", 0) for x in every for r in x) / sum(r["secs"] for x in every for r in x)))
             print("  lost   min  threat  %-18s%-18s%-18s%-18s%-18s%-18s%s" % ("<10 m %", "<20 m %", "path <10 %", "path <20 %", "chases/10 min", "catches/10 min", "hears/10 min"))
             for lost in list(range(5)) + ["all"]:
                 part = [[r for r in run if lost in ("all", r["lost"])] for run in runs]

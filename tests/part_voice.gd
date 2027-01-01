@@ -75,6 +75,8 @@ static func _cues(t: Node) -> void:
 		t.check(t._playing(sounds[kind]), "%s can be heard failing" % kind)
 	for i in range(1, f.panels.size()):
 		g.report_hack(i, true)
+	t.check(g.hush > 0.0 and t._playing("power_down"), "the power is heard to go")
+	await t.until(func() -> bool: return g.escaping, 9.0)
 	t.check(g.escaping and t._playing("hatch_groan") and lit.call() == 0, "the hatch is heard to open")
 	t.check(g.message == "", "and nothing was said in words")
 	# Out of the world's hearing, whatever the sliders say

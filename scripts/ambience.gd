@@ -15,7 +15,7 @@ const SOUNDS := [
 ]
 
 func _process(dt: float) -> void:
-	if game.state != Game.State.PLAY or game.kill_clock >= 0.0:
+	if game.state != Game.State.PLAY or game.kill_clock >= 0.0 or game.hush > 0.0:
 		return
 	timer -= dt
 	if timer <= 0.0:

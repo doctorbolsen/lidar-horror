@@ -19,7 +19,8 @@ const CROUCHING := 1
 const CRANKING := 2
 const USING := 4
 const BUSY := 8 ## at a panel
-const TOOL := 16 ## times the tool
+const TOOL := 16 ## times the tool, which is under 8
+const HOLDING := 128 ## their breath
 
 var who: Player
 var number := 0 ## 0 to 3
@@ -220,7 +221,7 @@ func _aim(id: String, turn: Basis) -> void:
 func _pose() -> void:
 	var walk := moving * (1.0 - run)
 	var wave := phase * TAU
-	var breath := sin(clock * lerpf(1.5, 3.4, run))
+	var breath := 1.6 if who.holding else sin(clock * lerpf(1.5, 3.4, run)) # a chestful, and not a stir
 	var lying := limp if hold != Hold.CAUGHT else 0.0
 	var idle := (1.0 - moving) * (1.0 - limp)
 	var shift := sin(clock * 0.43) * idle * (1.0 - crouch) # weight from foot to foot
@@ -469,38 +470,38 @@ func _frame(way: Vector3, hinge: Vector3) -> Basis:
 
 # --- The end of them ---
 
+## Seized for a moment, and then thrown onto the floor, as they see it themselves in
+## Game._play_kill. It comes down on top of them.
 func _hang(dt: float) -> void:
 	held_for += dt
 	var m := who.game.monster
-	var k := m.body.kill
-	if (k < 0.0 and held_for > 0.35) or held_for > Tuning.KILL_TIME + 0.3 or who.game.kill_clock > Tuning.KILL_TIME:
-		_let_fall()
+	if who.local: # you see your own end from the inside, and this is what you leave behind
+		if held_for > 0.35 and m.body.kill < 0.0 or held_for > Tuning.KILL_TIME + 0.3 or who.game.kill_clock > Tuning.KILL_TIME:
+			_let_fall(-global_basis.z, 0.55)
 		return
-	k = maxf(k, 0.0)
-	limp = smoothstep(Tuning.KILL_BITE - 0.05, Tuning.KILL_BITE + 0.35, k)
-	var ahead := -m.global_basis.z
-	var maw := m.body.maw()
-	var drawn := smoothstep(0.08, Tuning.KILL_SCREAM, k)
-	var strike := smoothstep(Tuning.KILL_BITE - 0.09, Tuning.KILL_BITE, k)
-	var head := maw.origin + ahead * lerpf(lerpf(1.0, 0.62, drawn), 0.24, strike)
-	head.y = lerpf(who.global_position.y + 1.6, maw.origin.y - 0.10 - 0.12 * strike, drawn)
-	head += Vector3(sin(k * 47.0), sin(k * 39.0 + 1.0), sin(k * 43.0 + 2.0)) * 0.018 * (1.0 - limp)
-	var turned := Basis.looking_at(-ahead) * Basis(Vector3.UP, 0.18 * sin(k * 6.0))
-	var want := Transform3D(turned, head - Vector3(0, 1.62 * SCALES[number], 0))
-	global_transform = global_transform.interpolate_with(want, 1.0 - exp(-lerpf(14.0, 40.0, drawn) * dt))
+	if held_for < 0.05:
+		return
+	_let_fall((who.global_position - m.global_position) * Vector3(1, 0, 1), Tuning.KILL_SLAM - 0.05)
+	m.body.seize(_fall_to * Vector3(0, 0, -0.55), who.game.hunted < Tuning.KILL_HUNTED, m.body.kill_side)
+	Sfx.play_at("kill_slam", who.game.world, _fall_to.origin + Vector3.UP * 0.3, 2.0, 45.0)
+	var t := create_tween()
+	t.tween_interval(KillScene.strike(m.body.kill_slow))
+	t.tween_callback(func() -> void: Sfx.play_at("kill_strike", who.game.world, _fall_to.origin + Vector3.UP * 0.3, 2.0, 45.0))
 
-func _let_fall() -> void:
+## Down where there is room for them, this way if possible.
+func _let_fall(away: Vector3, over: float) -> void:
+	_fall_time = over
 	hold = Hold.FALLING
 	held_for = 0.0
 	limp = 0.0
 	visible = true
-	# Down where there is room for them, the head end first
 	var space := get_world_3d().direct_space_state
 	var at := who.global_position * Vector3(1, 0, 1)
-	var facing := global_rotation.y
+	var first := atan2(-away.x, -away.z) # the head end goes first
+	var facing := first
 	var best := -1.0
 	for i in 8:
-		var yaw := global_rotation.y + i * TAU / 8.0
+		var yaw := first + i * TAU / 8.0
 		var way := Basis(Vector3.UP, yaw) * Vector3.FORWARD
 		var room := 9.0
 		for end: float in [1.15, -1.0]:
@@ -509,15 +510,18 @@ func _let_fall() -> void:
 		if room > best + 0.05 or best < 0.0 and i == 0:
 			best = room
 			facing = yaw
+		if best > -0.02: # nothing in the way
+			break
 	_fall_from = global_transform
 	_fall_to = Transform3D(Basis(Vector3.UP, facing), at)
 
 var _fall_from := Transform3D()
 var _fall_to := Transform3D()
+var _fall_time := 0.55 ## seconds it takes them
 
 func _fall(dt: float) -> void:
 	held_for += dt
-	var t := clampf(held_for / 0.55, 0.0, 1.0)
+	var t := clampf(held_for / _fall_time, 0.0, 1.0)
 	limp = smoothstep(0.0, 0.9, t)
 	var way := _fall_from.interpolate_with(_fall_to, smoothstep(0.0, 1.0, t))
 	way.origin.y = lerpf(_fall_from.origin.y, _fall_to.origin.y, t * t)

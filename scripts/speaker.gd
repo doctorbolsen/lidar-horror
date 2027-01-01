@@ -41,6 +41,12 @@ func _process(dt: float) -> void:
 		if surge <= 0.0 and not on:
 			player.stop()
 
+## The power is gone.
+func cut() -> void:
+	set_on(false)
+	surge = 0.0
+	player.stop()
+
 ## It has had enough of this one.
 func unbearable() -> bool:
 	return on and blaring > Tuning.SPEAKER_PATIENCE

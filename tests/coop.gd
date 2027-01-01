@@ -100,7 +100,9 @@ func _host() -> void:
 			g.player.lidar._fire()
 	for p in f.panels:
 		g.report_hack(p.index, true)
-	await wait(2.0)
+	check(g.hush > 0.0, "everything goes dark")
+	await wait(Tuning.HUSH_TIME + 1.0)
+	check(g.escaping, "and the alarm follows")
 	g.player.global_position = f.cell_pos(f.exit_cell) + Vector3(0, 0, 2.5 + Tuning.WAY_OUT)
 	await wait(1.0)
 	await wait(2.5) # those watching have to find somebody else
@@ -170,6 +172,7 @@ func _guest() -> void:
 		await _watch()
 	check(g.tracker_uses == 2 and g.tracker_holder == 0 and g.tracker != null, "the tracker was used once, and dropped")
 	check(await until(func() -> bool: return g.state == Game.State.WON, 20.0), "sees the win")
+	check(_ending == ["dark", "lamps", "alarm"], "went through the same ending %s" % [_ending])
 	_check_map()
 	check(await until(func() -> bool: return g.state == Game.State.PLAY and g.player.alive, 6.0), "in the next run")
 	check(g.watched == null and g.kill_clock < 0.0 and g.recap.clock < 0.0 and g.record.others.size() < 3 and g.player.lidar.count < 50, "with your own eyes and an empty map")
@@ -217,3 +220,12 @@ func _check_map() -> void:
 func _snap(id: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(OS.get_cmdline_user_args()[1].path_join(id + ".png"))
+
+var _ending: Array[String] = [] ## what the end of the first run was like here
+
+func _process(_dt: float) -> void:
+	if g == null or g.state != Game.State.PLAY or g.world == null:
+		return
+	var now := "alarm" if g.escaping and g.facility.lights_on else ("lamps" if g.hush > 0.0 and g.facility.lights_on else ("dark" if g.hush > 0.0 else ""))
+	if now != "" and now not in _ending:
+		_ending.append(now)

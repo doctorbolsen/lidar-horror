@@ -51,7 +51,7 @@ static func _alone(t) -> void:
 	await t.until(func() -> bool: return g.kill_clock < 0.0, 4.0)
 	g.god = false
 	g.carried = {}
-	t.check(g.clone_prompt() == "", "alone, the machine offers nothing")
+	t.check("PUT" not in g.clone_prompt(), "alone, there is nobody to put in") # part_sample has the rest
 	g.request_clone()
 	g.request_remains(1)
 	t.check(g.in_tank == 0 and g.carried.is_empty(), "and asking anyway does nothing")
@@ -168,6 +168,7 @@ static func _tank(t) -> void:
 	a.safe = Tuning.CLONE_SAFE
 	t.check(m.look() == null and m._sense(0.0) == null, "for a few seconds it does not find them")
 	await t.until(func() -> bool: return a.safe <= 0.0, 8.0)
+	m._told[a] = [9.0, 0.0] # they have heard it by now
 	t.check(m.look() == a, "and then it does")
 	# Again takes longer
 	await fell(t, a)

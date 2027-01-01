@@ -27,6 +27,7 @@ static func _when(t: Node) -> void:
 			t.check(not early and g.panels_left == 1 and g.raining == (lv > 0) and (g.facility.deluge != null) == (lv > 0), "%s, panels %s: %s with one left" % [["easy", "medium", "hard"][lv], "smashed" if smashed else "hacked", "the sprinklers come on" if lv else "no sprinklers"])
 		if lv > 0:
 			g.report_hack(g.facility.panels.size() - 1, true)
+			g.end_hush()
 			var was := g.rain_age
 			await t.frames(20)
 			t.check(g.escaping and g.raining and g.rain_age > was, "and they stay on for the escape")

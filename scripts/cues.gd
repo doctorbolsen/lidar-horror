@@ -36,15 +36,47 @@ func panel_down() -> void:
 	Sfx.play("power_dip", -7.0)
 	game.facility.flicker()
 
-## The hatch, from the other end of the building.
-func lifted() -> void:
+# The hush between the last panel and the alarm: see Tuning.HUSH_TIME.
+
+const DROPS: Array[float] = [0.9, 1.2, 1.6, 2.15, 2.8, 3.7, 4.5] ## when the last of the water comes off the heads
+var _hushed := 0.0 ## seconds into it, a frame ago
+
+func hushed() -> void:
+	_hushed = 0.0
+	Sfx.play("breaker", -2.0, 0.7)
 	Sfx.play("power_down", 0.0, 0.6)
-	Sfx.play("hatch_groan", -9.0, 0.6)
+
+func hush_on(since: float) -> void:
+	var due := func(when: float) -> bool: return _hushed < when and since >= when
+	if game.raining:
+		for i in DROPS.size():
+			if due.call(DROPS[i]):
+				_drop("last_drop%d" % (i % 3 + 1), -3.0 - i * 0.8)
+	elif due.call(1.9): # nothing to drip: the ducts tick as they settle
+		_drop("creak2", -12.0)
+	if due.call(Tuning.HUSH_SCREAM):
+		Sfx.play("far_screech1", -5.0, 0.86)
+	if due.call(Tuning.HUSH_DARK):
+		Sfx.play("power_up", -5.0)
+	_hushed = since
+
+func _drop(id: String, db: float) -> void:
+	var from := game.player.cam.global_position + Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU) * randf_range(2.0, 5.5)
+	from.y = 0.1
+	Sfx.play_at(id, game.world, from, db, 22.0, randf_range(0.92, 1.08))
+
+## The hatch, from the other end of the building.
+func hatch() -> void:
+	Sfx.play("hatch_groan", -6.0, 0.6)
+
+func lifted() -> void:
+	Sfx.play("power_down", -2.0, 0.6)
+	game.jolt = maxf(game.jolt, 0.25)
 
 ## A lock that screams gets an answer.
 func answered() -> void:
 	_later(1.1, func() -> void:
-		if game.state == Game.State.PLAY and not game.escaping and game.monster.state != Monster.S.STUN:
+		if game.state == Game.State.PLAY and not game.lifted() and game.monster.state != Monster.S.STUN:
 			Sfx.play("far_screech2", -9.0))
 
 func broke(kind: String) -> void:

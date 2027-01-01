@@ -1350,6 +1350,8 @@ func _security_office(room: Room, index: int) -> void:
 ## A single area light in view slows the whole picture down, so the coolant bay,
 ## which has plenty else to draw, gets `cheap` ones.
 func _floor_strips(room: Room, color: Color, share: float, energy: float, cheap := false) -> void:
+	if strips.get_parent() == null:
+		add_child(strips)
 	var dead := StandardMaterial3D.new()
 	dead.albedo_color = Color(0.05, 0.06, 0.07)
 	var working := 0
@@ -1373,7 +1375,7 @@ func _floor_strips(room: Room, color: Color, share: float, energy: float, cheap 
 				# Most strips burnt out long ago; at least one still works.
 				var works := bits.size() == 1 and (working == 0 or randf() < share)
 				for bit: Array in bits:
-					Props.mesh(self, foot + line * bit[0], line * bit[1] + out.abs() * 0.03 + Vector3.UP * 0.04, glow if works else dead).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					Props.mesh(strips if works else self, foot + line * bit[0], line * bit[1] + out.abs() * 0.03 + Vector3.UP * 0.04, glow if works else dead).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				if not works:
 					continue
 				working += 1
@@ -1388,7 +1390,7 @@ func _floor_strips(room: Room, color: Color, share: float, energy: float, cheap 
 					fan.distance_fade_enabled = true
 					fan.distance_fade_begin = 22.0
 					fan.distance_fade_length = 6.0
-					add_child(fan)
+					strips.add_child(fan)
 					fan.position = foot - out * 0.03
 					fan.basis = Basis.looking_at(-out)
 					continue
@@ -1413,7 +1415,7 @@ func _floor_strips(room: Room, color: Color, share: float, energy: float, cheap 
 				l.distance_fade_begin = 14.0
 				l.distance_fade_length = 5.0
 				l.distance_fade_shadow = 40.0
-				add_child(l)
+				strips.add_child(l)
 				l.position = foot - out * 0.03 + line * (from + to) / 2
 				l.basis = Basis.looking_at(-out)
 
@@ -1716,7 +1718,7 @@ func set_red_lights(on: bool) -> void:
 ## quicker red strobing than that can set off seizures.
 func overload(time: float) -> void:
 	surging = true
-	var t := create_tween()
+	var t := _flash()
 	var on := true
 	while time > 0.0:
 		var bit := minf(time, randf_range(0.22, 0.42) if on else randf_range(0.15, 0.26))
@@ -1729,7 +1731,7 @@ func overload(time: float) -> void:
 		set_red_lights(alarm))
 
 func _surge(on: bool) -> void:
-	if alarm:
+	if alarm or dark:
 		return
 	set_red_lights(on)
 	if on:
@@ -1737,31 +1739,124 @@ func _surge(on: bool) -> void:
 
 ## A split second of emergency light, then darkness again.
 func flicker() -> void:
-	if alarm or surging:
+	if alarm or surging or dark:
 		return
 	Sfx.play("flicker", -10.0)
-	var t := create_tween()
+	var t := _flash()
 	for step: Array in [[true, 0.1], [false, 0.07], [true, 0.22]]:
 		t.tween_callback(set_red_lights.bind(step[0]))
 		t.tween_interval(step[1])
 	t.tween_callback(func() -> void: set_red_lights(alarm))
 
+var dark := false ## the last panel has gone, and the alarm has not started yet
+var alarm_for := 0.0 ## seconds of alarm so far
+var strips := Node3D.new() ## the working floor strips, lamps and all
+var _flashing: Tween
+var _swung := false
+var _roll: Array[Array] = [] ## [what hangs under beacons, when it comes on], the first last
+var _hums: Array[Array] = [] ## [player, its loudness, its pitch, the tween that takes it down]
+var _phase := 0.0
+
+func _flash() -> Tween:
+	if _flashing:
+		_flashing.kill()
+	_flashing = create_tween()
+	return _flashing
+
+## Everything that runs on power stops, and the water with it. `from` is the last panel:
+## it will come back from there. See Tuning.HUSH_TIME.
+func black_out(from: Vector3) -> void:
+	dark = true
+	if _flashing:
+		_flashing.kill()
+	surging = false
+	set_red_lights(false)
+	_power(false)
+	var far := maxf(20.0, path_distance(from, cell_pos(exit_cell)))
+	for n: Node3D in beacons.get_children():
+		var lamp: Node3D = n if n is Light3D or n.get_child_count() == 0 else n.get_child(0)
+		var to := lamp.global_position * Vector3(1, 0, 1)
+		var d := maxf(path_distance(from, to), from.distance_to(to)) # nobody can walk to the ones over a pit
+		_roll.append([n, Tuning.HUSH_ROLL * pow(clampf(d / far, 0.0, 1.0), 0.6)]) # not so fast where you can see it
+		n.visible = false
+	_roll.sort_custom(func(a: Array, b: Array) -> bool: return a[1] > b[1])
+
+## The lamps come on again one by one, and each only once: nothing flashes.
+func roll(since: float) -> void:
+	if not dark or since < Tuning.HUSH_DARK:
+		return
+	if not lights_on:
+		set_red_lights(true)
+	var eye := get_viewport().get_camera_3d()
+	while not _roll.is_empty() and _roll[-1][1] <= since - Tuning.HUSH_DARK:
+		var n: Node3D = _roll.pop_back()[0]
+		n.visible = true
+		var at := (n.get_child(0) as Node3D).global_position if n.get_child_count() else n.global_position
+		if eye and at.distance_to(eye.global_position) < 26.0:
+			Sfx.play_at("lamp_strike", self, at, -1.0, 30.0, randf_range(0.8, 0.95))
+
+func _power(on: bool) -> void:
+	strips.visible = on
+	for b in boards:
+		b.power(on)
+	if deluge:
+		deluge.run(on)
+	if on:
+		for h in _hums:
+			h[3].kill()
+			h[0].stream_paused = false
+			h[0].volume_db = h[1]
+			h[0].pitch_scale = h[2]
+		_hums.clear()
+		return
+	for s in speakers:
+		s.cut()
+	for p: AudioStreamPlayer3D in find_children("*", "AudioStreamPlayer3D", true, false):
+		if p.playing and p.stream == Sfx.stream("hum", true):
+			var t := p.create_tween() # the machinery runs down
+			_hums.append([p, p.volume_db, p.pitch_scale, t])
+			t.tween_property(p, "pitch_scale", p.pitch_scale * 0.35, 1.5)
+			t.parallel().tween_property(p, "volume_db", -60.0, 1.5)
+			t.tween_callback(func() -> void: p.stream_paused = dark)
+
+## 0 to 1: how far the alarm has wound itself up.
+func wound_up() -> float:
+	return clampf(alarm_for / Tuning.ALARM_BUILD, 0.0, 1.0)
+
+## The sirens, and all of it at once.
 func open_exit() -> void:
-	outside.visible = true
 	alarm = true
+	dark = false
+	for r in _roll:
+		r[0].visible = true
+	_roll.clear()
+	_power(true)
 	set_red_lights(true)
+	swing_hatch()
+
+## True if that was it, and not done before.
+func swing_hatch() -> bool:
+	if _swung:
+		return false
+	_swung = true
+	outside.visible = true
 	# Spin the wheel, draw the rams, then swing the hatch out into the tunnel.
 	var t := create_tween()
 	t.tween_property(hatch_wheel, "rotation:z", TAU * 1.5, 0.9).set_trans(Tween.TRANS_QUAD)
 	t.parallel().tween_property(hatch_bolts, "scale", Vector3(0.86, 0.86, 1.0), 0.5).set_delay(0.4)
 	t.tween_property(door, "rotation:y", HATCH_OPEN, 2.0).set_trans(Tween.TRANS_QUAD)
+	return true
 
 func _process(dt: float) -> void:
 	if alarm: # beacons sweep, and a slow swell of red rolls through the building to the exit
-		var now := Time.get_ticks_msec() * 0.0021
+		alarm_for += dt
+		_phase += dt * lerpf(Tuning.ALARM_SWELL.x, Tuning.ALARM_SWELL.y, wound_up())
+		for s in speakers:
+			s.player.pitch_scale = lerpf(1.0, Tuning.ALARM_PITCH, wound_up())
+		var sweep := lerpf(Tuning.ALARM_SWEEP.x, Tuning.ALARM_SWEEP.y, wound_up())
 		for i in lamps.size():
-			lamps[i].rotation.y += dt * 0.7
-			var swell := 0.5 + 0.5 * sin(now - fills[i].position.z * 0.11)
+			lamps[i].rotation.y += dt * sweep
+			var swell := 0.5 + 0.5 * sin(_phase - fills[i].position.z * 0.11)
 			fills[i].light_energy = 0.22 + 0.62 * swell * swell
 
 # --- Broken secondary systems ---

@@ -64,12 +64,15 @@ func wanted() -> float:
 		return 0.0
 	var ear := _ear()
 	var past := ear.z - Facility.GH * Facility.CELL if ear != Vector3.INF else 0.0
+	if game.hush > 0.0: # the pipes have run dry
+		return 0.0
 	return smoothstep(0.0, FILL, game.rain_age) * (1.0 - smoothstep(0.0, OUTSIDE, past))
 
 func _process(dt: float) -> void:
 	var want := wanted()
 	# Quickly enough to follow, but never a step. Gone within two seconds of the end.
-	level = move_toward(level, want, dt * 0.5)
+	# But it stops short with the last panel, and comes back with the alarm.
+	level = move_toward(level, want, dt * (1.6 if game.lifted() and game.state == Game.State.PLAY else 0.5))
 	if level <= 0.0:
 		if _wash.playing:
 			_wash.stop()
@@ -105,8 +108,9 @@ func _process(dt: float) -> void:
 
 func _apply() -> void:
 	# In the echo test chamber nothing of it is left, like everything else in the world
-	var settled := SETTLED * smoothstep(SETTLE.x, SETTLE.y, game.rain_age)
-	var hush := 1.0 - maxf(game.quiet, game.stillness)
+	# and as hard as at first when the alarm turns it on again
+	var settled := SETTLED * smoothstep(SETTLE.x, SETTLE.y, game.facility.alarm_for if game.escaping else game.rain_age)
+	var hush := 1.0 - maxf(maxf(game.quiet, game.stillness), game.held_breath)
 	Sfx.rain_level(level * hush * db_to_linear(settled + _dip))
 	Sfx.mask(MASK * level)
 

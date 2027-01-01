@@ -277,10 +277,11 @@ static func _radar(t: Node) -> void:
 	t.press(KEY_E)
 	await t.frames(3)
 	t.check(p.has_radar() and p.tool == Player.Tool.RADAR and not r.on and r.echoes.is_empty() and not r._scope.visible, "and the last one out stops the projector")
+	p.look_at(Vector3(m.global_position.x, 0, m.global_position.z))
 	Input.action_press("use_tool")
-	await t.frames(60 * 7)
+	await t.frames(60 * 2)
 	Input.action_release("use_tool")
-	t.check(p.radar.contacts.any(func(c: Dictionary) -> bool: return c.pos.distance_to(m.global_position) < 2.5), "in your hands it works as ever")
+	t.check(p.radar.shows(m.global_position, 2.5) and p.radar.contacts.size() == marks, "in your hands it works as ever, on the scope")
 	# Caught with both in
 	g.request_dock(true)
 	g.request_dock(true, true)
@@ -327,6 +328,7 @@ static func _ends(t: Node) -> void:
 	t.check(g.facility.ranging.on, "in the next run it works again")
 	for panel in g.facility.panels:
 		g.report_hack(panel.index, true)
+	g.end_hush()
 	g.player.global_position = g.facility.cell_pos(g.facility.exit_cell) + Vector3(0, 0, 2.5 + Tuning.WAY_OUT)
 	await t.frames(5)
 	t.check(g.state == Game.State.WON and g.dock_holder == 0 and not g.facility.ranging.on and g.recap.log.points.size() > 100, "you can get out and leave it behind")

@@ -11,11 +11,11 @@ var door_timer := 0.0
 func _physics_process(dt: float) -> void:
 	if not multiplayer.is_server() or game.state != Game.State.PLAY:
 		return
-	if door_faults > 0:
+	if door_faults > 0 and game.hush <= 0.0:
 		door_timer -= dt
 		if door_timer <= 0.0:
 			_door_malfunction()
-	if game.escaping:
+	if game.lifted():
 		return
 	timer -= dt
 	if timer <= 0.0:

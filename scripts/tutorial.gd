@@ -15,12 +15,13 @@ const STEPS := [
 	["scan", "Hold {use_tool} to scan.", "Each dot is something solid. {spread_up} {spread_down} set the width."],
 	["crank", "Hold {crank} to wind the lidar.", "It runs down. Winding can be heard."],
 	["leave", "The blast door is open. Find it and go through.", ""],
-	["crouch", "Hold {crouch} and walk on.", "The occupant is blind. It clicks, and listens. Crouched, you are silent and harder to find."],
+	["crouch", "Hold {crouch} and walk on.", "The occupant is blind. It clicks, and listens. Crouched, you are quieter and harder to find."],
+	["breath", "Stop, and hold {breath}.", "You will hear it coming. By a wall, with your breath held, it can walk right past."],
 	["wall", "Walk into a wall.", "The noise gauge, bottom right, shows what can be heard."],
 	["sprint", "Hold {sprint} and run.", "Loud, and it tires you."],
 	["puddle", "Step into the puddle halfway along.", "Water is loud, even crouched. Go round."],
 	["battery", "Take the battery with {interact}.", "The radar is flat. Nothing else uses batteries."],
-	["radar", "Select the radar, {tool_radar}, and hold {use_tool} for a full turn.", "It marks anything with a pulse. {tool_lidar} is the lidar."],
+	["radar", "Select the radar, {tool_radar}, hold {use_tool}, and turn until the scope finds something.", "It only hears what you point it at. Whatever moves comes back bright. {tool_lidar} is the lidar."],
 	["office", "Go to the security office.", "The red mark was the occupant. It is in your way."],
 	["board", "Use the security board with {interact}.", ""],
 	["speaker", "Press [1] to switch on the far speaker.", "It goes to loud speakers."],
@@ -140,6 +141,7 @@ func _done() -> bool:
 		"crank": return p.lidar.charge >= 0.95
 		"leave": return f.cell_of(p.global_position).x >= 6
 		"crouch": return amount > 4.0
+		"breath": return amount > 2.5
 		"wall": return p.bump_cool > 0.0
 		"sprint": return amount > 5.0
 		"puddle": return since > 1.5 and f.in_puddle(p.global_position)
@@ -187,6 +189,8 @@ func _count(_dt: float, moved: float) -> void:
 			amount += p.lidar.next - _scanned
 		"crouch":
 			amount += moved if p.crouching else 0.0
+		"breath":
+			amount = p.held
 		"sprint":
 			amount += moved if p.velocity.length() > Tuning.WALK_SPEED + 0.6 else 0.0
 		"radar": # never leave anybody stuck with a flat one
@@ -196,7 +200,7 @@ var _scanned := 0
 var _hunting := false ## its head start in the escape is over
 
 func _entity_marked() -> bool:
-	return game.player.radar.contacts.any(func(c: Dictionary) -> bool: return c.label == "" and Vector2(c.pos.x - game.monster.global_position.x, c.pos.z - game.monster.global_position.z).length() < 4.0)
+	return game.player.radar.shows(game.monster.global_position, 4.0)
 
 func _gate(index: int) -> void:
 	game.move_door(index, false)

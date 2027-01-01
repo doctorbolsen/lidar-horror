@@ -9,7 +9,7 @@ out=$(mktemp -d)
 timeout 20 godot --headless --path . --quit-after 5 >"$out/compile" 2>&1
 if grep -E -A1 'SCRIPT ERROR|ERROR:' "$out/compile"; then echo "DOES NOT COMPILE"; exit 1; fi
 for who in host join join2; do
-	timeout 60 godot --headless --path . res://tests/coop.tscn -- $who >"$out/coop_$who" 2>&1 &
+	timeout 75 godot --headless --path . res://tests/coop.tscn -- $who >"$out/coop_$who" 2>&1 &
 done
 for who in host escape quit crash; do
 	timeout 75 godot --headless --path . res://tests/leave.tscn -- $who >"$out/leave_$who" 2>&1 &

@@ -116,7 +116,7 @@ func _host() -> void:
 	g.tank_left = SHORT
 	for i in g.facility.panels.size():
 		g.report_hack(i, true)
-	check(await until(func() -> bool: return fallen.escaped, SHORT + 12.0), "they get out in the end")
+	check(await until(func() -> bool: return fallen.escaped, SHORT + 20.0), "they get out in the end")
 	g.catch_player(them("carrier"))
 	check(g.state == Game.State.PLAY, "one still inside")
 	g.catch_player(g.player)
@@ -154,7 +154,7 @@ func _fallen() -> void:
 			await wait(0.5)
 			await go(spot(9.0))
 			await go(spot(6.0))
-	check(await until(func() -> bool: return g.escaping, 5.0), "the way out is open")
+	check(await until(func() -> bool: return g.escaping, 14.0), "the way out is open")
 	await wait(0.5)
 	p.global_position = g.facility.cell_pos(g.facility.exit_cell) + Vector3(0, 0, 2.5 + Tuning.WAY_OUT)
 	check(await until(func() -> bool: return p.escaped, 3.0), "out")
@@ -203,7 +203,7 @@ func _carrier() -> void:
 	check(await until(func() -> bool: return fallen.thief.hold == Thief.Hold.FREE and fallen.thief.visible and fallen.global_position.distance_to(spot(9.0)) < 3.5, 6.0), "and walk back to us")
 	check(await until(func() -> bool: return not fallen.alive, 10.0) and g.remains.has(id), "sees them caught again")
 	check(await until(func() -> bool: return fallen.alive, 25.0), "and back again")
-	check(await until(func() -> bool: return fallen.escaped, 12.0), "and out")
+	check(await until(func() -> bool: return fallen.escaped, 20.0), "and out")
 	check(await until(func() -> bool: return g.state == Game.State.WON, 8.0), "sees the win")
 	await wait(0.3)
 	_check_map(id)

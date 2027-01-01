@@ -4,7 +4,7 @@ extends Tutorial
 ## explaining. It works the same way, and the entity is only let off its lead at the end.
 
 const MORE := [
-	["pulse", "Select the radar, {tool_radar}, and hold {use_tool} for a full turn.", "Machinery has a pulse too. Close by you can hear it hum. The occupant does not hum."],
+	["pulse", "Select the radar, {tool_radar}, hold {use_tool}, and turn until the scope finds something.", "Machinery has a pulse too, and keeps still. Close by you can hear it hum. The occupant does not hum."],
 	["airlock", "Go through the airlock. {interact} works its doors.", "Only one opens at a time, and it takes a while. Do not be in a hurry when you need one."],
 	["silence", "Go into the acoustics room.", ""],
 	["wind", "Hold {crank} to wind the lidar.", "No sound leaves this room. In here the occupant neither hears nor finds you, unless it walks into you."],
@@ -103,7 +103,7 @@ func _done() -> bool:
 	var f := game.facility
 	var at := f.cell_of(p.global_position)
 	match now():
-		"pulse": return since > 1.0 and p.radar.contacts.any(func(c: Dictionary) -> bool: return c.label == "")
+		"pulse": return since > 1.0 and p.radar.echoes.any(func(e: Dictionary) -> bool: return e.kind == Radar.PULSE)
 		"airlock": return at.x >= 8
 		"silence": return _in(Facility.Kind.ANECHOIC)
 		"wind": return _in(Facility.Kind.ANECHOIC) and p.lidar.charge >= 0.95

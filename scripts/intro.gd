@@ -154,7 +154,7 @@ func _process(dt: float) -> void:
 			hum.stop()
 			siren.stop()
 			panting.stop()
-			game.hush(true)
+			game.drone(true)
 	# One short look with the lidar
 	if clock > SCAN and fired < SCAN_TIME:
 		var step := minf(dt, SCAN_TIME - fired)

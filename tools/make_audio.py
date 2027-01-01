@@ -776,3 +776,122 @@ save_wide("rain_floor", *[level(y) for y in sides], .13)
 n = SR * 11
 y = toned(drops(n, 260, 600, 4200, .25, .55, 14), ((40, -40), (150, -20), (400, -5), (900, 0), (1800, -3), (3200, -9), (5500, -18), (8000, -29), (11025, -43)))
 save("rain_drip", np.tanh(level(y) / 3.2), .6, True)
+
+# --- Version 20: the radar in your hands. A tick with a little body, as its pitch says something ---
+rng = np.random.default_rng(2020)
+x = t(.085)
+save("radar_tick", np.sin(2 * np.pi * (880 * x + 2.2 * (1 - np.exp(-x * 120)))) * np.exp(-x * 62) + .35 * sine(1760, x) * np.exp(-x * 110)
+     + .30 * band(rng.normal(0, 1, len(x)), 1800, 6000) * np.exp(-x * 420), .8)
+x = t(2)  # whole cycles, so it loops. The coil, and the beam going over and back
+save("radar_hum", (sine(110, x) + .5 * sine(221, x) + .22 * sine(442, x) * (1 + .6 * sine(2.5, x))) * (1 + .18 * sine(2.5, x))
+     + .12 * band(rng.normal(0, 1, len(x)), 900, 2600) * (1 + .7 * sine(2.5, x)), .5, True)
+# --- Version 20: being thrown down and killed. Its own dice, for these and nothing after them ---
+rng = np.random.default_rng(2020)
+white = lambda x: rng.normal(0, 1, len(x))
+
+
+def blow(x, at, f, fall, g=1.0):
+    """Something heavy landing: a note that drops as it dies away, felt more than heard."""
+    n = np.maximum(0, x - at)
+    return g * (x >= at) * np.sin(2 * np.pi * (f * n + f * .9 / 30 * (1 - np.exp(-n * 30)))) * np.exp(-n * fall) * np.minimum(1, n * 900)
+
+
+def crunch(x, at, lo, hi, fall, g=1.0):
+    n = np.maximum(0, x - at)
+    return g * (x >= at) * band(white(x) * drift(x, 260, .9), lo, hi) * np.exp(-n * fall)
+
+
+# Seized: cloth, and the air going out of you. Short and dull; everything else stops with it
+x = t(.30)
+save("kill_seize", np.tanh(1.5 * (blow(x, 0, 62, 15) + crunch(x, .004, 200, 1500, 30, 2.4) + crunch(x, .05, 300, 1100, 18, 1.2))), .8)
+
+# The floor: a low boom with bone in front of it, a second knock as your head bounces, grit
+x = t(1.5)
+y = 1.5 * blow(x, 0, 41, 5.5) + 1.0 * blow(x, 0, 74, 12) + 4.5 * crunch(x, 0, 160, 3200, 34) + 2.5 * crunch(x, .006, 90, 600, 13)
+y += .55 * blow(x, .17, 58, 16) + 1.6 * crunch(x, .17, 200, 1900, 45)
+y += .10 * spittle(x, 50) * np.exp(-x * 5)
+save("kill_slam", hall(np.tanh(1.7 * y), .8, .14)[:int(SR * 1.5)], .95)
+
+# Hauled along or turned over, by something that does not notice your weight
+x = t(.34)
+save("kill_haul", np.tanh(1.3 * (band(white(x) * drift(x, 60, .8), 150, 1600) * 1.6 * np.sin(np.pi * np.clip(x / .22, 0, 1)) ** 1.5 + blow(x, .17, 55, 18, .7) + crunch(x, .17, 200, 1800, 35, 1.8))), .85)
+
+# Its breath on you: two short sniffs, and then one long one going in, wet and very close
+x = t(1.25); y = np.zeros(len(x))
+for at, long, g in ((.02, .15, .55), (.24, .17, .7), (.55, .58, 1.0)):
+    n = np.clip((x - at) / long, 0, 1); shape = np.sin(np.pi * n) ** 1.2 * n ** .4
+    y += g * shape * (band(white(x), 260, 2100) * (.55 + .45 * np.sin(2 * np.pi * 27 * x + 2 * np.sin(9 * x))) + .8 * band(white(x), 50, 190))
+y += .05 * spittle(x, 30) + .45 * voice(x, glide(x, (0, 34), (1.25, 47)), ((0, *SHUT), (1.25, *SHUT)), .5, 17, .7, jitter=.08, double=.5, edge=.05) * np.clip(x / 1.2, 0, 1) ** 2
+y = y / np.sqrt(np.mean(y ** 2)) * .6
+save("kill_breath", y / (1 + np.abs(y) ** 1.5) ** (1 / 1.5), .8)
+
+# The strike: all of its weight behind one roar, cut off as the jaws meet. Then only the low end of it
+x = t(1.6)
+shape = ((0, *SHUT), (.05, *TORN), (.14, *ROAR), (.24, *SHUT), (1.6, *SHUT))
+roar = voice(x, glide(x, (0, 120), (.08, 330), (.2, 190), (1.6, 60)), shape, 1.1, 41, .75, jitter=.06, shimmer=.45, double=.5, edge=.09)
+roar += 1.2 * voice(x, glide(x, (0, 58), (.1, 84), (.3, 52), (1.6, 38)), shape, .5, 29, .6, jitter=.06, double=.55, edge=.07)
+roar = np.tanh(roar / np.sqrt(np.mean(roar[:int(.2 * SR)] ** 2)) * .9) * np.clip(x / .012, 0, 1) * np.where(x < .17, 1, np.exp(-(x - .17) * 16))
+y = 1.0 * roar / np.abs(roar).max() + 1.2 * blow(x, 0, 52, 8) + 1.7 * blow(x, .125, 38, 4.5) + 1.1 * crunch(x, .125, 110, 2900, 30) + .7 * crunch(x, .20, 200, 1900, 42) + .5 * crunch(x, .33, 150, 1500, 55)
+y += .22 * spittle(x, 70) * np.exp(-np.maximum(0, x - .1) * 4)
+save("kill_strike", y / (1 + np.abs(y) ** 1.5) ** (1 / 1.5), .95)
+
+# --- Version 20: the hush between the last panel and the alarm ---
+last = np.random.default_rng(2020)
+# What is still in the pipes: one drop at a time, and the empty building after it
+for i, (low, high) in enumerate(((620, 1180), (480, 930), (760, 1320))):
+    x = t(1.1); y = .5 * band(last.normal(0, 1, len(x)), 1200, 5000) * np.exp(-x * 420)
+    n = np.maximum(0, x - .018)  # the bubble it drags under, closing
+    y += (x > .018) * np.sin(2 * np.pi * np.cumsum(low + (high - low) * (1 - np.exp(-n * 34))) / SR) * np.exp(-n * 42) * np.minimum(1, n * 900)
+    tail = last.normal(0, 1, len(x)) * np.exp(-x * 5.5); tail = band(tail, 250, 3200)
+    echo = np.fft.irfft(np.fft.rfft(y, 2 * len(x)) * np.fft.rfft(tail, 2 * len(x)), 2 * len(x))[:len(x)]
+    save(f"last_drop{i + 1}", y + .30 * echo / np.abs(echo).max(), .7)
+# The mains coming back: a hum that climbs for as long as the lamps take (HUSH_TIME less
+# HUSH_DARK), and everything closing at once at the end of it
+x = t(4.4); top = 2.6; up = np.clip(x / top, 0, 1)
+turn = 2 * np.pi * np.cumsum(28 + 32 * up ** 1.6) / SR
+y = sum(np.sin(turn * k + k) / k ** .8 * up ** (1 + .25 * k) for k in (1, 2, 3, 4, 6, 8)) * .30
+y += .30 * band(last.normal(0, 1, len(x)), 90, 700) * up ** 3
+y *= np.where(x < top, 1, np.exp(-np.maximum(0, x - top) * 2.2)) * np.minimum(1, x * 3)
+n = np.maximum(0, x - top); hit = x > top
+y += hit * (1.5 * np.sin(2 * np.pi * (44 * n + 2.2 * (1 - np.exp(-n * 16)))) * np.exp(-n * 3.2)
+            + .9 * band(last.normal(0, 1, len(x)), 60, 900) * np.exp(-n * 9) + .5 * band(last.normal(0, 1, len(x)), 900, 4200) * np.exp(-n * 45))
+save("power_up", np.tanh(y * 1.1), .9)
+
+# --- Version 20: what gives it away, and your own lungs ---
+lungs = np.random.default_rng(2020)
+rng, before20 = lungs, rng  # its voice is made with whatever dice `rng` is
+
+
+def air(x, lo, hi, curve):
+    """Breath through a mouth: noise, louder and softer along a curve of (second, loudness)."""
+    return band(lungs.normal(0, 1, len(x)), lo, hi) * np.interp(x, *zip(*curve))
+
+
+def weight(x, at, g=1.0):
+    """A heavy hand put down on a hard floor: no clang, a dull give, and the nails after it."""
+    n = np.maximum(0, x - at); on = x >= at
+    y = on * (1.0 * np.sin(2 * np.pi * (52 * n + 1.2 * (1 - np.exp(-n * 30)))) * np.exp(-n * 17) + .9 * band(lungs.normal(0, 1, len(x)), 60, 340) * np.exp(-n * 30) * 2)
+    for i in range(4):
+        m = np.maximum(0, x - at - .018 - .021 * i - lungs.uniform(0, .008))
+        y += .5 * (m > 0) * band(lungs.normal(0, 1, len(x)), 900, 3600) * np.exp(-m * 170)
+    return g * y
+
+
+# Close by: it shifts its weight, and breathes through too many teeth
+for i, (steps, low) in enumerate(((((0, 1), (.52, .8)), 58), (((.05, .9), (.34, .5), (.80, 1)), 51), (((.0, .7), (.66, 1)), 64))):
+    x = t(1.9)
+    y = sum(weight(x, at, g) for at, g in steps) * 1.0
+    y += .55 * air(x, 240, 1500, ((0, 0), (.55, 0), (.95, 1), (1.25, .5), (1.8, 0)))
+    y += .8 * swell(x, .7, .9, 4) * voice(x, glide(x, (0, low), (1.9, low * .78)), ((0, *SHUT), (1.9, *SHUT)), .9, 17, .8, jitter=.08, double=.5)
+    save(f"near{i + 1}", hall(y, .7, .2)[:int(2.3 * SR)], .8)
+# Stalking, and too close to keep it in any longer: one wet, slow breath, and a nail
+x = t(1.8)
+y = air(x, 300, 2400, ((0, 0), (.5, 1), (.72, .12), (.9, .8), (1.7, 0))) + .7 * swell(x, .5, .6, 4) * voice(x, glide(x, (0, 74), (1.8, 49)), ((0, *SHUT), (1.8, *SHUT)), 1.0, 13, .9, jitter=.1, double=.5)
+save("poise", hall(y + .35 * spittle(x, 30) * np.exp(-x) + .8 * weight(x, .74, .5), .6, .15), .75)
+# You: in, and held; out again with care; and not in time
+x = t(.6); save("breath_in", air(x, 700, 4200, ((0, 0), (.32, 1), (.42, .5), (.47, 0), (.6, 0))), .6)
+x = t(1.1); save("breath_out", air(x, 350, 2600, ((0, 0), (.12, 1), (.5, .5), (1.1, 0))), .6)
+x = t(1.9); save("gasp", air(x, 450, 4200, ((0, .7), (.04, 1), (.16, .3), (.2, 0), (.24, .2), (.62, 1), (.70, 0), (.95, .8), (1.2, .1), (1.3, .5), (1.55, .1), (1.9, 0))), .9)
+# A shoulder against the wall, slowly
+x = t(.35); save("thud", np.sin(2 * np.pi * 70 * x) * np.exp(-x * 24) + 1.6 * band(lungs.normal(0, 1, len(x)), 60, 420) * np.exp(-x * 26) + .25 * band(lungs.normal(0, 1, len(x)), 500, 2500) * np.exp(-x * 14), .7)
+rng = before20

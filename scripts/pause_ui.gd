@@ -79,7 +79,7 @@ func _draw() -> void:
 	if game.co_op():
 		MenuRows.words(self, under, "NOT PAUSED", 18, MenuRows.AMBER)
 	else:
-		var left := "Main lock open" if game.escaping else "Panels  %d" % game.panels_left
+		var left := "Main lock open" if game.lifted() else "Panels  %d" % game.panels_left
 		MenuRows.words(self, under, "%s     %d:%02d" % [left, int(game.run_time) / 60, int(game.run_time) % 60], 18, MenuRows.PALE, Style.DIAL)
 	for i in ITEMS.size():
 		var note: String = NOTES[i]

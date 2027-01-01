@@ -21,6 +21,7 @@ const BEAM := Vector3(0, 1.52, 0) ## what the pump rocks on, from PUMP
 const STROKE := 0.24 ## how far it rocks
 const FILL := 5.5 ## seconds it takes to fill
 const DRAIN := 4.5
+const DIM := 0.32 ## how much light is left on a body that waits
 const MURK := Color(0.52, 0.49, 0.25)
 const OLD_MURK := Color(0.215, 0.20, 0.115)
 const VAT := 0.44 ## radius of the small tanks
@@ -34,6 +35,8 @@ var out_yaw := 0.0 ## and which way they face
 var left := 0.0 ## seconds until it is done; 0 when idle
 var whole := 0.0 ## seconds it takes in all
 var number := 0 ## which player is in the tank, or 0
+var keeps := false ## what grows now is to stay in there: see hold
+var waiting := false ## and there it is, in the dim light, with the pump at rest
 var intake := Intake.new()
 
 # Where everything is, each from 0 to 1
@@ -82,8 +85,11 @@ class Intake extends StaticBody3D:
 # --- What the rules use ---
 
 ## Somebody has put remains in: it starts, and takes this long.
-func begin(player_number: int, seconds: float) -> void:
+## `keep`: nobody is to step out at the end of it. Then hold() follows, not done().
+func begin(player_number: int, seconds: float, keep := false) -> void:
 	number = player_number
+	keeps = keep
+	waiting = false
 	whole = seconds
 	left = seconds
 	level = 0.0
@@ -102,6 +108,20 @@ func done() -> void:
 	_steaming = 1.0
 	door = maxf(door, 0.01)
 
+## The body is whole, and nobody is in it yet. The pump stops, and the tank stays full.
+func hold() -> void:
+	waiting = true
+	left = 0.0
+	remove_from_group("radar_contact")
+
+## Somebody comes to in there: it drains round them. done() opens it.
+func rouse() -> void:
+	Sfx.play_at("clone_drain", self, to_global(Vector3(0, 0.6, 0)), 0.0, 40.0)
+	_stop()
+	number = -1 # so that the glass makes its sound when it opens
+	grow = 0.0 # you do not see yourself from the inside
+	glow = 1.0
+
 ## It stops with nobody in it.
 func cancel() -> void:
 	if number:
@@ -110,6 +130,8 @@ func cancel() -> void:
 
 func _stop() -> void:
 	number = 0
+	keeps = false
+	waiting = false
 	left = 0.0
 	_still = false
 	remove_from_group("radar_contact")
@@ -983,10 +1005,15 @@ func _in_view() -> bool:
 
 func _process(dt: float) -> void:
 	_show.visible = _in_view()
-	if number:
+	if waiting:
+		run = move_toward(run, 0.0, dt / 4.0)
+		level = move_toward(level, 1.0, dt / FILL)
+		grow = 1.0
+		glow = move_toward(glow, DIM, dt / 4.0)
+	elif number > 0:
 		left = maxf(0.0, left - dt)
 		var fill := minf(FILL, whole * 0.2)
-		var drain := minf(DRAIN, whole * 0.15)
+		var drain := minf(DRAIN, whole * 0.15) if not keeps else 0.0
 		door = move_toward(door, 0.0, dt)
 		lid = move_toward(lid, 0.0, dt / 0.5)
 		if left < drain:
@@ -1064,5 +1091,5 @@ func _apply() -> void:
 			_loop.play()
 		_loop.volume_db = lerpf(-22.0, 3.0, sqrt(run))
 		_loop.pitch_scale = _pitch()
-	elif _loop.playing and number == 0:
+	elif _loop.playing and (number <= 0 or waiting):
 		_loop.stop()

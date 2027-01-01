@@ -90,7 +90,8 @@ These are the keys to begin with; the CONTROLS page changes them.
 | Key | What it does |
 | --- | --- |
 | W A S D | Walk |
-| Shift / Ctrl | Sprint (loud) / crouch (silent) |
+| Shift / Ctrl | Sprint (loud) / crouch (quiet, unless you walk into something) |
+| Space | Hold your breath: you stand still, and it can pass right by you |
 | E | Interact; hold it to crank a blast door open |
 | 1, 2, 3 | Lidar, radar, emergency bypass board |
 | 4 | Tracker, once you have found it |
@@ -121,9 +122,24 @@ to stalk, then to break doors down. Listen for it: each time, it screams. With o
 its worst. Whenever it finds somebody it rears up and screams before it attacks.
 
 It is blind. It finds anyone within a few metres by echo: less if you crouch, or
-have not moved for a moment. Light does not help it. It makes hardly any noise
-until it is after you, so do not count on hearing it: the radar marks it on every
-full sweep within 32 m, stalking or not (and marks machinery just the same).
+have not moved for a moment. Light does not help it. It is quiet until it is after you,
+but never silent for long: within about 12 m you hear its weight and its breath, and it
+cannot find you before you have had a second and a half of that. Stalking, it gives
+itself away only when it is almost upon you, with one wet breath.
+
+When you hear it, get to a wall and hold your breath. It then has to all but walk into you.
+You have nine seconds from fresh, out of the same stamina as sprinting, and if you run
+out you gasp, loudly. It does not help once it has you.
+
+Crouched you can brush along a wall without a sound, but walking into one is a thud it
+can hear from 9 m. Waiting is no way out either: left alone for a minute or two, it drifts
+towards somebody, roughly. After it has pressed you hard, or passed you by, it goes elsewhere for a while.
+
+The radar finds it within 32 m, stalking or not, if you point it that way. It only listens to
+a cone ahead of you, and shows what it finds on its scope: where, how far, and a trail if it
+moves. It ticks faster the closer something is, higher if it is coming and lower if it is
+leaving. What moves comes back bright, what keeps still faint. So an entity that waits for
+you looks just like a machine.
 
 It keeps mostly to the floor, but now and then takes to a wall or the ceiling, so
 scan up as well as ahead. It also leaps. When it hunches, step aside: it cannot
@@ -138,12 +154,16 @@ If the vats get enough of it they burst, and for a minute the cold leaves it cur
 up and harmless.
 
 In the STATION and the FACILITY the sprinklers come on everywhere once one panel is left,
-and stay on. The water covers some of every other sound, yours as well, but it puts the
+and stay on until the last one goes. The water covers some of every other sound, yours as well, but it puts the
 entity on edge: from then on it never really calms down. Puddles form little by little.
 Stepping in one is loud, even crouched, but there is always a dry way round. In the dark
 the lidar now and then catches a drop as it falls.
 
-The last panel stuns it for four seconds. Then it goes berserk all over the building,
+When the last panel goes, everything stops: the water, the hum and every light. For a few
+seconds there is nothing but the dark. Then the lamps come on one after another towards the
+way out, the hatch opens, and the sirens, the red light and the sprinklers start all at
+once. Until then the entity is down with the rest, and the alarm stuns it for four seconds
+more. Then it goes berserk all over the building,
 tearing up one room after another. Adrenaline keeps you going: you can sprint without
 tiring until you are out. But it is now a little faster than you, on every difficulty, so
 listen where it is and stay out of its way.
@@ -189,6 +209,15 @@ it runs, and the light of the tank shows through the doorway. Then it drains, th
 swings aside, and they step out. There is a way in that does not lead through the
 entity's chamber, and usually a second one.
 
+Alone, it is a second life, if you have been there first. Leave a blood sample at the intake
+(E): the pump runs for a minute, as loud as ever, and ends the quiet start of a run. You need
+not stay. Two slow heartbeats tell you that it is done, wherever you are: now a body waits in
+the tank, in a dim light. If you are caught after that, you come to in there and go on in the
+same run, with the same dots, panels and clock, a nearly empty lidar, and the entity somewhere
+else. The tracker lies where you dropped it, beside your old body. It works once in a run, and
+on the way out too, but a sample can no longer be left once the last panel is down. Without
+one, or if the tank is not done, being caught is the end.
+
 ## Panels and offices
 
 The security offices (two in the FACILITY, otherwise one) share the speakers and blast doors. Most panels
@@ -199,6 +228,10 @@ somebody has to hack it.
 The lockdown has shut nearly everything down, and the office screen shows what little is
 left: the panels still up, the doors, the speakers and whatever has failed. Its log says
 only what has happened, and some of that was before you came. Every office has the same one.
+
+Its floor plan also shows roughly where the entity has been: sensors under the floor
+report every three seconds, a little late, to the nearest cell. They feel only what
+moves, and there are none in the echo test chamber.
 
 ## The cold
 

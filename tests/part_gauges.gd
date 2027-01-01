@@ -34,7 +34,7 @@ static func run(t: Node) -> void:
 	await t.frames(4)
 	t.check(dials.shown == Player.Tool.LIDAR, "the old plate goes away first")
 	await t.frames(int(Tuning.TOOL_SWAP_TIME * 60) + 4)
-	t.check(dials.shown == Player.Tool.RADAR and is_equal_approx(dials.tool_plate.position.y, dials.size.y - Gauges.EDGE - Gauges.TOOL_SIZE.y), "and the new one is up when the tool is ready")
+	t.check(dials.shown == Player.Tool.RADAR and is_equal_approx(dials.tool_plate.position.y, dials.size.y - Gauges.EDGE - Gauges.tool_size(Player.Tool.RADAR).y), "and the new one is up when the tool is ready")
 	for tool: int in Player.Tool.values(): # draw each of them, in every state that has its own look
 		dials.shown = tool as Player.Tool
 		p.tool = tool as Player.Tool
@@ -49,7 +49,10 @@ static func run(t: Node) -> void:
 	g.escaping = false
 	g.overload_left = 0.0
 	# What it costs
-	p.radar.mark(p.global_position + Vector3(3, 1, -9), 1e6, Color.RED, "")
+	dials.shown = Player.Tool.FLASH
+	p.tool = Player.Tool.FLASH
+	dials._process(0.016)
+	t.check(dials.tool_plate.size.is_equal_approx(Gauges.TOOL_SIZE) and dials.tool_plate.get_node("Steel").size.is_equal_approx(Gauges.TOOL_SIZE), "only the radar gets the large plate")
 	var began := Time.get_ticks_usec()
 	for i in 500:
 		dials._process(1.0 / 60.0)

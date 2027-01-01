@@ -7,6 +7,8 @@ render_mode blend_add, depth_draw_never, cull_disabled, specular_disabled, fog_d
 // cells only have drops of a low rank.
 uniform float clock = 0.0;
 uniform float share = 1.0;
+uniform float off = 1e9; // no drop sets out after this on the clock...
+uniform float on_again = 1e9; // ...until this
 instance uniform float top = 2.9;
 instance uniform float bottom = 0.0;
 instance uniform float late = 0.0;
@@ -55,7 +57,8 @@ void vertex() {
 	// Each goes out on its own as you get further away, and the nearest before they fill the view
 	float room = density(d) * share;
 	thin *= smoothstep(0.0, 0.05, room - rank) * smoothstep(0.35, 0.8, d) * exp(-d * 0.03);
-	bool there = turns >= 1.0 && thin > 0.002;
+	float set_out = clock - age;
+	bool there = turns >= 1.0 && (set_out < off || set_out > on_again) && thin > 0.002;
 	vec3 w = at + side * VERTEX.x * wide + dir * VERTEX.y * tall;
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(there ? w : at, 1.0)).xyz;
 	NORMAL = vec3(0.0, 1.0, 0.0);

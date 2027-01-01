@@ -22,6 +22,9 @@ var flash_charge := 1.0 ## the emergency bypass board fires once, only when full
 var stamina := 1.0
 var winded := false
 var crouching := false
+var holding := false ## their breath, and standing quite still. The echo hardly finds them then
+var held := 0.0 ## seconds of it so far
+var _let_out := true ## the key has been up since the last time
 var busy := false ## true while a panel or board is open
 var cranking := false
 var step_dist := 0.0
@@ -80,18 +83,20 @@ func _show_body() -> void:
 
 ## How they stand and what is in their hands, in one number for the network.
 func hands() -> int:
-	return (Thief.CROUCHING if crouching else 0) | (Thief.CRANKING if cranking else 0) | (Thief.USING if firing else 0) | (Thief.BUSY if busy else 0) | Thief.TOOL * tool
+	return (Thief.CROUCHING if crouching else 0) | (Thief.CRANKING if cranking else 0) | (Thief.USING if firing else 0) | (Thief.BUSY if busy else 0) | Thief.TOOL * tool | (Thief.HOLDING if holding else 0)
 
 func set_hands(how: int) -> void:
 	crouching = how & Thief.CROUCHING != 0
 	cranking = how & Thief.CRANKING != 0
 	firing = how & Thief.USING != 0
 	busy = how & Thief.BUSY != 0
-	tool = clampi(how / Thief.TOOL, 0, Tool.size() - 1) as Tool
+	holding = how & Thief.HOLDING != 0
+	tool = clampi(how % Thief.HOLDING / Thief.TOOL, 0, Tool.size() - 1) as Tool
 
 ## Out of the run: dead, escaped or disconnected.
 func remove_from_play() -> void:
 	busy = false
+	holding = false
 	collision_layer = 0
 	if not local or game.co_op():
 		_show_body()
@@ -108,6 +113,8 @@ func grow_back(at: Vector3, yaw: float) -> void:
 	safe = Tuning.CLONE_SAFE
 	busy = false
 	crouching = false
+	holding = false
+	held = 0.0
 	cranking = false
 	firing = false
 	stamina = 1.0
@@ -276,6 +283,7 @@ func _physics_process(dt: float) -> void:
 		_follow_network(dt)
 		return
 	if game.kill_clock >= 0.0:
+		holding = false
 		return # in its hands
 	if game.god:
 		lidar.charge = 1.0
@@ -288,18 +296,19 @@ func _physics_process(dt: float) -> void:
 	bump_cool = maxf(0.0, bump_cool - dt)
 	ping_cool = maxf(0.0, ping_cool - dt * slowed(Tool.PINGER))
 	loudness = move_toward(loudness, 0.0, dt * 14.0)
+	_breathe(dt)
 	_move(dt)
 	var can_use := not busy and not game.paused and swap_left <= 0.0
 	if _tend_ice(dt, can_use):
 		can_use = false # both hands are on it
 	var using := can_use and Input.is_action_pressed("use_tool")
 	firing = using
-	cranking = can_use and tool == Tool.LIDAR and not using and Input.is_action_pressed("crank")
+	cranking = can_use and not holding and tool == Tool.LIDAR and not using and Input.is_action_pressed("crank")
 	lidar.tick(dt, using and tool == Tool.LIDAR, cranking)
 	radar.tick(dt, using and tool == Tool.RADAR)
-	if can_use and tool == Tool.FLASH:
+	if can_use and not holding and tool == Tool.FLASH:
 		_flash_tool(dt, using)
-	if not busy and not game.paused and Input.is_action_pressed("interact"):
+	if not busy and not holding and not game.paused and Input.is_action_pressed("interact"):
 		_crank_door(dt)
 	if using and tool == Tool.PINGER and ping_cool <= 0.0:
 		ping_cool = Tuning.PINGER_COOLDOWN
@@ -315,7 +324,7 @@ func _physics_process(dt: float) -> void:
 ## One overload of the emergency lighting, then a long and noisy crank.
 func _flash_tool(dt: float, using: bool) -> void:
 	if using:
-		if flash_charge >= 1.0 and game.overload_left <= 0.0 and not game.escaping:
+		if flash_charge >= 1.0 and game.overload_left <= 0.0 and not game.lifted():
 			flash_charge = 0.0
 			game.use_flash()
 	elif Input.is_action_pressed("crank") and flash_charge < 1.0:
@@ -354,9 +363,44 @@ func _follow_network(dt: float) -> void:
 		var splash := game.facility.in_puddle(global_position)
 		Sfx.play_at(_water_sound() if splash else ("grate" if game.facility.on_catwalk(global_position) else "step"), self, global_position, (-12.0 if crouching else -4.0) if splash else (-24.0 if crouching else -12.0), 18.0)
 
+## Hold it and you stand stock still, and the entity has to all but walk into you to find
+## you. It takes what sprinting takes. In the run for the exit your heart will not have it.
+func _breathe(dt: float) -> void:
+	var wants := Input.is_action_pressed("breath") and not busy and not game.paused and not game.escaping
+	if not wants:
+		if holding:
+			holding = false
+			if held > 1.0:
+				game.shared_sound("breath_out", global_position, -20.0)
+				make_noise(Tuning.NOISE_BREATH)
+		if not Input.is_action_pressed("breath"):
+			_let_out = true
+		held = 0.0
+		return
+	if not holding:
+		if not _let_out or winded or stamina < Tuning.BREATH_LEAST or Vector2(velocity.x, velocity.z).length() > 0.3:
+			return
+		holding = true
+		_let_out = false
+		held = 0.0
+		Sfx.play("breath_in", -22.0)
+	held += dt
+	stamina = maxf(0.0, stamina - dt / Tuning.BREATH_TIME)
+	if stamina <= 0.0:
+		holding = false
+		winded = true
+		held = 0.0
+		game.shared_sound("gasp", global_position, -4.0)
+		make_noise(Tuning.NOISE_GASP)
+
+## How badly you want to breathe, 0 to 1.
+func strain() -> float:
+	return smoothstep(0.55, 0.0, stamina) if holding else 0.0
+
 func _move(dt: float) -> void:
 	var input := Vector2.ZERO
-	if not busy and not game.paused:
+	var still := Input.is_action_pressed("breath") and not game.escaping and (holding or _let_out and not winded and stamina >= Tuning.BREATH_LEAST)
+	if not busy and not still and not game.paused:
 		input = Input.get_vector("left", "right", "forward", "back")
 	crouching = Input.is_action_pressed("crouch") and not busy
 	if game.escaping: # adrenaline: nothing tires you now
@@ -367,7 +411,7 @@ func _move(dt: float) -> void:
 		stamina -= dt / Tuning.STAMINA_TIME
 		if stamina <= 0.0:
 			winded = true
-	else:
+	elif not holding:
 		stamina = minf(1.0, stamina + dt / Tuning.STAMINA_TIME * Tuning.STAMINA_REGEN)
 		if stamina > 0.35:
 			winded = false
@@ -382,10 +426,10 @@ func _move(dt: float) -> void:
 	cam.position.y = lerpf(cam.position.y, 0.9 if crouching else 1.6, 10.0 * dt)
 	for i in get_slide_collision_count():
 		var impact := -before.dot(get_slide_collision(i).get_normal())
-		if impact > Tuning.BUMP_SPEED and bump_cool <= 0.0 and not crouching:
+		if impact > (Tuning.BUMP_SPEED_CROUCHED if crouching else Tuning.BUMP_SPEED) and bump_cool <= 0.0:
 			bump_cool = 0.5
 			var strength := impact / Tuning.WALK_SPEED
-			game.shared_sound("bump", global_position, lerpf(-16.0, -2.0, minf(1.0, strength)))
+			game.shared_sound("thud" if crouching else "bump", global_position, lerpf(-16.0, -2.0, minf(1.0, strength)))
 			make_noise(maxf(Tuning.NOISE_SCRAPE, Tuning.NOISE_BUMP * strength))
 	_footsteps(from.distance_to(global_position), sprinting)
 

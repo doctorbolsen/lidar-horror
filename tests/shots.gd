@@ -141,14 +141,29 @@ func _kill() -> void:
 		await get_tree().process_frame
 	await snap("dread")
 	g.facility.set_red_lights(false)
-	g.monster.global_position = start + Vector3(0.2, 0, -1.2)
-	g.monster.set_physics_process(true)
-	g.catch_player(g.player)
-	for t: float in [0.06, 0.15, 0.3, 0.37, 0.42, 0.45, 0.5, 0.6, 0.75, 0.9, 1.05, 1.13, 1.18, 1.22, 1.28]:
-		while g.kill_clock < t:
-			await get_tree().process_frame
-		await RenderingServer.frame_post_draw
-		get_viewport().get_texture().get_image().save_png(out.path_join("kill_%03d.png" % int(t * 100)))
+	# Each way it can go, quick and slow. Run with --fixed-fps 60 for the exact moments.
+	g.god = true
+	for way in 3:
+		for slow: bool in [false, true]:
+			await stand(start, start + Vector3(0, 0, -8))
+			g.monster.set_physics_process(true)
+			g.monster.global_position = start + Vector3(0.2, 0, -1.2)
+			g.hunted = 0.0 if slow else 9.0
+			g.catch_player(g.player)
+			g.kill_way = way
+			g.monster.body.seize(g._lying_at(Tuning.KILL_TIME) * Vector3(1, 0, 1), slow, g.kill_side)
+			var hit := KillScene.strike(slow)
+			var times := [0.05, 0.12, 0.18, 0.24, 0.28, 0.34, 0.42, 0.5, 0.62, 0.78, hit - 0.02, hit + 0.04, hit + 0.08, hit + 0.115, hit + 0.14]
+			if slow:
+				times.append_array([1.1, 1.3, 1.6])
+				times.sort()
+			for i in times.size():
+				while g.kill_clock < times[i] - 0.001:
+					await get_tree().process_frame
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png(out.path_join("kill_%d%s_%02d_%03d.png" % [way, "s" if slow else "q", i, int(g.kill_clock * 1000)]))
+			while g.kill_clock >= 0.0:
+				await get_tree().process_frame
 
 ## Fear at several strengths, over a lit hall and in the dark, with the grain.
 func _fear() -> void:

@@ -5,9 +5,10 @@ extends Control
 
 const CARDS := [
 	["tool_lidar", "LIDAR", "Hold {use_tool}: scan. Every return is marked where it lands.", "Runs down, and overheats. Hold {crank} to wind. Audible.", Color(0.92, 0.95, 1.0)],
-	["tool_radar", "RADAR", "Hold {use_tool}: sweep, 32 m. Marks whatever has a pulse or a motor.", "Does not tell them apart. Takes wall batteries.", Color(1.0, 0.4, 0.35)],
+	["tool_radar", "RADAR", "Hold {use_tool} and point it: 32 m. Finds whatever has a pulse or a motor.", "Faster ticks are closer, higher ones are coming. Takes wall batteries.", Color(1.0, 0.4, 0.35)],
 	["tool_flash", "EMERGENCY BYPASS BOARD", "Press {use_tool}: all lamps and sirens, 5 seconds. Stuns the occupant.", "Provokes it afterwards. Hold {crank} to rewind: 25 seconds, loud.", Color(1.0, 0.65, 0.25)],
 	["tool_tracker", "TRACKER", "Kept in the containment chamber. Press {use_tool}: sounds the occupant's collar for 5 seconds.", "Three charges. Provokes it.", Color(0.62, 0.95, 0.35)],
+	["breath", "HOLD YOUR BREATH", "You will hear the occupant before it can find you. Stand by a wall and hold {breath}: it passes.", "9 seconds at most. Sprinting leaves you none. Crouching is quiet, but a wall is still a wall.", Color(0.75, 0.82, 0.85)],
 	["tool_pinger", "PINGER", "Press {use_tool}: marks the rest of your crew, alive or dead.", "Every unit sounds at once. Audible.", Color(0.45, 0.7, 1.0)],
 ]
 const CO_OP_TIME := 14.0 ## seconds a card stays up in co-op

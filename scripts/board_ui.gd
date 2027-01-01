@@ -14,6 +14,12 @@ var _lifted := INF ## when the way out opened: no more calls after that
 var _panels := 0 ## as they were a moment ago
 var _broken := {}
 var _wrecked := {}
+var _sample := 0 ## what the cloning tank was doing: see Game.Sample
+## What the sensors under the floor have made of the entity: [when, where], where being the
+## middle of a cell. Worked out on every computer, from what it knows anyway.
+var felt: Array[Array] = []
+var _last_felt := Vector3.INF ## where it was at the last reading
+var _reading := -1
 
 ## How the screen is divided up.
 const FULL := Vector2(1060, 588)
@@ -68,6 +74,9 @@ func _process(dt: float) -> void:
 	if not visible:
 		return
 	opened += dt
+	for e in reports():
+		if e[0] < dt:
+			Sfx.play("radar_tick", -22.0, 0.7)
 	# Only a line that has just come in types itself out
 	var last: Array = entries().back()
 	var typed: float = (game.run_time - last[0]) * TYPING
@@ -86,6 +95,11 @@ func _watch() -> void:
 		_panels = game.facility.panels.size()
 		_broken = {}
 		_wrecked = {}
+		_sample = 0
+		felt.clear()
+		_last_felt = Vector3.INF
+		_reading = -1
+	_feel()
 	if game.panels_left < _panels:
 		_panels = game.panels_left
 		_note("LOCKDOWN PANEL LOST. %d LEFT" % _panels if _panels > 0 else "LOCKDOWN LIFTED")
@@ -100,6 +114,32 @@ func _watch() -> void:
 		if d.broken and not _wrecked.has(d.index):
 			_wrecked[d.index] = true
 			_note("AIRLOCK DOOR WRECKED" if d.airlock >= 0 else "DOOR %s WRECKED" % LETTERS[d.index % 10])
+
+	if game.sample != _sample:
+		_sample = game.sample
+		_note(["", "TANK 00 STARTED. NO OPERATOR", "TANK 00: SUBJECT VIABLE", "TANK 00 OPENED FROM INSIDE"][_sample])
+## Every few seconds they notice what has moved over them. Not what keeps still, and not in
+## the echo test chamber, whose floor hangs free.
+func _feel() -> void:
+	var now := int(game.run_time / Tuning.FEED_EVERY)
+	if now == _reading:
+		return
+	_reading = now
+	felt = felt.filter(func(e: Array) -> bool: return game.run_time - e[0] < Tuning.FEED_LAG + Tuning.FEED_LIFE)
+	var at := game.monster.global_position * Vector3(1, 0, 1)
+	var moved := _last_felt != Vector3.INF and at.distance_to(_last_felt) > Tuning.FEED_MOVED
+	_last_felt = at
+	if moved and not game.facility.dead_air(at):
+		felt.append([game.run_time, game.facility.cell_pos(game.facility.cell_of(at))])
+
+## What has got as far as the screen: [how old it looks, where].
+func reports() -> Array[Array]:
+	var out: Array[Array] = []
+	for e in felt:
+		var age: float = game.run_time - e[0] - Tuning.FEED_LAG
+		if age >= 0.0 and age < Tuning.FEED_LIFE:
+			out.append([age, e[1]])
+	return out
 
 func _note(words: String) -> void:
 	happened.append([game.run_time, words])
@@ -333,6 +373,13 @@ func _draw_map(map: Rect2) -> void:
 		var col := GREY if d.broken else (RED if d.closed else AMBER)
 		var p := _door_mark(d, origin, k, px, col)
 		_write(p + Vector2(5, -5), str(board.speakers.size() + i + 1), 14, col)
+	for e in reports(): # a smudge where the floor gave a little
+		var p := origin + Vector2(e[1].x, e[1].z) * k
+		var left: float = 1.0 - e[0] / Tuning.FEED_LIFE
+		for i in 5:
+			draw_circle(p, px * (0.35 + i * 0.22), Color(RED, 0.20 * left * left), true, -1.0, true)
+		if e[0] < 0.8:
+			draw_arc(p, px * (0.5 + e[0] * 2.2), 0, TAU, 28, Color(RED, 0.8 * (1.0 - e[0] / 0.8)), 1.5, true)
 	var exit := origin + (Vector2(fac.exit_cell) + Vector2(0.5, 0.5)) * px
 	_write(exit + Vector2(px * 0.7, 4), "EXIT", 12)
 	var here := origin + Vector2(board.global_position.x, board.global_position.z) * k

@@ -86,6 +86,15 @@ var frenzy_wait := randf_range(Tuning.FRENZY_REST.x, Tuning.FRENZY_REST.y)
 var _noise_wait := 0.0 ## seconds until the next sound of what it is doing. Everyone counts their own
 var _bites := 0
 var _next_splash := 0.0 ## with the sprinklers on there is water everywhere: not at every step
+# Fair play and pacing, on the host: see _tell and _pace
+var pressure := 0.0 ## how hard it has pressed everybody lately, 0 to 1
+var quiet_for := 0.0 ## seconds since it was last anywhere near somebody
+var leaving := 0.0 ## seconds it will go on keeping its distance, whatever its rounds say
+var nearest := INF ## metres of corridor to the nearest survivor, as of a moment ago
+var _told := {} ## player -> [seconds since they first heard it come, seconds since it was last in range]
+var _tell_wait := 0.0
+var _look_wait := 0.0
+var _passing := false ## it has been close to somebody and has not found them
 var _stood := {} ## player -> [where they were at the last click, whether they have moved since]
 # In co-op only the host thinks; everyone else just follows these.
 var net_pos := Vector3.ZERO
@@ -172,7 +181,7 @@ func look() -> Player:
 	for p in game.living():
 		if p.safe > 0.0 or p == game.player and (game.unseen or game.kill_clock >= 0.0):
 			continue
-		if can_see(p) and (best == null or global_position.distance_to(p.global_position) < global_position.distance_to(best.global_position)):
+		if can_see(p) and _fair(p) and (best == null or global_position.distance_to(p.global_position) < global_position.distance_to(best.global_position)):
 			best = p
 	return best
 
@@ -185,12 +194,15 @@ func can_see(p: Player) -> bool:
 func echo_reach(p: Player) -> float:
 	if fac.dead_air(p.global_position) or fac.dead_air(global_position):
 		return Tuning.CLOSE_TOUCH # no echo comes back: it has to bump into you
-	if state == S.STALK:
+	if state == S.STALK and not p.holding:
 		return Tuning.CLOSE_STALK # silent, so it has to be almost on top of you
 	if game.escaping:
 		return Tuning.ECHO_ESCAPE
 	if grace():
 		return Tuning.CLOSE_TOUCH
+	if p.holding and not (state == S.CHASE and p == prey and unseen < 0.8):
+		# Nothing stirs: it has to brush against them. In a leap, or going round them, it hardly can
+		return (Tuning.CLOSE_HELD if state == S.INVESTIGATE or leap < 0.0 and not _aside(p) else Tuning.CLOSE_ASIDE) / game.rules.echo
 	var keen := _now(Tuning.RAGE_ECHO) if rage > 0.0 else 1.0
 	if state == S.CHASE:
 		return keen * _now(Tuning.ECHO_CHASE_CROUCHED if p.crouching else Tuning.ECHO_CHASE)
@@ -227,9 +239,150 @@ func _sense(dt: float) -> Player:
 	for p in game.living():
 		if p.safe > 0.0 or p == game.player and (game.unseen or game.kill_clock >= 0.0):
 			continue
-		if global_position.distance_to(p.global_position) < Tuning.CLOSE_TOUCH and _clear_to(p):
+		if global_position.distance_to(p.global_position) < (minf(Tuning.CLOSE_TOUCH, echo_reach(p) * game.rules.echo) if p.holding else Tuning.CLOSE_TOUCH) and _clear_to(p) and _fair(p):
 			return p
 	return null
+
+# --- It is always heard before it finds anybody, and leaves them room to breathe ---
+
+## The living it may know about.
+func _quarry() -> Array:
+	return game.living().filter(func(p: Player) -> bool: return p.safe <= 0.0 and not (p == game.player and game.unseen))
+
+## Close by, its weight and its breath give it away. Stalking, only at the last moment.
+func _tell(dt: float) -> void:
+	_tell_wait -= dt
+	_look_wait -= dt
+	for p: Player in _told.keys():
+		_told[p][0] += dt
+		_told[p][1] += dt
+		if _told[p][1] > Tuning.TELL_FORGET or not is_instance_valid(p):
+			_told.erase(p)
+	if _look_wait > 0.0:
+		return
+	_look_wait = 0.15
+	nearest = INF
+	for p: Player in _quarry():
+		var by := fac.path_distance(global_position, p.global_position)
+		nearest = minf(nearest, by)
+		if passive or grace() or tired > 0.0:
+			continue
+		if state == S.STALK:
+			if _told.has(p):
+				_told[p][1] = 0.0
+			elif by <= Tuning.TELL_STALK + 2.0 and global_position.distance_to(p.global_position) <= Tuning.TELL_STALK:
+				_give_away(p)
+		elif by <= maxf(Tuning.TELL_RANGE, body.pace * Tuning.TELL_AHEAD):
+			_give_away(p)
+
+func _give_away(p: Player) -> void:
+	if not _told.has(p):
+		_told[p] = [0.0, 0.0]
+		_tell_wait = minf(_tell_wait, 0.0)
+	_told[p][1] = 0.0
+	if _tell_wait > 0.0 or state in [S.CHASE, S.RAMPAGE, S.SMASH, S.HAVOC, S.STUN] or game.escaping:
+		return # loud enough as it is
+	_tell_wait = randf_range(Tuning.TELL_EVERY.x, Tuning.TELL_EVERY.y)
+	if state == S.STALK:
+		_tell_wait = 99.0
+		timer = minf(timer, Tuning.STALK_TOLD)
+		game.world_sound("poise", mouth_pos(), 0.0, 22.0, randf_range(0.95, 1.05))
+	else:
+		game.world_sound("near%d" % randi_range(1, 3), mouth_pos(), 0.0, 30.0, randf_range(0.9, 1.08))
+
+## Nobody is found before they have heard it, and had a moment to do something about it.
+func _fair(p: Player) -> bool:
+	if game.escaping or (state == S.CHASE and p == prey) or fac.dead_air(p.global_position) or fac.dead_air(global_position):
+		return true
+	if not _told.has(p):
+		_give_away(p)
+	return _told[p][0] >= Tuning.TELL_REACT
+
+## Having given itself away, a stalker stops dead for a moment.
+func _poised() -> bool:
+	return _told.values().any(func(t: Array) -> bool: return t[0] < Tuning.STALK_POISE)
+
+## It goes past somebody by the wall without rubbing against them, and never knows why.
+## Whoever stands in the middle is another matter, and so is where a noise came from.
+func _skirt(way: Vector3, dt: float) -> void:
+	if way.length_squared() < 0.0001 or state == S.CHASE or game.escaping:
+		return
+	way = way.normalized()
+	for p in game.living():
+		if not p.holding:
+			continue
+		var off := (global_position - p.global_position) * Vector3(1, 0, 1)
+		if state != S.INVESTIGATE and off.length() < 1.5 and _aside(p): # round them, through the middle
+			var middle := (fac.cell_pos(fac.cell_of(p.global_position)) - p.global_position) * Vector3(1, 0, 1)
+			global_position += middle.normalized() * 1.1 * dt
+			continue
+		var beside := off.slide(way)
+		if off.length() > 3.0 or beside.length() < 0.6 or beside.length() > 1.6:
+			continue
+		var c := fac.cell_pos(fac.cell_of(global_position))
+		var side := beside.normalized()
+		if (global_position - c).dot(side) < 0.45: # the middle of the hall, more or less: see move_to
+			global_position += side * 1.2 * dt
+
+## Well off the middle of wherever they are.
+func _aside(p: Player) -> bool:
+	return ((fac.cell_pos(fac.cell_of(p.global_position)) - p.global_position) * Vector3(1, 0, 1)).length() > 0.9
+
+func _in_hiding(c: Vector2i) -> bool:
+	return game.living().any(func(p: Player) -> bool: return p.holding and fac.cell_of(p.global_position) == c)
+
+## Somebody it has not found holds their breath a few steps away.
+func _held_near() -> bool:
+	return game.living().any(func(p: Player) -> bool: return p.holding and global_position.distance_to(p.global_position) < 8.0)
+
+## Luck evened out. Pressed hard, people get a while without it. Left alone for long,
+## they get a visit, or something like it: it comes their way, not to them.
+func _pace(dt: float) -> void:
+	leaving = maxf(0.0, leaving - dt)
+	if grace(): # a long wait already, to whoever is playing
+		quiet_for += dt
+	if passive or grace() or game.tutorial or game.escaping or _quarry().is_empty():
+		return
+	if state == S.CHASE:
+		pressure += dt / Tuning.PRESSURE_CHASE
+		_passing = false
+	elif nearest <= Tuning.PRESSURE_RANGE:
+		pressure += dt / Tuning.PRESSURE_NEAR
+	else:
+		pressure -= dt / Tuning.PRESSURE_FALL
+	pressure = clampf(pressure, 0.0, 1.0)
+	var before := drifting()
+	quiet_for = 0.0 if nearest <= Tuning.PRESSURE_RANGE else quiet_for + dt
+	if drifting() and not before and state == S.WANDER and leap < 0.0:
+		_new_wander() # whatever it had in mind can wait
+	var free := state in IDLE or state in [S.SEARCH, S.STALK]
+	if nearest <= 8.0 and state != S.CHASE:
+		_passing = true
+	elif _passing and nearest > Tuning.PRESSURE_RANGE and state in IDLE:
+		_passing = false
+		_keep_away(Tuning.PASSED_BY)
+	if pressure >= Tuning.PRESSURE_HIGH and leaving <= 0.0 and free and leap < 0.0:
+		pressure = 0.4
+		_keep_away(game.rules.away)
+
+## It takes itself off. A noise still brings it back.
+func _keep_away(secs: float) -> void:
+	leaving = maxf(leaving, secs)
+	inkling = Vector3.INF
+	sweep.clear()
+	if state != S.WANDER or _people_by(target) < Tuning.AWAY_FROM:
+		state = S.WANDER
+		_new_wander()
+
+func drifting() -> bool:
+	return quiet_for > game.rules.quiet and leaving <= 0.0
+
+## Metres of corridor from somewhere to the nearest survivor.
+func _people_by(at: Vector3) -> float:
+	var best := INF
+	for p: Player in _quarry():
+		best = minf(best, fac.path_distance(at, p.global_position))
+	return best
 
 func mouth_pos() -> Vector3:
 	return body.mouth()
@@ -412,6 +565,8 @@ func _physics_process(dt: float) -> void:
 	if leap < 0.0: # it lands first
 		warning -= dt
 	tired -= dt
+	_tell(dt)
+	_pace(dt)
 	calm_for += dt
 	_inkling_wait -= dt
 	if _inkling_wait <= 0.0:
@@ -468,6 +623,8 @@ func _physics_process(dt: float) -> void:
 			elif not _busy():
 				_fancy()
 		S.SNIFF:
+			if _held_near():
+				timer -= dt * game.rules.bored # it finds nothing of interest here
 			if timer <= 0.0:
 				state = S.WANDER
 				if plan == S.WANDER and randf() < Tuning.SNIFF_TURN:
@@ -494,14 +651,20 @@ func _physics_process(dt: float) -> void:
 			if move_to(target, lerpf(_now(Tuning.ENTITY_SLOW), _now(Tuning.ENTITY_FAST), aggression), dt):
 				_start_search()
 		S.SEARCH:
+			if _held_near():
+				timer -= dt * game.rules.bored
 			if timer <= 0.0:
 				state = S.WANDER
 				_new_wander()
 			elif move_to(target, lerpf(_now(Tuning.ENTITY_SLOW), _now(Tuning.ENTITY_SEARCH_FAST), aggression), dt):
-				target = fac.cell_pos(fac.random_cell_near(fac.cell_of(global_position), 1))
+				var next := fac.random_cell_near(fac.cell_of(global_position), 1)
+				target = global_position if _in_hiding(next) else fac.cell_pos(next)
 		S.STALK:
 			# Creep close, then stand in the dark and wait.
-			move_to(target, Tuning.STALK_SPEED, dt)
+			if _held_near():
+				timer -= dt * game.rules.bored
+			if not _poised():
+				move_to(target, Tuning.STALK_SPEED, dt)
 			if timer <= 0.0:
 				_end_stalk()
 		S.CHASE:
@@ -581,7 +744,7 @@ func _fancy_map() -> void:
 			for n in fac.ways(c):
 				_maze.connect_points(fac.cid(c), fac.cid(n))
 	for c in fac.cells:
-		_maze.set_point_weight_scale(fac.cid(c), 1.0 + randf() * Tuning.ROAM_WHIM + Tuning.ROAM_STALE * (1.0 - _stale(c)))
+		_maze.set_point_weight_scale(fac.cid(c), 1.0 + randf() * Tuning.ROAM_WHIM + Tuning.ROAM_STALE * (1.0 - _stale(c)) + (8.0 if _in_hiding(c) else 0.0))
 
 ## The way there on that map. Empty if a blast door is shut across it.
 func _way_to(p: Vector3) -> Array[Vector2i]:
@@ -642,6 +805,8 @@ func _arrive() -> void:
 
 ## Now and then something along the way takes its fancy.
 func _fancy() -> void:
+	if nearest <= Tuning.TELL_RANGE and not drifting() and surface == 1:
+		return # it does not settle down right over somebody
 	if surface == 1 and hang_wait <= 0.0:
 		hang_wait = randf_range(Tuning.HANG_REST.x, Tuning.HANG_REST.y)
 		state = S.HANG
@@ -928,17 +1093,31 @@ func chase_speed() -> float:
 func _start_stalk() -> bool:
 	stalk_rest = 5.0 # nobody in range: try again soon
 	var near := game.living().filter(func(p: Player) -> bool: return fac.path_distance(global_position, p.global_position) < Tuning.STALK_RANGE)
-	if near.is_empty() or game.unseen or rage > 0.0 or passive or tired > 0.0 or grace() or threat() < Tuning.THREAT_STALK:
+	if near.is_empty() or game.unseen or rage > 0.0 or passive or tired > 0.0 or leaving > 0.0 or grace() or threat() < Tuning.THREAT_STALK:
 		return false
 	var p: Player = near.pick_random()
-	target = fac.cell_pos(fac.random_cell_near(fac.cell_of(p.global_position), 1))
+	target = _beside(p, 1)
+	_told.clear() # from here on it is silent, and has to give itself away again
 	state = S.STALK
 	timer = Tuning.STALK_TIME
 	stalk_rest = timer + _now(Tuning.STALK_REST) * randf_range(0.7, 1.3)
 	return true
 
+## Somewhere within so many cells of somebody, but not where they are.
+func _beside(p: Player, cells: int) -> Vector3:
+	var at := fac.cell_of(p.global_position)
+	for i in 8:
+		var c := fac.random_cell_near(at, cells)
+		if c != at:
+			return fac.cell_pos(c)
+	return fac.cell_pos(at)
+
+## They hear it go, if they have heard it come.
 func _end_stalk() -> void:
+	_tell_wait = 0.0
 	state = S.WANDER
+	if not _told.is_empty():
+		leaving = maxf(leaving, Tuning.PASSED_BY)
 	_new_wander()
 
 ## Beams on its skin. Glimpse it and it only stirs; keep it lit and it comes.
@@ -979,6 +1158,8 @@ func _new_wander() -> void:
 func _think_where() -> void:
 	_inkling_wait = randf_range(Tuning.INKLING_EVERY.x, Tuning.INKLING_EVERY.y)
 	inkling = Vector3.INF
+	if leaving > 0.0:
+		return
 	var choices := game.living().filter(func(p: Player) -> bool: return p != game.player or not game.unseen)
 	if game.rules.rounds and not passive and not grace() and not choices.is_empty():
 		inkling = fac.cell_pos(fac.random_cell_near(fac.cell_of(choices.pick_random().global_position), Tuning.INKLING_ASTRAY))
@@ -1041,6 +1222,13 @@ func _go_through_room() -> bool:
 	return true
 
 func _choose_target() -> void:
+	_pick_target()
+	if leaving > 0.0 and not passive and _people_by(target) < Tuning.AWAY_FROM:
+		plan = S.WANDER
+		sweep.clear()
+		target = _far_off()
+
+func _pick_target() -> void:
 	plan = S.WANDER
 	_nosed = false
 	if passive:
@@ -1049,6 +1237,13 @@ func _choose_target() -> void:
 	if grace():
 		target = _far_off()
 		return
+	if drifting() and not game.tutorial:
+		var who := _quarry()
+		if not who.is_empty():
+			sweep.clear()
+			trot = true
+			target = _beside(who.pick_random(), Tuning.DRIFT_ASTRAY)
+			return
 	if _go_through_room():
 		return
 	if _plan_habit():
@@ -1067,6 +1262,10 @@ func _choose_target() -> void:
 		target = _somewhere()
 
 func start_escape() -> void:
+	if hushed:
+		hushed = false
+		if state == S.STUN:
+			state = S.SEARCH # so that it is heard, and stunned for the full time from here
 	speaker = null
 	aggression = 1.0
 	rage = 0.0
@@ -1077,6 +1276,26 @@ func start_escape() -> void:
 		timer = maxf(timer, Tuning.ESCAPE_STUN)
 	else:
 		stun(Tuning.ESCAPE_STUN)
+
+var hushed := false ## down with everything else, until the alarm
+
+## Host only. The last panel takes it off its feet, without a sound, for as long as the
+## hush lasts. A kill is not interrupted, and the cold does as well.
+func start_hush() -> void:
+	if state == S.KILL or docile > 0.0:
+		return
+	hushed = true
+	state = S.STUN
+	timer = 60.0 # start_escape ends it
+	woken = true
+	rage = 0.0
+	warning = 0.0
+	tired = 0.0
+	leap = -1.0
+	prey = null
+	speaker = null
+	lost_speakers = {}
+	scanned = 0.0
 
 # --- Movement ---
 
@@ -1348,6 +1567,7 @@ func move_to(p: Vector3, speed: float, dt: float) -> bool:
 		return true
 	var step := to.limit_length(speed * dt)
 	global_position += step
+	_skirt(to, dt)
 	if to.length() > 0.05:
 		rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), minf(1.0, dt * 8.0))
 	return false

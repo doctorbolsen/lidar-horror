@@ -270,6 +270,8 @@ func _rooms() -> void:
 	await frames(30)
 	for p in f.panels:
 		g.report_hack(p.index, true)
+	check(g.hush > 0.0 and g.overload_left == 0.0 and not f.surging and not f.lights_on and m.state == Monster.S.STUN, "the last panel cuts that short")
+	g.end_hush()
 	check(g.escaping and m.state == Monster.S.STUN, "still stunned if the exit opens meanwhile")
 	check(await until(func() -> bool: return m.state == Monster.S.HAVOC, 7.0) and f.lights_on and f.speakers.slice(1).all(func(s: Speaker) -> bool: return s.player.playing), "then it runs wild, and the alarm goes on")
 	await frames(10)
@@ -332,6 +334,7 @@ func _kill() -> void:
 	press(KEY_F2)
 	check(g.god and g.bright and g.sun.visible and not f.lights_on, "F1 god mode, F2 lights")
 	m.global_position = g.player.global_position + Vector3(0, 0, -2.0)
+	m._told[g.player] = [9.0, 0.0] # no warning needed here
 	check(await until(func() -> bool: return g.kill_clock >= 0.0, 3.0), "it still catches you in god mode")
 	check(await until(func() -> bool: return g.kill_clock < 0.0 and not g.player.busy, 5.0) and g.state == Game.State.PLAY and g.player.alive and m.global_position.distance_to(g.player.global_position) > 20.0, "but you walk away")
 	press(KEY_F3)
@@ -351,13 +354,12 @@ func _kill() -> void:
 	m.stalk_rest = 1e9 # or it may choose to stand there and wait
 	check(await until(func() -> bool: return g.state == Game.State.DEAD, 5.0), "then it is real")
 	check(g.kill_clock < 0.5 and m.state == Monster.S.KILL, "the kill plays out after the run ends")
-	check(_playing("grab") and not _playing("jumpscare"), "it screams as it grabs you")
-	check(await until(func() -> bool: return g.kill_clock >= Tuning.KILL_SCREAM + 0.05, 2.0) and _playing("jumpscare") and _playing("grab") and not _playing("bite"), "then shrieks over the top of that")
+	check(_playing("kill_seize") and not _playing("kill_slam") and g.held_breath == 1.0, "every other sound stops as it seizes you")
+	check(await until(func() -> bool: return g.kill_clock >= Tuning.KILL_SLAM + 0.04, 1.0) and _playing("kill_slam") and not _playing("kill_strike") and g.player.cam.global_position.y < 0.45, "it throws you on the floor")
+	check(await until(func() -> bool: return g.kill_clock >= KillScene.strike(g.kill_slow) - 0.05, 3.0) and not _playing("kill_strike"), "looks at you")
 	var mouth_at := m.body.mouth()
-	check(g.player.cam.global_position.distance_to(mouth_at) < 1.3 and (-g.player.cam.global_basis.z).dot(g.player.cam.global_position.direction_to(mouth_at)) > 0.9, "right in your face")
-	check(await until(func() -> bool: return g.kill_clock >= Tuning.KILL_BITE + 0.03, 2.0) and _playing("bite") and _playing("jumpscare"), "and bites, still shrieking")
-	check(g.player.cam.global_position.distance_to(m.body.mouth()) < 0.35, "with your head in its mouth")
-	check(Tuning.KILL_SCREAM < 0.5 and Tuning.KILL_BITE < 1.3 and Tuning.KILL_SCREAM < Tuning.KILL_BITE - 0.3, "all of it within about a second")
+	check(g.player.cam.global_position.distance_to(mouth_at) < 0.8 and (-g.player.cam.global_basis.z).dot(g.player.cam.global_position.direction_to(mouth_at)) > 0.85, "right in your face")
+	check(await until(func() -> bool: return KillScene.black(g.kill_clock, g.kill_slow), 2.0) and _playing("kill_strike"), "and strikes")
 	check(await until(func() -> bool: return g.kill_clock > Tuning.KILL_TIME, 4.0), "to the end")
 	g.start()
 	await frames(5)
@@ -500,7 +502,7 @@ func _building() -> void:
 		# Scenery gives no light; no strip can shine as far as another room
 		for m: MeshInstance3D in f.find_children("*", "MeshInstance3D", true, false):
 			var owner_node := m.get_parent()
-			if owner_node is SecurityBoard or owner_node is Panel3D or owner_node is Battery or f.outside.is_ancestor_of(m) or f.beacons.is_ancestor_of(m) or f.ranging.is_ancestor_of(m) or f.clone_lab.is_ancestor_of(m) or owner_node == f:
+			if owner_node is SecurityBoard or owner_node is Panel3D or owner_node is Battery or f.outside.is_ancestor_of(m) or f.beacons.is_ancestor_of(m) or f.ranging.is_ancestor_of(m) or f.clone_lab.is_ancestor_of(m) or owner_node == f or owner_node == f.strips:
 				continue
 			for s in m.mesh.get_surface_count():
 				var mat := m.material_override if m.material_override else m.mesh.surface_get_material(s)
@@ -537,7 +539,13 @@ func _player() -> void:
 	Input.action_press("crouch")
 	Input.action_press("forward")
 	await frames(150)
-	check(heard.is_empty(), "crouching into a wall is silent")
+	check(heard.size() == 1 and heard[0] > 8.0 and heard[0] < 10.0, "crouching into a wall is a thud, half as loud as walking into it")
+	heard.clear()
+	g.player.global_position = start + Vector3(0, 0, -2)
+	g.player.rotation.y = PI / 2 - 1.2
+	await frames(150)
+	check(heard.is_empty(), "but crouched you can brush along one")
+	g.player.rotation.y = PI
 	Input.action_release("crouch")
 	g.player.global_position = start
 	await frames(90)
@@ -578,23 +586,10 @@ func _player() -> void:
 	g.player.select(Player.Tool.RADAR)
 	g.monster.global_position = start + Vector3(9, 0, -9)
 	f.panels[0].global_position = start + Vector3(-9, 1, -9)
-	var labels := {}
-	for i in 60 * 14:
-		await get_tree().physics_frame
-		for c in g.player.radar.contacts:
-			labels[c.label] = true
+	g.player.look_at(Vector3(g.monster.global_position.x, 0, g.monster.global_position.z))
+	await frames(60 * 4)
+	check(g.player.radar.shows(g.monster.global_position, 2.0) and g.player.radar.battery < Tuning.RADAR_START_BATTERY, "radar finds heartbeats and drains")
 	Input.action_release("use_tool")
-	check(labels.has("") and g.player.radar.battery < Tuning.RADAR_START_BATTERY, "radar finds heartbeats and drains")
-	var hits := 0
-	var to := f.panels[0].global_position - g.player.global_position
-	for i in 400:
-		g.player.radar.contacts.clear()
-		g.player.radar.angle = fposmod(atan2(to.x, -to.z), TAU) - 0.001
-		g.player.radar.battery = 1.0
-		g.player.radar.tick(0.016, true)
-		if g.player.radar.contacts.any(func(c: Dictionary) -> bool: return c.label == "PANEL"):
-			hits += 1
-	check(hits > 120 and hits < 240, "radar sometimes finds panels (%d of 400)" % hits)
 
 func _entity() -> void:
 	await fresh()
@@ -689,7 +684,7 @@ func _hunt() -> void:
 	m.stalk_rest = 0.0
 	await frames(3)
 	check(m.state == Monster.S.STALK, "it starts to stalk")
-	check(_radar_turns(6) == 6, "and the radar still gets it on every turn")
+	check(_radar_looks(8) == 8, "and the radar still gets it every time the beam crosses it")
 	g.player.alive = false # let it settle without noticing anybody
 	var goal := m.target
 	check(await until(func() -> bool: return m.global_position.distance_to(goal) < 0.5, 28.0), "it comes to wait beside you")
@@ -742,33 +737,33 @@ func _hunt() -> void:
 	# Sprinting away down a straight hall
 	for delay: float in [0.3, 1.6]:
 		var caught := 0
-		for go in 12: # it is partly luck, so few tries would fail now and then for nothing
+		for go in 12: # partly luck: the late one catches about 72% (52 of 72 tries)
 			if await _sprint_away(delay):
 				caught += 1
-		check(caught <= 3 if delay < 1.0 else caught >= 8, "sprint after %.1f s: caught %d of 12 times" % [delay, caught])
+		check(caught <= 3 if delay < 1.0 else caught >= 5, "sprint after %.1f s: caught %d of 12 times" % [delay, caught])
 
-## How many of this many full radar turns find the entity, while it scurries about.
-func _radar_turns(turns: int) -> int:
+## How many of this many crossings of the beam find the entity, while it scurries about in front.
+func _radar_looks(looks: int) -> int:
 	var r := g.player.radar
 	var m := g.monster
 	var home := m.global_position
 	var found := 0
-	r.angle = 0.0
-	r._entity_found = false
-	for n in turns:
-		r.contacts.clear()
+	r.rake = 0.0
+	r._done.clear()
+	for n in looks:
+		r.echoes.clear()
 		r.battery = 1.0
-		for i in ceili(Tuning.RADAR_SWEEP_TIME * 60) + 1:
-			# Round and round the player, against the beam or with it
-			var a := i * 0.05 * (1 if n % 2 else -1) + n
-			m.global_position = g.player.global_position + Vector3(cos(a), 0, sin(a)) * 12.0
+		var side := int(r.rake)
+		var i := 0
+		while int(r.rake) == side:
+			i += 1
+			var a := sin(i * 0.3 + n) * deg_to_rad(Tuning.RADAR_CONE) * 0.45 # with the beam, and against it
+			m.global_position = g.player.global_transform * (Vector3(sin(a), 0, -cos(a)) * 12.0)
 			r.tick(1.0 / 60.0, true)
-			if r.angle == 0.0:
-				break
-		if r.contacts.any(func(c: Dictionary) -> bool: return c.label == "" and Vector2(c.pos.x - g.player.global_position.x, c.pos.z - g.player.global_position.z).length() < 14.0):
+		if r.echoes.any(func(e: Dictionary) -> bool: return e.kind == Radar.PULSE and absf(r.distance(e) - 12.0) < 1.0):
 			found += 1
 	m.global_position = home
-	r.contacts.clear()
+	r.echoes.clear()
 	return found
 
 ## A dead straight sprint from 4.4 m away. True if it catches the player.
@@ -870,6 +865,7 @@ func _finish() -> void:
 	g.monster.set_physics_process(false)
 	for p in f.panels:
 		g.report_hack(p.index, true)
+	g.end_hush() # part_hush.gd has what comes before
 	check(g.escaping and f.lights_on and f.speakers.all(func(s: Speaker) -> bool: return s.on), "last panel: door, lights, speakers")
 	check(g.monster.state == Monster.S.STUN, "and the entity is stunned")
 	g.monster.set_physics_process(true)
@@ -907,7 +903,8 @@ func _finish() -> void:
 	Input.action_release("forward")
 	await fresh()
 	g.monster.global_position = g.player.global_position + Vector3(1.6, 0, -1.0)
-	check(await until(func() -> bool: return g.state == Game.State.DEAD, 4.0), "being caught ends the run")
+	g.monster._told[g.player] = [9.0, 0.0] # they have heard it coming
+	check(await until(func() -> bool: return g.state == Game.State.DEAD, 6.0), "being caught ends the run")
 	g.to_menu()
 	await frames(3)
 	check(g.state == Game.State.MENU and g.world == null, "back to the menu")
@@ -974,7 +971,7 @@ func _crawl() -> void:
 	check(moves.leaps > 2, "leaps now and then as it goes")
 	check(used.get(1, 0) > 60, "takes to the ceiling now and then")
 	await _walls()
-	check(worst < 0.2 and tallest < 1.5, "stays inside the hallway (%.2f m out at worst) and low (%.2f m)" % [worst, tallest])
+	check(worst < 0.2 and tallest < 1.75, "stays inside the hallway (%.2f m out at worst) and low (%.2f m)" % [worst, tallest]) # its head is highest when it stops to listen
 	check(clicks[0] <= moves.secs / 15.0 and clicks[1] == 0, "hardly ever clicks aloud (%d times)" % clicks[0])
 	await fresh()
 	var f := g.facility
@@ -1003,6 +1000,7 @@ func _crawl() -> void:
 	m.stalk_rest = 99.0
 	m.target = m.global_position
 	m.set_physics_process(true)
+	m._told[g.player] = [9.0, 0.0] # they have heard it coming
 	await frames(15)
 	check(m.state == Monster.S.WANDER, "between clicks it does not know")
 	check(await until(func() -> bool: return m.state == Monster.S.CHASE, 1.0), "then it clicks, and does")

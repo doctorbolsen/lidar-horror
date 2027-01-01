@@ -56,4 +56,4 @@ static func run(t: Node) -> void:
 	for p in f.panels:
 		if p.lone:
 			g.report_hack(p.index, true)
-	t.check(g.escaping, "hacking it lifts the lockdown")
+	t.check(g.lifted(), "hacking it lifts the lockdown")

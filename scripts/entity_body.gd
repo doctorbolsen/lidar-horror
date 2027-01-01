@@ -30,6 +30,10 @@ var creep := 0.0 ## 1 when stalking: low, slow, head cocked
 var stunned := false
 var daze := 0.0 ## 1 while it is stunned: flat on its belly, head thrashing
 var kill := -1.0 ## seconds into killing someone; below 0 if it is not
+var kill_at := Vector3.INF ## the floor under their head, or INF for a little way ahead of it
+var kill_slow := false ## see KillScene
+var kill_side := 1.0
+var _before: Array[Transform3D] = [] ## how it was when it seized them
 var gnaws := false
 var gnaw := 0.0 ## 1 with its chest up against something, tearing at it with its teeth
 var sniffs := false
@@ -90,17 +94,17 @@ func _restraints() -> void:
 	var neck := _hold("neck")
 	collar = neck
 	var tilt := Basis(Vector3.RIGHT, -0.90)
-	var o := Vector3(0, 2.150, -0.090) - _rest("neck")
-	_band(neck, o, tilt, 0.082, 0.104, 0.062, steel)
-	Props.mesh(neck, o + tilt * Vector3(0, 0, 0.107), Vector3(0.05, 0.045, 0.03), steel).basis = tilt
-	_chain(neck, o + tilt * Vector3(0.0, 0, 0.122), Vector3(0.0, -1, 0.42), 9, steel)
+	var o := Vector3(0, 2.146, -0.088) - _rest("neck")
+	_band(neck, o, tilt, 0.104, 0.130, 0.062, steel)
+	Props.mesh(neck, o + tilt * Vector3(0, 0, 0.133), Vector3(0.05, 0.045, 0.03), steel).basis = tilt
+	_chain(neck, o + tilt * Vector3(0.0, 0, 0.148), Vector3(0.0, -1, 0.42), 9, steel)
 	for s: String in ["R", "L"]:
 		var hold := _hold("forearm" + s)
 		var from := _rest("forearm" + s)
 		var way := _rest("hand" + s) - from
 		var turn := Basis(Quaternion(Vector3.UP, way.normalized()))
-		_band(hold, way * 0.83, turn, 0.038, 0.056, 0.085, steel)
-		_chain(hold, way * 0.83 + turn * Vector3(0, 0, 0.059), Vector3(0.1 if s == "R" else -0.1, -1, 0.25), 7 if s == "R" else 3, steel)
+		_band(hold, way * 0.83, turn, 0.046, 0.066, 0.085, steel)
+		_chain(hold, way * 0.83 + turn * Vector3(0, 0, 0.069), Vector3(0.1 if s == "R" else -0.1, -1, 0.25), 7 if s == "R" else 3, steel)
 
 func _band(to: Node3D, at: Vector3, turn: Basis, inner: float, outer: float, height: float, mat: Material) -> void:
 	var ring := TorusMesh.new()
@@ -167,7 +171,7 @@ func walk(moved: float, dt: float, wants_fury: bool, wants_creep: bool) -> bool:
 	var before := int(gait / STEP) if up > 0.5 else int(phase * 2.0)
 	gait += moved
 	phase += moved / _cycle()
-	up = move_toward(up, 1.0 if wants_up or kill >= 0.0 else 0.0, dt * (6.0 if kill >= 0.0 else 2.2))
+	up = move_toward(up, 1.0 if wants_up and kill < 0.0 else 0.0, dt * 2.2)
 	_cling()
 	var beat := int(clock / SNAP)
 	clock += dt
@@ -201,6 +205,11 @@ func _turn(id: String, x: float, y := 0.0, z := 0.0) -> void:
 func pose(moving: float, dt: float) -> void:
 	_split(0.0)
 	_shake_head(dt)
+	if kill >= 0.0:
+		_kill_pose()
+		return
+	_before.clear()
+	kill_at = Vector3.INF
 	if up >= 1.0:
 		_stand_pose(moving)
 		return
@@ -254,10 +263,14 @@ func _crawl_pose(moving: float) -> void:
 	var roll := sin(wave - 0.5) * moving * (1.0 - fury)
 	var bound := sin(wave - 0.6) * moving * fury # the whole back works at a gallop
 	var low := HEIGHT - 0.17 * creep - 0.05 * fury - 0.08 * squeeze + 0.018 * sin(wave * 2.0) * moving * (1.0 - fury) + 0.045 * bound - 0.26 * jump.x - 0.28 * jump.z - 0.08 * sniff + 0.02 * wrench
+	# Standing still it lifts its chest and its head over its shoulders, to listen. That is the
+	# shape the lidar finds at the end of a hall: somebody, on hands and knees, looking back
+	var alert := (1.0 - 0.75 * moving) * (1.0 - fury) * (1.0 - creep) * (1.0 - squeeze) * (1.0 - maxf(maxf(sniff, gnaw), maxf(daze, cold)))
+	alert *= 1.0 - maxf(jump.x, maxf(jump.y, jump.z))
 	low = lerpf(low, 0.37 + 0.03 * sin(clock * 19.0), daze)
 	low = lerpf(low - 0.12 * cold, 0.47, curl)
 	skel.set_bone_pose_position(bone.hips, Vector3(0.045 * roll, low, 0.48 + 0.12 * jump.x + 0.07 * wrench))
-	_bend("hips", -1.28 - 0.16 * jump.x + 0.10 * jump.y - 0.12 * daze + 0.42 * gnaw + 0.08 * creep * (1.0 - moving) + 0.16 * bound + shiver * 0.012, 0.10 * roll, 0.10 * roll)
+	_bend("hips", -1.28 + 0.40 * alert - 0.16 * jump.x + 0.10 * jump.y - 0.12 * daze + 0.42 * gnaw + 0.08 * creep * (1.0 - moving) + 0.16 * bound + shiver * 0.012, 0.10 * roll, 0.10 * roll)
 	_bend("spine", -0.22 + breath * 0.02 - 0.02 * curl + 0.20 * wrench - 0.22 * bound + 0.12 * jump.y + shiver * 0.02, -0.05 * roll, -0.10 * roll + 0.28 * sin(clock * 6.3) * daze)
 	_bend("chest", 0.08 + breath * 0.03 - 0.06 * curl - 0.12 * bound + 0.10 * jump.y + shiver * 0.03, -0.14 * roll, -0.13 * roll)
 	# The neck folds right back so the face points where it is going. On the
@@ -265,8 +278,8 @@ func _crawl_pose(moving: float) -> void:
 	var crane := 0.35 * smoothstep(2.2, 3.0, absf(climb)) * maxf(creep, hang)
 	var sway := sniff * 0.55 * sin(clock * 1.9)
 	var bob := sniff * 0.05 * sin(clock * 17.0)
-	_turn("neck", 0.78 + crane - 0.50 * sniff - 0.20 * gnaw - 1.21 * curl + 0.22 * daze + 0.40 * wrench + 0.12 * bound - 0.26 * creep + _head_turn.x * 0.4 + shiver * 0.05, _head_turn.z * 0.4 + sway * 0.5, _head_turn.y * 0.5 - 0.06 * roll)
-	_turn("head", 0.52 + crane - 0.10 * sniff + bob - 0.15 * gnaw + 0.56 * curl + 0.15 * wrench + 0.06 * bound + 0.22 * creep + _head_turn.x + shiver * 0.06, _head_turn.z * 0.5 + sway * 0.5 + 0.10 * grind, _head_turn.y * 0.7 + 0.35 * gnaw * sin(clock * 4.1) + shiver * 0.05)
+	_turn("neck", 0.78 + 0.26 * alert + crane - 0.50 * sniff - 0.20 * gnaw - 1.21 * curl + 0.22 * daze + 0.40 * wrench + 0.12 * bound - 0.26 * creep + _head_turn.x * 0.4 + shiver * 0.05, _head_turn.z * 0.4 + sway * 0.5, _head_turn.y * 0.5 - 0.06 * roll)
+	_turn("head", 0.52 - 0.66 * alert + crane - 0.10 * sniff + bob - 0.15 * gnaw + 0.56 * curl + 0.15 * wrench + 0.06 * bound + 0.22 * creep + _head_turn.x + shiver * 0.06, _head_turn.z * 0.5 + sway * 0.5 + 0.10 * grind, _head_turn.y * 0.7 + 0.35 * gnaw * sin(clock * 4.1) + shiver * 0.05)
 	for limb: Array in LIMBS:
 		var arm: bool = limb[0].begins_with("uparm")
 		var s := 1.0 if limb[0].ends_with("R") else -1.0
@@ -410,75 +423,108 @@ func _stand_pose(moving: float) -> void:
 	var since := fmod(clock, SNAP) / SNAP
 	var wide := smoothstep(0.08, 0.45, since)
 	_jaw(lerpf(0.13 + breath * 0.03, lerpf(0.30, -0.16, wide) + 0.05 * sin(clock * 37.0), fury), 0.055 * wide * fury)
-	if kill >= 0.0:
-		_kill_pose()
 
-## How far it is into one of its two jabs at your face while it screams, 0 to 1.
-func lunge(k: float) -> float:
-	var share := (k - Tuning.KILL_SCREAM) / (Tuning.KILL_BITE - 0.09 - Tuning.KILL_SCREAM)
-	return absf(sin(share * TAU)) ** 3 if share > 0.0 and share < 1.0 else 0.0
+## It has somebody, and will put their head down on this piece of floor.
+func seize(at: Vector3, slow: bool, side: float) -> void:
+	kill = 0.0
+	kill_at = at
+	kill_slow = slow
+	kill_side = side
+	_before.clear()
 
-## Seize, draw close, scream, bite. Timed with Game._play_kill.
+## Throw them down, be on top of them at once, lower its face to theirs, strike.
+## On hands and feet over them. Timed by KillScene, like Game._play_kill.
 func _kill_pose() -> void:
-	var scream := Tuning.KILL_SCREAM
-	var grab := smoothstep(0.0, 0.09, kill)
-	var drawn := smoothstep(0.08, scream, kill)
-	var rear := smoothstep(scream - 0.10, scream + 0.03, kill)
-	var jab := lunge(kill)
-	var strike := smoothstep(Tuning.KILL_BITE - 0.09, Tuning.KILL_BITE, kill)
-	var shut := smoothstep(Tuning.KILL_BITE - 0.11, Tuning.KILL_BITE + 0.03, kill)
-	var shiver := sin(clock * 53.0) * lerpf(0.02, 0.075, rear)
-	for side in 2:
-		var s := 1.0 if side == 0 else -1.0
-		var n := "R" if side == 0 else "L"
-		_turn("thigh" + n, 0.75 if side == 0 else 0.25, 0, s * 0.08) # stooping to your height
-		_turn("shin" + n, -1.30 if side == 0 else -1.15)
-		_turn("foot" + n, 0.55 if side == 0 else 0.90)
-		_turn("uparm" + n, lerpf(0.4, 1.42, grab) + shiver * s, 0, -s * 0.34)
-		_turn("forearm" + n, 0.30 + 0.25 * drawn + shiver, 0, -s * (0.26 + 0.2 * drawn))
-		_turn("hand" + n, 0.25, 0, s * 0.25)
-		for i in 4:
-			_turn("finger%d%s" % [i, n], 0.25 + 0.5 * grab + 0.05 * sin(clock * 20.0 + i), 0, -s * 0.25 * grab)
-	skel.set_bone_pose_position(bone.hips, _rest("hips") - Vector3(0, 0.235, 0))
-	var lean := 0.10 + 0.22 * drawn - 0.42 * rear + 0.35 * jab + 0.55 * strike
-	_turn("hips", 0, 0, 0)
-	_turn("spine", -lean * 0.5, 0, shiver * 0.5)
-	_turn("chest", -lean * 0.5 + shiver * 0.4, 0, 0)
-	var curious := sin(kill * 8.0) * 0.55 * drawn * (1.0 - rear) # it tilts its head at you
-	_turn("neck", lean * 0.4 - 0.12 * drawn + 0.30 * rear - 0.45 * strike, 0, curious * 0.35)
-	# Whatever the rest of it does, it keeps its face to yours
-	_aim("head", Basis(Vector3.UP, shiver * 0.6) * Basis(Vector3.RIGHT, -0.06 + 0.10 * jab + shiver) * Basis(Vector3.BACK, curious + shiver * 1.5 + sin(clock * 31.0) * 0.16 * rear * (1.0 - strike)))
-	# Open from the first moment, and then much too far
-	var agape := maxf(rear, 0.45 * grab) * (1.0 - shut)
-	_jaw(lerpf(0.30, 0.04, drawn) - 0.30 * agape + 0.25 * shut + shiver, 0.03 * drawn + 0.045 * agape)
-	# The seam gapes and shuts as it looks you over. Then the whole head comes apart,
-	# too far at first, and closes again round yours.
-	var peek := 0.13 * drawn * maxf(0.0, sin(kill * 26.0)) * (1.0 - rear)
-	var burst := smoothstep(scream - 0.05, scream + 0.09, kill)
-	var ripple := 0.10 * exp(-maxf(0.0, kill - scream) * 7.0) * sin((kill - scream) * 40.0) + 0.045 * sin(clock * 43.0)
-	_split((maxf(peek, burst) + ripple * burst + 0.12 * jab) * (1.0 - 0.80 * shut))
+	if _before.is_empty(): # whatever it was doing, it goes on from there
+		if skel.get_bone_pose_position(bone.hips).y < 0.1:
+			_crawl_pose(0.0)
+		_before.append(transform)
+		for i in skel.get_bone_count():
+			_before.append(skel.get_bone_pose(i))
+	var slam := Tuning.KILL_SLAM
+	var strike := KillScene.strike(kill_slow)
+	var there := KillScene.there(kill_slow)
+	var hurl := smoothstep(0.03, slam, kill) # arms up and over, and down
+	var down := smoothstep(slam + 0.10, there, kill)
+	var held := smoothstep(there, strike, kill)
+	var hit := clampf((kill - strike) / (Tuning.KILL_CUT * 0.8), 0.0, 1.0)
+	hit *= hit
+	var late := maxf(0.0, kill - strike - Tuning.KILL_CUT)
+	var jolt := 0.10 * exp(-maxf(0.0, kill - slam) * 11.0) if kill > slam else 0.0
+	var sniffing := held * (1.0 - hit) * (1.0 if kill_slow else 0.0) * sin(clock * 15.0) * maxf(0.0, sin((kill - there) * 7.0))
+	var tremble := sin(clock * 53.0) * (0.004 + 0.012 * hit)
+	for id: String in ["scapR", "scapL"]:
+		skel.set_bone_pose_position(bone[id], _rest(id) - _rest("chest") + Vector3(0, 0.03, 0.02))
+	var hips := Vector3(0, 0.92, 0.55)
+	skel.set_bone_pose_position(bone.hips, hips)
+	_bend("hips", lerpf(-0.75, -1.22, hurl) - 0.10 * down, 0, 0.05 * kill_side)
+	_bend("spine", -0.20 - 0.12 * down - 0.12 * hit, 0, -0.04 * kill_side)
+	_bend("chest", -0.06 - 0.18 * down - 0.10 * hit + tremble, 0.06 * kill_side, 0)
+	_turn("neck", lerpf(0.55, -0.12, down) - 0.15 * hit + 0.02 * sniffing, 0, 0)
+	# It turns its face down to yours, upright as you see it, with its head a little on one side
+	var tilt := kill_side * (0.10 + 0.30 * down * (0.4 + 0.6 * held if kill_slow else 0.6)) * (1.0 - hit)
+	_aim("head", Basis(Vector3.RIGHT, lerpf(-0.55, -1.16, down) - 0.15 * hit + 0.02 * sniffing + tremble) * Basis(Vector3.BACK, tilt + tremble))
+	_jaw(lerpf(0.10, 0.06, down) + 0.012 * sniffing - 0.55 * hit, 0.05 * hit)
+	# The seam only begins to part as everything goes black
+	_split(0.35 * hit * hit * (1.0 - smoothstep(0.0, 0.2, late)))
+	# Now put that head where it belongs: above theirs, and nearer
+	var floor_at: Vector3 = (get_parent() as Node3D).to_local(kill_at) if kill_at != Vector3.INF and get_parent() is Node3D else Vector3(0, 0, -1.9)
+	var gap := lerpf(0.95, 0.38, down) - 0.08 * held + 0.018 * sniffing
+	gap = lerpf(gap, 0.09, hit) + 0.25 * smoothstep(0.0, 0.5, late)
+	var want := floor_at + Vector3(0, KillScene.LIE, 0) + Vector3(0, 0.94, 0.34) * gap
+	var head := skel.get_bone_global_pose(bone.head) * Vector3(0, 0.05, -0.12)
+	hips.y = clampf(hips.y + want.y / SIZE - head.y - jolt, 0.40, 1.22)
+	skel.set_bone_pose_position(bone.hips, hips)
+	head = skel.get_bone_global_pose(bone.head) * Vector3(0, 0.05, -0.12)
+	var over := Transform3D(Basis(), Vector3(want.x - head.x * SIZE, 0, want.z - head.z * SIZE))
+	for limb: Array in LIMBS:
+		var arm: bool = limb[0].begins_with("uparm")
+		var s := 1.0 if limb[0].ends_with("R") else -1.0
+		var droop := 1.15
+		var goal: Vector3
+		if arm: # pinned either side of them, once they are down
+			var planted := over.affine_inverse() * (floor_at + Vector3(s * 0.46, 0, -0.02 + 0.10 * s * kill_side)) / SIZE
+			planted.y = _wrist(droop, 0.45)
+			goal = Vector3(s * 0.34, 1.75, head.z - 0.35).lerp(planted, smoothstep(0.35, 1.0, hurl))
+		else:
+			goal = Vector3(s * 0.34, _ankle(0.5), hips.z + 0.10 + 0.14 * s * kill_side)
+		_limb(limb, goal, Vector3(s * 0.9, 0.1, 0.8) if arm else Vector3(s * 0.5, 0.2, -1.0), arm)
+		if arm:
+			_aim(limb[2], Basis(Vector3.UP, -s * 0.25) * Basis(Vector3.RIGHT, lerpf(2.2, droop, smoothstep(0.5, 1.0, hurl))))
+			for i in 4:
+				_turn("finger%d%s" % [i, limb[0].right(1)], 0.45 + (i - 1.4) * 0.12, 0, s * (i - 1.5) * 0.15)
+		else:
+			_aim(limb[2], Basis(Vector3.UP, -s * 0.3) * Basis(Vector3.RIGHT, -0.5))
+	var share := smoothstep(0.0, 0.11, kill)
+	transform = _before[0].interpolate_with(over, smoothstep(0.02, slam, kill))
+	if share < 1.0:
+		for i in skel.get_bone_count():
+			var was := _before[i + 1]
+			skel.set_bone_pose_position(i, was.origin.lerp(skel.get_bone_pose_position(i), share))
+			skel.set_bone_pose_rotation(i, was.basis.get_rotation_quaternion().slerp(skel.get_bone_pose_rotation(i), share))
 
-## The face opens like a flower with four petals: two halves of skull, two of jaw.
+## The face tears open up its middle, from the mouth as far as the brow, and the jaw comes
+## apart below. The forehead holds, so that it never stops being a face.
 func _split(share: float) -> void:
 	bloom = share
 	for n: String in ["R", "L"]:
 		var s := 1.0 if n == "R" else -1.0
 		var part := share * (1.0 + 0.09 * s * sin(clock * 27.0)) # they do not move together
-		_turn("face" + n, (0.10 + 0.07 * s) * part, -s * 1.02 * part, -s * 0.10 * part)
-		_turn("jaw" + n, -0.45 * part, -s * 0.45 * part, s * 1.0 * part) # out to the sides, teeth inwards
+		_turn("face" + n, (0.10 + 0.07 * s) * part, -s * 0.31 * part, s * (0.17 + 0.04 * s) * part)
+		_turn("jaw" + n, -(0.70 + 0.10 * s) * part, -s * 0.24 * part, s * 0.20 * part)
 
 ## It opens past what a jaw should do: the whole bone drops away from the skull.
 func _jaw(turn: float, drop: float) -> void:
-	_turn("jaw", turn)
+	_turn("jaw", minf(turn - 0.13, 0.0)) # at 0.13 its lips meet
 	skel.set_bone_pose_position(bone.jaw, _rest("jaw") - _rest("head") + Vector3(0, -drop, -drop * 0.15))
 
 func mouth() -> Vector3:
-	return skel.global_transform * skel.get_bone_global_pose(bone.head) * Vector3(0, -0.10, -0.14)
+	return skel.global_transform * skel.get_bone_global_pose(bone.head) * Vector3(0, -0.045, -0.15)
 
 ## The hollow its head opens on, and the way that faces.
 func maw() -> Transform3D:
 	var h := skel.global_transform * skel.get_bone_global_pose(bone.head)
-	return Transform3D(h.basis.orthonormalized(), h * Vector3(0, 0.10, -0.05))
+	return Transform3D(h.basis.orthonormalized(), h * Vector3(0, 0.02, -0.08))
 
 func face() -> Vector3:
 	return skel.global_transform * skel.get_bone_global_pose(bone.head) * Vector3(0, 0.05, -0.12)

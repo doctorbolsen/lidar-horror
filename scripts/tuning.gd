@@ -11,8 +11,14 @@ const ACCEL := 14.0
 const STAMINA_TIME := 6.0
 const STAMINA_REGEN := 0.6
 const MOUSE_SENS := 0.0022
-## Speed into a wall needed to count as touching it. Crouching is always silent.
+## Speed into a wall needed to count as touching it. Crouched, you can brush along one
+## (up to an angle of 30 degrees), but not walk into it.
 const BUMP_SPEED := 0.5
+const BUMP_SPEED_CROUCHED := 0.7
+## Holding your breath: seconds from fresh to gasping for air. It comes out of your stamina,
+## so whoever has just sprinted has none to hold. At least this much of it to begin.
+const BREATH_TIME := 9.0
+const BREATH_LEAST := 0.15
 
 # --- Noise: how far away the entity can hear each thing ---
 ## Walking itself is silent. Touching a wall is not: a brush makes at least
@@ -24,6 +30,9 @@ const NOISE_PINGER := 10.0
 const NOISE_GRATE := 8.0
 const NOISE_SPRINT := 14.0
 const NOISE_BUMP := 18.0
+## Letting your breath go in time, and running out of it.
+const NOISE_BREATH := 2.5
+const NOISE_GASP := 14.0
 const NOISE_CRANK := 12.0
 const NOISE_RADIO := 45.0
 const NOISE_HACK_FAIL := 60.0
@@ -53,19 +62,45 @@ const DOCK_CHARGE_TIME := 30.0
 const DOCK_COOL_TIME := 9.0
 
 # --- Radar ---
-const RADAR_SWEEP_TIME := 5.0
+## In your hands: how wide a cone it listens to, in degrees, and seconds for the beam to
+## cross it once.
+const RADAR_CONE := 70.0
+const RADAR_RAKE_TIME := 0.8
 const RADAR_RANGE := 32.0
-const RADAR_BATTERY_TIME := 32.0
+## Seconds of use in a full battery. Looking all the way round takes five or six seconds.
+const RADAR_BATTERY_TIME := 45.0
 const RADAR_START_BATTERY := 0.6
 const BATTERY_PICKUP := 0.4
+## Seconds an echo stays on the scope, so that whatever moves leaves a trail, and how
+## bright it is if it keeps still (1 if it moves).
+const RADAR_ECHO_LIFE := 3.2
+const RADAR_STILL := 0.35
+## Seconds between ticks right on top of it, and at the edge of its range, and how much
+## higher they get for every metre per second it comes closer.
+const RADAR_TICK := Vector2(0.07, 0.95)
+const RADAR_DOPPLER := 0.13
+## Chance per crossing that it also picks up the hum of a panel or an office board.
+const RADAR_HUM_CHANCE := 0.12
+const RADAR_HUM_LIFE := 9.0
+const RADAR_GHOST_TIME := 20.0 ## how long a false echo fools it
+## Docked: seconds to a turn, and how long what it finds stays on the big screen.
+const RADAR_SWEEP_TIME := 5.0
 const RADAR_DOT_LIFE := 8.0
-## Chance per sweep that the radar also picks up a panel or an office board.
+## Chance per turn that it also picks up a panel or an office board.
 const RADAR_INSTALLATION_CHANCE := 0.35
 const RADAR_INSTALLATION_LIFE := 20.0
 ## Docked in the lidar test room it sweeps by itself, further, and lasts longer: seconds
 ## from a full battery to an empty one.
 const DOCK_RADAR_RANGE := 48.0
 const DOCK_RADAR_TIME := 120.0
+
+# --- The floor plan in the security offices ---
+## The sensors under the floor report every so many seconds, and the screen is so many
+## seconds behind them. They only notice what has moved this far since, in metres.
+const FEED_EVERY := 3.0
+const FEED_LAG := 1.5
+const FEED_MOVED := 1.5
+const FEED_LIFE := 8.0 ## seconds a report takes to fade
 
 # --- Pinger (co-op only) ---
 const PINGER_COOLDOWN := 4.0
@@ -81,6 +116,16 @@ const CLONE_TIME_MORE := 15.0
 const CLONE_SAFE := 6.0
 ## What is left in the lidar they come out with.
 const CLONE_CHARGE := 0.15
+## Alone you can leave a sample of yourself there instead, once in a run. Seconds the tank
+## is at it, as loud as ever, before a body waits in it in case you are caught.
+const SAMPLE_TIME := 60.0
+## Coming to in there: seconds until the glass opens, and until you stand in front of it.
+const WAKE_OPEN := 2.6
+const WAKE_TIME := 5.2
+## If the entity is closer than this by corridor it has wandered off by then, and for so
+## many seconds after you stand there it hunts nobody.
+const WAKE_DISTANCE := 36.0
+const WAKE_MERCY := 12.0
 
 # --- Threat: how dangerous the entity is, from 0 (a new run) to 1 (one panel left) ---
 ## Everything written as Vector2(calm, late) slides from the first number to the
@@ -151,16 +196,51 @@ const CLICK_HEARD_CHASE := Vector2(1.6, 3.2)
 const SCREECH_REST := 25.0
 const ECHO_CALM := Vector2(3.0, 5.0)
 const ECHO_ANGRY := Vector2(4.2, 6.8)
-const ECHO_CROUCHED := 0.6
+const ECHO_CROUCHED := 0.75
 const ECHO_STILL := 0.75
 ## Once it is chasing you it is harder to shake off.
 const ECHO_CHASE := Vector2(4.6, 6.0)
-const ECHO_CHASE_CROUCHED := Vector2(2.2, 3.2)
+const ECHO_CHASE_CROUCHED := Vector2(2.8, 4.0)
 ## With the exit open.
 const ECHO_ESCAPE := 11.0
 ## Between clicks, and while stalking (when it does not click at all).
 const CLOSE_TOUCH := 1.9
 const CLOSE_STALK := 3.2
+## Somebody who stands still and holds their breath, unless it already has them. Down the
+## middle of a hall it passes 1.5 m from the walls.
+const CLOSE_HELD := 0.8
+## The same off the middle of the floor, when it was not coming for a noise there.
+const CLOSE_ASIDE := 0.45
+
+# --- It can always be heard before it can find anybody ---
+## Metres of corridor at which its weight and its breath give it away, or so many seconds
+## of its way if it is fast. And seconds between those sounds.
+const TELL_RANGE := 12.0
+const TELL_AHEAD := 3.0
+const TELL_EVERY := Vector2(2.4, 3.8)
+## Stalking it keeps quiet until it is this close.
+const TELL_STALK := 6.0
+## Nobody is found until they have had this many seconds since the first of those sounds,
+## and it counts as the first again once it has been away for so many.
+const TELL_REACT := 1.5
+const TELL_FORGET := 6.0
+
+# --- Pacing: how hard it has pressed everybody lately, 0 to 1 (see Monster.pressure) ---
+const PRESSURE_NEAR := 30.0 ## seconds within PRESSURE_RANGE from none to full
+const PRESSURE_CHASE := 12.0 ## and of a chase
+const PRESSURE_FALL := 90.0 ## seconds to forget all of it
+const PRESSURE_RANGE := 12.0
+const PRESSURE_HIGH := 0.8 ## then it takes itself off: see `away` in Levels
+## Once it has passed somebody by it does not come straight back: seconds.
+const PASSED_BY := 25.0
+const AWAY_FROM := 28.0 ## metres of corridor it then keeps from everybody
+## Left alone for too long (see `quiet` in Levels) it drifts somebody's way: to within so
+## many cells of them each way, never to where they are.
+const DRIFT_ASTRAY := 4
+## Stalking, it gives up this long after it has given itself away.
+const STALK_TOLD := 10.0
+## And stands still for this long first.
+const STALK_POISE := 2.5
 const LOSE_SIGHT_TIME := Vector2(1.5, 3.0)
 const KILL_RANGE := 1.3
 ## Chance that an idle wander drifts towards the player's part of the map.
@@ -364,21 +444,44 @@ const DREAD_TUNNEL := 0.8
 const DREAD_ZOOM := 8.0
 ## Your own heart only speaks up when it is this close.
 const HEART_RANGE := 8.0
-## Being caught: seconds from the grab to the full scream, to the bite, and until it is over.
-## Its head splits open at the scream and shuts round yours at the bite.
-const KILL_SCREAM := 0.42
-const KILL_BITE := 1.2
-const KILL_TIME := 2.4
+## Being caught (see KillScene): seconds from the grab until you hit the floor, until it
+## strikes, and until it is all over. The strike and the moment its face is still before
+## it are (after a chase, if it caught you without one).
+const KILL_SLAM := 0.26
+const KILL_STRIKE := Vector2(1.0, 2.05)
+const KILL_HELD := Vector2(0.22, 0.95)
+## From the start of the strike to black. Its head has only begun to come apart by then.
+const KILL_CUT := 0.11
+const KILL_TIME := 2.9
+const KILL_HUNTED := 2.5 ## seconds of chase that make it a quick one
+## How bright it is as you go down, and once you lie there. You should not see much.
+const KILL_LIGHT := Vector2(1.1, 0.55)
+const KILL_THROW := 1.15 ## metres it throws you, where there is room
 ## Film grain over the picture, 0 for none.
 const FILM_GRAIN := 0.075
 ## The last panel stuns it for this long, wherever it is. Then it wrecks one room after
 ## another, for so many seconds each if there is space to throw itself about in.
 const ESCAPE_STUN := 4.0
 const HAVOC_TIME := Vector2(1.2, 3.2)
+## Between the last panel and the alarm: everything stops, the water as well, and for so
+## many seconds there is nothing to see. It calls, somewhere. Then the lamps come on, one
+## after another from that panel to the way out, the hatch opens, and at HUSH_TIME all of
+## it starts at once. The entity can do nothing until then, and its stun begins there.
+const HUSH_DARK := 5.0
+const HUSH_SCREAM := 3.0
+const HUSH_ROLL := 2.2 ## for the lamps to get there
+const HUSH_HATCH := 5.9
+const HUSH_TIME := 7.6
+## Seconds of alarm until it has wound itself up as far as it goes: the sirens' pitch, how
+## fast the red swells (radians a second, so never near a flash), and your heart.
+const ALARM_BUILD := 75.0
+const ALARM_PITCH := 1.07
+const ALARM_SWELL := Vector2(2.1, 3.4)
+const ALARM_SWEEP := Vector2(0.7, 1.1)
 ## Until you are out you cannot tire, and your sight closes in a little, as if from
 ## this much fear (0 to 1, compare DREAD_TUNNEL). Real fear comes on top.
 const ADRENALINE_SIGHT := 0.18
-const ADRENALINE_PULSE := 0.46 ## seconds between heartbeats
+const ADRENALINE_PULSE := Vector2(0.46, 0.37) ## seconds between heartbeats, at first and in the end
 ## Metres past the hatch before you are out: through the tunnel, onto the snow.
 const WAY_OUT := 7.0
 

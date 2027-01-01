@@ -4,10 +4,10 @@ extends Control
 
 enum Page { NONE, OPTIONS, CONTROLS, SOUND, GRAPHICS }
 
-const GROUPS := [["MOVING", 7], ["TOOLS", 11]] ## heading, and how many of ACTIONS go under it
+const GROUPS := [["MOVING", 8], ["TOOLS", 11]] ## heading, and how many of ACTIONS go under it
 const ACTIONS := [
 	["forward", "Forward"], ["back", "Back"], ["left", "Left"], ["right", "Right"],
-	["sprint", "Sprint", "loud"], ["crouch", "Crouch", "silent"], ["interact", "Interact", "hold for blast doors"],
+	["sprint", "Sprint", "loud"], ["crouch", "Crouch", "quiet"], ["breath", "Hold your breath", "keeps you still"], ["interact", "Interact", "hold for blast doors"],
 	["tool_lidar", "Lidar"], ["tool_radar", "Radar"], ["tool_flash", "Emergency bypass board"], ["tool_tracker", "Tracker", "once found"], ["tool_pinger", "Pinger", "co-op"], ["tool_swap", "Next tool"],
 	["use_tool", "Use tool", "hold"], ["crank", "Crank lidar or bypass", "hold, noisy"], ["smack", "Beat ice off a tool", "hold, loud"], ["spread_up", "Wider beam"], ["spread_down", "Narrower beam"],
 ]

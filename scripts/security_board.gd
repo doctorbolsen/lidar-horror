@@ -4,6 +4,8 @@ extends StaticBody3D
 var speakers: Array[Speaker] = []
 var doors: Array[BlastDoor] = [] ## empty on boards without door control
 var lamps: Array[StandardMaterial3D] = []
+var screens_lit: Array[Node3D] = []
+var powered := true
 
 func _ready() -> void:
 	add_to_group("interactable")
@@ -29,7 +31,7 @@ func _ready() -> void:
 		if i == 2:
 			glass.set_shader_parameter("ink", Color(0.8, 0.5, 0.15))
 			glass.set_shader_parameter("alarm", 1.0)
-		Props.mesh(self, at + Vector3(0, 0, 0.105), Vector3(s.x, s.y, 0.004), glass)
+		screens_lit.append(Props.mesh(self, at + Vector3(0, 0, 0.105), Vector3(s.x, s.y, 0.004), glass))
 	# Speaker grille and a strip of status lamps
 	for i in 6:
 		k.box(Vector3(0.78, 0.5 - i * 0.045, 0.085), Vector3(0.2, 0.014, 0.02), dark)
@@ -62,9 +64,14 @@ func _ready() -> void:
 func _process(_dt: float) -> void:
 	# The lockdown has put everything out but one
 	for i in lamps.size():
-		var on := i == 0 and Time.get_ticks_msec() % 3000 < 400
+		var on := powered and i == 0 and Time.get_ticks_msec() % 3000 < 400
 		var col := Color(0.5, 0.06, 0.03) if i % 3 == 0 else Color(0.08, 0.4, 0.3)
 		lamps[i].albedo_color = col if on else col * 0.12
+
+func power(on: bool) -> void:
+	powered = on
+	for s in screens_lit:
+		s.visible = on
 
 func prompt() -> String:
 	return "[%s] Use" % Settings.key("interact")

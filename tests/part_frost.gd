@@ -66,11 +66,11 @@ static func run(t: Node) -> void:
 	p.global_position = bay
 	p.select(Player.Tool.RADAR)
 	await t.frames(int(60 * (Tuning.TOOL_SWAP_TIME + Tuning.FREEZE_TIME + 0.3)))
-	p.radar.angle = 0.0
+	p.radar.rake = 0.0
 	Input.action_press("use_tool")
 	await t.frames(60)
+	t.check(absf(p.radar.rake - Tuning.FROZEN_SPEED / Tuning.RADAR_RAKE_TIME) < 0.05, "a frozen radar rakes slowly")
 	Input.action_release("use_tool")
-	t.check(absf(p.radar.angle - TAU / Tuning.RADAR_SWEEP_TIME * Tuning.FROZEN_SPEED) < 0.05, "a frozen radar turns slowly")
 	p.global_position = f.cell_pos(f.exit_cell)
 	await t.frames(60 * 28)
 	t.check(p.frost(Player.Tool.RADAR) == 1.0, "28 seconds out of the cold are not enough")
@@ -97,6 +97,7 @@ static func run(t: Node) -> void:
 	g.monster.set_physics_process(false)
 	for panel in g.facility.panels:
 		g.report_hack(panel.index, true)
+	g.end_hush()
 	g.monster.global_position = g.facility.cell_pos(g.facility.exit_cell)
 	g.burst_coolant()
 	t.check(g.escaping and g.frozen and g.monster.docile == 0.0, "it can burst during the escape; far away it chills nobody")

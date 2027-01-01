@@ -100,28 +100,19 @@ static func run(t: Node) -> void:
 	m.global_position = g.player.global_position + Vector3(0, 0, -1.2)
 	m.set_physics_process(true)
 	var closed := 0.0
-	var opened := -1.0
 	var gape := 0.0
-	var spread := 0.0
 	g.catch_player(g.player)
-	while g.kill_clock >= 0.0 and g.kill_clock < Tuning.KILL_BITE + 0.1:
+	while g.kill_clock >= 0.0 and not KillScene.black(g.kill_clock, g.kill_slow):
 		await t.get_tree().process_frame
-		if b.kill < Tuning.KILL_SCREAM - 0.08:
+		if b.kill < KillScene.strike(g.kill_slow):
 			closed = maxf(closed, b.bloom)
-		elif b.bloom > 0.8 and opened < 0.0:
-			opened = b.kill
-		if b.bloom > gape:
-			gape = b.bloom
-			b.fit_hulls()
-			spread = extent(b, "face").size.x
-	t.check(closed < 0.2, "the seam only gapes while it looks at you")
-	t.check(opened > 0.0 and absf(opened - Tuning.KILL_SCREAM) < 0.12, "its head splits open with the scream (%.2f s)" % opened)
-	t.check(spread > 0.35, "wide (%.2f m)" % spread)
-	t.check(b.bloom < 0.35, "and is shut round yours by the bite")
+		gape = maxf(gape, b.bloom)
+	t.check(closed == 0.0, "its face is shut until it strikes")
+	t.check(gape > 0.05 and gape < 0.5, "and has only begun to come apart as you go (%.2f)" % gape)
 	t.check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE or g.state == Game.State.DEAD, "and that is the end of you")
 	# No sound of its is cut off flat: that is what makes a voice sound like a machine
 	var clean := true
-	for id: String in ["jumpscare", "grab", "screech", "bite", "clicks", "click"]:
+	for id: String in ["jumpscare", "grab", "screech", "bite", "clicks", "click", "kill_strike", "kill_breath"]:
 		var data := FileAccess.get_file_as_bytes("res://audio/%s.wav" % id).slice(44)
 		var peak := 0
 		var flat := 0

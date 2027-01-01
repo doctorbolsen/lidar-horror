@@ -22,6 +22,8 @@ var fac: Facility
 var age := 0.0 ## seconds of rain, as the game counts them: puddles go by this
 var clock := 0.0 ## the same, but it goes on while the run is ending: falling goes by this
 var puddles: Array[Dictionary] = [] ## {at: Vector2, r: full size, start, long}
+var running := true ## false in the hush before the alarm
+var water := 1.0 ## 0 dry, 1 at full force
 var laid := false ## they have all been laid out
 var lanes := PackedVector2Array() ## points along the dry ways, for the tests
 var _by_cell := {} ## cell -> the puddles that reach into it
@@ -121,6 +123,15 @@ static func _turn(c: Vector2i) -> Basis:
 
 # --- Coming on ---
 
+## Off, or on again. What is in the air already still comes down.
+func run(on: bool) -> void:
+	if on == running:
+		return
+	running = on
+	_rain_mat.set_shader_parameter("on_again" if on else "off", clock)
+	if not on:
+		_rain_mat.set_shader_parameter("on_again", 1e9)
+
 func begin(f: Facility, layout_seed: int) -> void:
 	fac = f
 	_rng.seed = layout_seed
@@ -177,6 +188,7 @@ static func _streaks(which: int) -> MultiMesh:
 
 func _process(dt: float) -> void:
 	clock += dt
+	water = move_toward(water, 1.0 if running else 0.0, dt * (4.0 if running else 1.5))
 	_rain_mat.set_shader_parameter("clock", clock)
 	_drop_mat.set_shader_parameter("clock", clock)
 	_look -= dt
@@ -197,7 +209,7 @@ func _process(dt: float) -> void:
 func grow(secs: float) -> void:
 	age = secs
 	fac.puddle_mat.set_shader_parameter("rain_age", age)
-	fac.puddle_mat.set_shader_parameter("rain", smoothstep(0.0, Tuning.DELUGE_OPENING, age))
+	fac.puddle_mat.set_shader_parameter("rain", water * smoothstep(0.0, Tuning.DELUGE_OPENING, age))
 
 # --- Laying out the puddles ---
 
@@ -437,7 +449,7 @@ func _make_drops() -> void:
 
 ## Now and then a beam meets a drop on its way. Where, or INF if this one did not.
 func strike(from: Vector3, to: Vector3) -> Vector3:
-	if randf() >= Tuning.DELUGE_STRUCK * smoothstep(0.0, Tuning.DELUGE_OPENING, age):
+	if randf() >= Tuning.DELUGE_STRUCK * water * smoothstep(0.0, Tuning.DELUGE_OPENING, age):
 		return Vector3.INF
 	var p := from.move_toward(to, randf_range(0.6, 9.0))
 	var c := Vector2i(floori(p.x / Facility.CELL), floori(p.z / Facility.CELL))

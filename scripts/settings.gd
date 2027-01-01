@@ -15,7 +15,7 @@ const MOUSE_RANGE := Vector2(0.2, 3.0)
 ## others go on working too, unless something else is put on them.
 const DEFAULTS := {
 	"forward": [KEY_W, KEY_UP], "back": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
-	"sprint": [KEY_SHIFT], "crouch": [KEY_CTRL, KEY_C], "interact": [KEY_E],
+	"sprint": [KEY_SHIFT], "crouch": [KEY_CTRL, KEY_C], "breath": [KEY_SPACE], "interact": [KEY_E],
 	"tool_lidar": [KEY_1], "tool_radar": [KEY_2], "tool_flash": [KEY_3], "tool_tracker": [KEY_4], "tool_pinger": [KEY_0], "tool_swap": [KEY_Q],
 	"use_tool": [-MOUSE_BUTTON_LEFT], "crank": [KEY_R], "smack": [KEY_F], "spread_up": [-MOUSE_BUTTON_WHEEL_UP], "spread_down": [-MOUSE_BUTTON_WHEEL_DOWN],
 }

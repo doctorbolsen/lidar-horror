@@ -167,8 +167,10 @@ static func _ends(t, mates: Array[Player]) -> void:
 	m.state = Monster.S.KILL
 	m.timer = Tuning.KILL_TIME
 	g.catch_player(p)
-	await t.frames(50)
-	t.check(p.thief.hold == Thief.Hold.CAUGHT and p.body_mesh.visible and at(p, "footR").y > 0.25, "caught: lifted off their feet (%.2f)" % at(p, "footR").y)
+	await t.frames(2)
+	t.check(p.thief.hold == Thief.Hold.CAUGHT and p.body_mesh.visible, "caught: seized for a moment")
+	await t.frames(40)
+	t.check(p.thief.hold == Thief.Hold.LYING and m.state == Monster.S.KILL and m.body.face().distance_to(at(p, "head")) < 1.5, "thrown down, with it over them (%.2f)" % m.body.face().distance_to(at(p, "head")))
 	var down: bool = await t.until(func() -> bool: return p.thief.hold == Thief.Hold.LYING, 6.0)
 	m.set_physics_process(false)
 	m.global_position = f.cell_pos(f.lair)

@@ -8,6 +8,7 @@ const FULL_TOOL := Vector2(268, 132) ## what the plates are laid out as
 const FULL_BODY := Vector2(204, 132)
 const SCALE := 0.82 ## and how much smaller they are bolted up
 const TOOL_SIZE := FULL_TOOL * SCALE
+const FULL_RADAR := Vector2(320, 300) ## its scope is all you have to go by, so it gets the room
 const BODY_SIZE := FULL_BODY * SCALE
 const EDGE := Style.MARGIN
 const IN := 20.0 ## from the side of a plate to what is on it
@@ -123,13 +124,16 @@ func _process(dt: float) -> void:
 		_known = p
 		_needles.clear()
 		shown = p.tool
+		_fit()
 	# Halfway through a swap the plate is out of sight, and comes back as another one
 	var k := p.swap_left / Tuning.TOOL_SWAP_TIME
 	if k < 0.55 and shown != p.tool:
 		shown = p.tool
+	_fit()
+	var tall := tool_plate.size.y
 	var down := smoothstep(1.0, 0.6, k) if shown != p.tool else smoothstep(0.05, 0.5, k)
 	var clack := sin(k * 60.0) * 2.5 * smoothstep(0.0, 0.05, k) * smoothstep(0.14, 0.05, k)
-	tool_plate.position = Vector2(EDGE, size.y - EDGE - TOOL_SIZE.y + down * (TOOL_SIZE.y + EDGE) + clack)
+	tool_plate.position = Vector2(EDGE, size.y - EDGE - tall + down * (tall + EDGE) + clack)
 	body_plate.position = size - BODY_SIZE - Vector2.ONE * EDGE
 	_load_in = move_toward(_load_in, 1.0 if game.carried.has(p.peer_id) else 0.0, dt * 4.0)
 	load_plate.visible = _load_in > 0.0
@@ -169,6 +173,19 @@ func _process(dt: float) -> void:
 	for part: Control in [tool_plate, body_plate, strip, load_plate]:
 		var light: ColorRect = part.get_node("Light")
 		light.material.set_shader_parameter("place", Vector4(part.position.x - p.rotation.y * 160.0, part.position.y, part.size.x, part.size.y))
+
+static func tool_size(tool: int) -> Vector2:
+	return (FULL_RADAR if tool == Player.Tool.RADAR else FULL_TOOL) * SCALE
+
+## The plate is as big as what is on it.
+func _fit() -> void:
+	var extent := tool_size(shown)
+	if tool_plate.size.is_equal_approx(extent): # a control rounds what it is given
+		return
+	for part: Control in [tool_plate, tool_plate.get_node("Steel"), tool_plate.get_node("Light"), rime]:
+		part.size = extent
+	tool_plate.get_node("Steel").queue_redraw()
+	tool_plate.queue_redraw()
 
 static func strip_wide(lamps: int) -> float:
 	return LAMP_GAP * (lamps - 1) + 28.0
@@ -304,46 +321,72 @@ func _lidar(on: Control, p: Player) -> void:
 	_lamp(on, Vector2(222, FOOT - 4), 4.0, RED, 1.0 if p.lidar.glitching and fmod(clock, 0.5) < 0.3 else 0.0)
 
 func _radar(on: Control, p: Player) -> void:
-	_column(on, Rect2(IN + 4, 32, 30, 72), reading("cells"), GREEN, 4)
-	_under(on, IN + 27, "CELLS")
-	_lamp(on, Vector2(108, 16), 4.0, RED, 1.0 if p.radar.battery <= 0.0 and fmod(clock, 0.9) < 0.5 else 0.0)
-	var c := Vector2(194, 66)
-	var r := 49.0
-	on.draw_circle(c, r + 7, Color(0.05, 0.05, 0.048), true, -1.0, true)
-	on.draw_arc(c, r + 5, 0, TAU, 48, Color(0.24, 0.24, 0.22), 2.0, true)
-	for i in 6: # screws round the bezel
-		on.draw_circle(c + _at(TAU * i / 6.0 + 0.5, r + 4), 1.8, Color(0.02, 0.02, 0.02), true, -1.0, true)
-	on.draw_circle(c, r, Color(0.030, 0.012, 0.010), true, -1.0, true)
-	for i in 4:
-		on.draw_arc(c, r * (i + 1) / 4.0, 0, TAU, 40, Color(RED, 0.30 if i % 2 else 0.15), 1.0, true)
-	for i in 24:
-		var a := TAU * i / 24.0
-		on.draw_line(c + _at(a, r), c + _at(a, r - (8.0 if i % 6 == 0 else 4.0)), Color(RED, 0.5), 1.0, true)
-	on.draw_line(c - Vector2(r, 0), c + Vector2(r, 0), Color(RED, 0.12))
-	on.draw_line(c - Vector2(0, r), c + Vector2(0, r), Color(RED, 0.12))
-	if p.radar.active: # up on the scope is where you are facing
-		var a := p.radar.angle + p.rotation.y - PI / 2
-		for i in 10:
-			on.draw_line(c, c + _at(a - i * 0.05, r - 1), Color(RED, 0.45 * (1.0 - i / 10.0)), 2.0, true)
-	for contact in p.radar.contacts: # the same echoes you see hanging in the dark
-		var to: Vector3 = (contact.pos - p.global_position).rotated(Vector3.UP, -p.rotation.y)
-		var flat := Vector2(to.x, to.z) / Tuning.RADAR_RANGE * r
-		if flat.length() < r:
-			var col := Color(contact.color, 1.0 - contact.age / contact.life)
-			on.draw_circle(c + flat, 4.0, Color(col, col.a * 0.25), true, -1.0, true)
-			on.draw_circle(c + flat, 2.0, col, true, -1.0, true)
-	on.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -3.5), c + Vector2(2.5, 3), c + Vector2(-2.5, 3)]), Color(PAINT, 0.8))
-	on.draw_arc(c, r - 5, PI * 1.12, PI * 1.38, 10, Color(1, 1, 1, 0.05), 5.0, true) # a shine on the glass
+	var r := p.radar
+	_column(on, Rect2(IN + 4, 66, 20, 190), reading("cells"), GREEN, 4)
+	_label(on, Vector2(IN - 2, 282), "CELLS", UNDER_PX, UNDER)
+	_lamp(on, Vector2(FULL_RADAR.x - IN - 4, 16), 4.0, RED, 1.0 if r.battery <= 0.0 and fmod(clock, 0.9) < 0.5 else 0.0)
+	# The glass is as wide as the cone it listens to: up is ahead, and you are at the foot
+	var foot := Vector2(180, 254)
+	var far := 192.0
+	var half := deg_to_rad(Tuning.RADAR_CONE) / 2
+	var fan := func(a: float, out: float) -> Vector2: return foot + _at(a - PI / 2, out)
+	for rim: Array in [[7.0, 0.05, Color(0.05, 0.05, 0.048)], [0.0, 0.02, Color(0.030, 0.012, 0.010)]]:
+		var glass := PackedVector2Array([foot + Vector2(-rim[0], rim[0]), foot + Vector2(-rim[0], -4)])
+		for i in 21:
+			glass.append(fan.call(lerpf(-half - rim[1], half + rim[1], i / 20.0), far + rim[0]))
+		glass.append(foot + Vector2(rim[0], -4))
+		glass.append(foot + Vector2(rim[0], rim[0]))
+		if rim[0] == 0.0:
+			glass = PackedVector2Array([foot]) + glass.slice(2, -2)
+		on.draw_colored_polygon(glass, rim[2])
+		glass.append(glass[0])
+		on.draw_polyline(glass, Color(0.24, 0.24, 0.22) if rim[0] else Color(0, 0, 0, 0.9), 1.5, true)
+	for i in range(1, 5): # every 8 m
+		on.draw_arc(foot, far * i / 4.0, -PI / 2 - half, -PI / 2 + half, 24, Color(RED, 0.42 if i % 2 == 0 else 0.22), 1.0, true)
+		var edge: Vector2 = fan.call(half, far * i / 4.0)
+		on.draw_string(Style.DIAL, edge + Vector2(7, 9), str(int(Tuning.RADAR_RANGE * i / 4)), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, PAINT)
+	for i in 15: # five degrees to a notch
+		var a := lerpf(-half, half, i / 14.0)
+		on.draw_line(fan.call(a, far), fan.call(a, far - (9.0 if i % 7 == 0 else 5.0)), Color(RED, 0.6), 1.0, true)
+	on.draw_line(foot, fan.call(0.0, far), Color(RED, 0.16))
+	if r.active: # the beam, and the glow it drags behind it
+		var way := 1.0 if r.rake < 1.0 else -1.0
+		for i in 12:
+			var a := r.beam() - i * 0.03 * way
+			if absf(a) <= half:
+				on.draw_line(foot, fan.call(a, far - 1), Color(RED, 0.5 * (1.0 - i / 12.0)), 2.0, true)
+	for e in r.echoes:
+		var out := r.distance(e)
+		var a := r.bearing(e.pos)
+		if out > Tuning.RADAR_RANGE or absf(a) > half:
+			continue
+		var at: Vector2 = fan.call(a, out / Tuning.RADAR_RANGE * far)
+		var left: float = 1.0 - e.age / e.life
+		var col: Color = Radar.LOOKS[e.kind][0]
+		if e.kind != Radar.PULSE: # bolted down: a square
+			on.draw_rect(Rect2(at - Vector2(4, 4), Vector2(8, 8)), Color(col, 0.8 * left), false, 1.5)
+			continue
+		var big := lerpf(2.0, 5.5, e.strength)
+		var lit: float = left * left * lerpf(0.65, 1.0, smoothstep(Tuning.RADAR_STILL, 1.0, e.strength))
+		on.draw_circle(at, big * 2.6, Color(col, lit * 0.16), true, -1.0, true)
+		on.draw_circle(at, big, Color(col.lightened(0.35 * lit), lit), true, -1.0, true)
+		if e.age < 0.35 and e.strength > 0.6: # a strong one rings
+			on.draw_arc(at, big + e.age * 40.0, 0, TAU, 20, Color(col, 0.7 * (1.0 - e.age / 0.35)), 1.5, true)
+	# How far off it is, for the one that ticks
+	var box := Rect2(106, 268, 148, 22)
+	_window(on, box)
+	var metres := "%02d M" % roundi(r.distance(r.nearest)) if not r.nearest.is_empty() else "-- M"
+	on.draw_string(Style.DIAL, box.position + Vector2(0, 17), metres, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 18, Color(Radar.LOOKS[Radar.PULSE][0], 0.35 if r.nearest.is_empty() else lerpf(0.6, 1.0, r.nearest.strength)))
 
 func _bypass(on: Control, p: Player) -> void:
-	var ready := p.flash_charge >= 1.0 and not game.escaping
-	_dial(on, Vector2(80, 93), 52.0, 0.0 if game.escaping else reading("flash"))
+	var ready := p.flash_charge >= 1.0 and not game.lifted()
+	_dial(on, Vector2(80, 93), 52.0, 0.0 if game.lifted() else reading("flash"))
 	_under(on, 80, "CHARGE")
 	# Three breakers, thrown one after another as it fills
 	for i in 3:
 		var slot := Rect2(156 + i * 19, 38, 12, 44)
 		_window(on, slot)
-		var closed := clampf(reading("flash") * 3.0 - i, 0.0, 1.0) > 0.98 and not game.escaping
+		var closed := clampf(reading("flash") * 3.0 - i, 0.0, 1.0) > 0.98 and not game.lifted()
 		if game.overload_left > 0.0:
 			closed = fmod(clock * 3.0 + i * 0.37, 1.0) < 0.5
 		on.draw_rect(Rect2(slot.position + Vector2(1, 3.0 if closed else 25.0), Vector2(10, 16)), Color(0.30, 0.29, 0.26))
@@ -358,7 +401,7 @@ func _bypass(on: Control, p: Player) -> void:
 	on.draw_rect(Rect2(tip - Vector2(12, 6), Vector2(24, 11)), Color(0, 0, 0, 0.8))
 	on.draw_rect(Rect2(tip - Vector2(11, 5), Vector2(22, 9)), Color(0.46, 0.09, 0.06) if ready else Color(0.20, 0.08, 0.06))
 	on.draw_rect(Rect2(tip - Vector2(11, 5), Vector2(22, 2)), Color(0.75, 0.25, 0.18, 0.6 if ready else 0.2))
-	if game.escaping: # the alarm has the circuit
+	if game.lifted(): # the alarm has the circuit
 		_lamp(on, Vector2(FULL_TOOL.x - IN - 4.0, 16), 4.0, RED, _unsteady(4.0))
 	else:
 		_crank(on, p.flash_charge < 1.0 and game.overload_left <= 0.0)

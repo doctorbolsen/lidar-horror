@@ -28,13 +28,17 @@ static func run(t: Node) -> void:
 			await shot(t, s + "lidar_" + state[0])
 			p.radar.battery = state[1]
 			p.radar.active = state[1] > 0.0
-			p.radar.angle = 1.2
+			p.radar.rake = 0.7
 			if state[0] == "half":
-				p.radar.mark(p.global_position + Vector3(3, 1, -14), 1e6, Color(1, 0.25, 0.2), "")
-				p.radar.mark(p.global_position + Vector3(-5, 1, -22), 1e6, Color(1.0, 0.75, 0.2), "PANEL")
+				for i in 4: # one that comes closer, one that keeps still, and a panel
+					p.radar.echoes.append({"pos": p.global_transform * Vector3(5.5 - i * 0.7, 0, -19 + i * 2.2), "age": 2.5 - i * 0.8, "life": Tuning.RADAR_ECHO_LIFE, "kind": Radar.PULSE, "strength": 1.0, "closing": 2.5})
+				p.radar.nearest = p.radar.echoes[-1]
+				p.radar.echoes.append({"pos": p.global_transform * Vector3(-4, 0, -9), "age": 0.5, "life": Tuning.RADAR_ECHO_LIFE, "kind": Radar.PULSE, "strength": Tuning.RADAR_STILL, "closing": 0.0})
+				p.radar.echoes.append({"pos": p.global_transform * Vector3(-9, 0, -24), "age": 1.0, "life": Tuning.RADAR_HUM_LIFE, "kind": Radar.PANEL, "strength": 0.6, "closing": 0.0})
 			p.tool = Player.Tool.RADAR
 			await shot(t, s + "radar_" + state[0])
-			p.radar.contacts.clear()
+			p.radar.echoes.clear()
+			p.radar.nearest = {}
 			p.flash_charge = state[1]
 			p.tool = Player.Tool.FLASH
 			await shot(t, s + "bypass_" + state[0])

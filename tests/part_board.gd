@@ -55,6 +55,29 @@ static func run(t: Node) -> void:
 	g.facility.set_blast_door(a[2].index, true)
 	t.check(not others.has(true) and b.systems()[5][1] == "CYCLING", "both sides shut: one is cycling")
 	g.facility.set_blast_door(open_one.index, false)
+	# The floor plan shows roughly where the entity was a moment ago
+	var f := g.facility
+	var m := g.monster
+	var free := f.cells.filter(func(c: Vector2i) -> bool: return not f.dead_air(f.cell_pos(c)))
+	b.felt.clear()
+	m.global_position = f.cell_pos(free[0])
+	await t.frames(int(Tuning.FEED_EVERY * 60) + 5)
+	b.felt.clear()
+	m.global_position = f.cell_pos(free[-1]) + Vector3(0.7, 0, 0.4)
+	while b.felt.is_empty():
+		await t.frames(1)
+	t.check(b.reports().is_empty(), "the screen is a little behind")
+	await t.frames(int(Tuning.FEED_LAG * 60) + 3)
+	var seen := b.reports()
+	t.check(seen.size() == 1 and seen[0][1] == f.cell_pos(free[-1]), "then it shows which cell, and no more than that")
+	m.global_position = f.cell_pos(free[0])
+	t.check(b.reports()[0][1] == seen[0][1], "it does not follow it about")
+	await t.frames(int(Tuning.FEED_EVERY * 60) + 2)
+	await t.frames(int((Tuning.FEED_LAG + Tuning.FEED_LIFE) * 60) + 5)
+	t.check(b.reports().is_empty(), "what keeps still fades from it")
+	m.global_position = f.cell_pos(f.cells.filter(func(c: Vector2i) -> bool: return f.dead_air(f.cell_pos(c)))[0])
+	await t.frames(int((Tuning.FEED_EVERY + Tuning.FEED_LAG) * 60) + 5)
+	t.check(b.reports().is_empty(), "nor is there a sensor in the echo test chamber")
 	# Nobody works here tonight
 	var all := " ".join(words(b)) + " " + " ".join(b.systems().map(func(s: Array) -> String: return s[0] + " " + s[1]))
 	t.check(not ["STAFF", "PERSONNEL", "OCCUPANT", "EVACUAT", "VOICE", "CAMERA"].any(func(s: String) -> bool: return s in all), "not a word about staff")

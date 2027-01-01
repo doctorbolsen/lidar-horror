@@ -9,7 +9,11 @@ extends Node
 ## light up what is ahead, crank, brush against things, creep now and then, fail one hack
 ## in four, back off when their heart warns them, and run, turn a corner and hide when
 ## chased. They use neither the lights, the speakers nor the tracker, so a good player
-## does better than this. All blast doors start open and airlocks do not hold them up.
+## does better than this. Four times in five that they hear it close by they press
+## themselves to the wall, keep still, and hold their breath while it is near.
+## A catch is `unheard` if nothing of it could be heard in the 15 s before it found them,
+## and `sudden` if the first of it came less than a second before. Their own heartbeat,
+## within 8 m, does not count. All blast doors start open and airlocks do not hold them up.
 
 var longest := 1800.0 ## seconds of one run
 const DT := 1.0 / 60.0
@@ -44,10 +48,20 @@ var at_work: Panel3D
 var light := 0.0
 var wallow := 0.0
 var _last := Vector2i(-1, -1)
+var breath := false ## there was no such thing in versions before 0.20
+var heard_at := -99.0 ## when something of the entity could last be heard
+var heard_from := -99.0 ## and since when, with no gap of 8 s
+var found_after := -1.0 ## how long they had heard it when it found them; below 0: not at all
+var freeze := 0.0
+var alert := true
+var held := 0.0
+var quiet := 0.0 ## seconds since it was last within 12 m, by corridor
+var longest_quiet := 0.0
 
 func _ready() -> void:
 	Settings.persist = false
 	Reach.online = false
+	breath = InputMap.has_action("breath") and OS.get_environment("DANGER_DEAF") == "" # DANGER_DEAF=1: pays its sounds no heed
 	var a := OS.get_cmdline_user_args()
 	rain = a.size() > 3 and a[3] == "rain"
 	if OS.get_environment("DANGER_SECS") != "":
@@ -55,6 +69,7 @@ func _ready() -> void:
 	g.skip_intro = true
 	add_child(g)
 	NoiseBus.noise_made.connect(_noise)
+	get_tree().node_added.connect(_sound)
 	for i in int(a[2]):
 		await _run(int(a[0]), int(a[1]) + i)
 	get_tree().quit()
@@ -69,8 +84,24 @@ func _noise(pos: Vector3, radius: float, _by: bool) -> void:
 		heard_wait = 5.0 # cranking is one noise, not ten
 		stage.heard += 1
 
+## Something of its makes a sound. Loud enough, where the player is?
+func _sound(n: Node) -> void:
+	if not n is AudioStreamPlayer3D:
+		return
+	await get_tree().process_frame # where it is and what it plays are set after this
+	if not is_instance_valid(n) or m == null or not String(n.bus).begins_with("entity"):
+		return
+	var a := n as AudioStreamPlayer3D
+	var far := maxf(1.0, a.global_position.distance_to(p.global_position))
+	if far >= a.max_distance or f.dead_air(p.global_position) or a.volume_db + linear_to_db(a.unit_size / far) + linear_to_db(1.0 - far / a.max_distance) < -25.0:
+		return
+	if clock - heard_at > 8.0:
+		heard_from = clock
+		alert = randf() < 0.8
+	heard_at = clock
+
 func _new_stage() -> Dictionary:
-	return {secs = 0.0, near10 = 0.0, near20 = 0.0, path10 = 0.0, path20 = 0.0, chases = 0, caught = 0, heard = 0, threat = 0.0, angry = 0.0, chased = 0.0}
+	return {secs = 0.0, near10 = 0.0, near20 = 0.0, path10 = 0.0, path20 = 0.0, chases = 0, caught = 0, heard = 0, threat = 0.0, angry = 0.0, chased = 0.0, unheard = 0, sudden = 0, held = 0.0}
 
 func _run(lv: int, number: int) -> void:
 	g._begin(9000 + number, PackedInt32Array([1]), false, lv)
@@ -91,6 +122,7 @@ func _run(lv: int, number: int) -> void:
 	idle = 0.0; creep = 0.0; dash = 0.0; scared = 0.0; hide = 0.0; back_off = 0.0; hacking = -1.0
 	goal = f.cell_of(p.global_position)
 	clock = 0.0
+	heard_at = -99.0; heard_from = -99.0; found_after = -1.0; freeze = 0.0; quiet = 0.0; longest_quiet = 0.0
 	g.caught = 0
 	stage = _new_stage()
 	var all := f.panels.size()
@@ -106,6 +138,9 @@ func _run(lv: int, number: int) -> void:
 			g.raining = false
 		if g.caught > stage.caught: # somewhere else entirely, and it starts again
 			stage.caught = g.caught
+			stage.unheard += 1 if found_after < 0.0 else 0
+			stage.sudden += 1 if found_after >= 0.0 and found_after < 1.0 else 0
+			freeze = 0.0
 			m.global_position = _far_from(p.global_position)
 			m.timer = 0.0
 			m.tired = 8.0
@@ -123,12 +158,16 @@ func _run(lv: int, number: int) -> void:
 		stage.path20 += DT if by <= 20.0 else 0.0
 		stage.threat += DT * m.threat()
 		stage.angry += DT * m.aggression
+		stage.held += DT if p.get("holding") == true else 0.0
+		quiet = 0.0 if by <= 12.0 else quiet + DT
+		longest_quiet = maxf(longest_quiet, quiet)
 		if first < 0.0 and by <= 10.0:
 			first = clock
 		if m.state == Monster.S.CHASE:
 			stage.chased += DT
 			if was != Monster.S.CHASE:
 				stage.chases += 1
+				found_after = clock - heard_from if clock - heard_at < 15.0 else -1.0
 				if first_chase < 0.0:
 					first_chase = clock
 		was = m.state
@@ -144,7 +183,7 @@ func _run(lv: int, number: int) -> void:
 	m = null
 
 func _report(lv: int, number: int, lost: int, first: float, first_chase: float, unfinished: bool) -> void:
-	stage.merge({level = lv, seed = number, lost = lost, first = first, first_chase = first_chase, clock = clock, unfinished = unfinished, rain = g.get("raining") == true})
+	stage.merge({level = lv, seed = number, lost = lost, first = first, first_chase = first_chase, quiet = longest_quiet, clock = clock, unfinished = unfinished, rain = g.get("raining") == true})
 	print("RUN ", JSON.stringify(stage))
 
 func _far_from(at: Vector3) -> Vector3:
@@ -158,7 +197,7 @@ func _far_from(at: Vector3) -> Vector3:
 # --- The player ---
 
 func _let_go() -> void:
-	for k: String in ["forward", "sprint", "crouch", "use_tool", "crank"]:
+	for k: String in ["forward", "sprint", "crouch", "use_tool", "crank"] + (["breath"] if breath else []):
 		_hold(k, false)
 
 func _hold(action: String, on: bool) -> void:
@@ -188,6 +227,16 @@ func _play(d: float, by: float) -> void:
 	hide -= DT
 	back_off -= DT
 	scared = scared + DT if chased else 0.0
+	# It is close by. Against the wall, and not a sound
+	if breath:
+		if chased or clock - heard_at > 7.0:
+			freeze = 0.0
+		elif alert and clock - heard_from > 0.6 and d < 14.0:
+			freeze = minf(30.0, freeze + DT)
+		if freeze > 0.0 and freeze < 30.0:
+			_keep_still(here, d)
+			return
+		_hold("breath", false)
 	# Chased: a moment of fright, then off to somewhere further from it, and hide there
 	if chased:
 		if hacking >= 0.0:
@@ -229,6 +278,23 @@ func _play(d: float, by: float) -> void:
 	var low: bool = p.lidar.charge < 0.15 or (Input.is_action_pressed("crank") and p.lidar.charge < 0.95)
 	_hold("crank", calm and low and hacking < 0.0)
 	_hold("use_tool", calm and not low and light < 1.6 and hacking < 0.0)
+
+func _keep_still(here: Vector2i, d: float) -> void:
+	if hacking >= 0.0:
+		_stop_hack()
+	goal = here
+	idle = 2.0
+	for k: String in ["sprint", "use_tool", "crank"]:
+		_hold(k, false)
+	var side := Vector3.RIGHT if f.is_open(here, here + Vector2i.DOWN) or f.is_open(here, here + Vector2i.UP) else Vector3.BACK
+	var off := (p.global_position - f.cell_pos(here)).dot(side)
+	var tuck := absf(off) < 1.15 and freeze < 2.5
+	if tuck:
+		var to := side * (1.0 if off >= 0.0 else -1.0)
+		p.rotation.y = lerp_angle(p.rotation.y, atan2(-to.x, -to.z), 0.25)
+	_hold("crouch", true)
+	_hold("forward", tuck)
+	_hold("breath", not tuck and d < 7.0)
 
 func _step(here: Vector2i) -> void:
 	var path := f.route(p.global_position, f.cell_pos(goal))

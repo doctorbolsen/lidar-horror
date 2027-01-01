@@ -33,6 +33,7 @@ static func run(t: Node) -> void:
 	g._panel_down(0, false)
 	for p in f.panels:
 		g._panel_down(p.index, false)
+	t.check(await t.until(func() -> bool: return f._swung, 9.0), "the hatch moves")
 	await t.frames(60)
 	t.check(f.door.rotation.y == 0.0 or f.hatch_bolts.scale.x < 0.9, "the rams are drawn before it moves")
 	await t.frames(150)

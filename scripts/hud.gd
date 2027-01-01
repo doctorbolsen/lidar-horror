@@ -144,7 +144,7 @@ func _dying() -> bool:
 	return game.kill_clock >= 0.0 and game.kill_clock - end_time < 0.5
 
 func _death_black() -> Color:
-	var cut := 1.0 if game.kill_clock > Tuning.KILL_BITE + 0.14 else 0.0
+	var cut := 1.0 if KillScene.black(game.kill_clock, game.kill_slow) else 0.0
 	return Color(0, 0, 0, cut if _dying() else clampf(end_time - 0.3, 0, 1))
 
 func _best() -> String:
@@ -163,10 +163,20 @@ func _addresses() -> PackedStringArray:
 			out.append(a if game.reach.port == Reach.PORT else "%s:%d" % [a, game.reach.port])
 	return out
 
+## Coming to in the tank: dark, then murk, then the room.
+func _draw_waking() -> void:
+	var t := game.wake_clock
+	var murk := 0.80 * (1.0 - smoothstep(1.0, Tuning.WAKE_OPEN, t))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(CloneLab.MURK * Color(0.35, 0.35, 0.35), murk))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 1.0 - smoothstep(0.3, 1.5, t)))
+
 func _draw_spectator() -> void:
+	if game.wake_clock >= 0.0:
+		_draw_waking()
+		return
 	var who := game.watching()
 	if game.dead_for < Tuning.KILL_TIME + 0.6 and not game.player.escaped:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 1.0 if game.dead_for > Tuning.KILL_BITE + 0.14 else 0.0))
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 1.0 if KillScene.black(game.dead_for, game.kill_slow) else 0.0))
 		return
 	if who == null: # somebody is always being watched, but for the first moment
 		return
@@ -212,7 +222,7 @@ func _stamp(s: String, y: float, px: int, col: Color) -> void:
 func _draw_play() -> void:
 	var p := game.player
 	if game.kill_clock >= 0.0: # god mode: the scene plays, then lets you go
-		if game.kill_clock > Tuning.KILL_BITE + 0.14:
+		if KillScene.black(game.kill_clock, game.kill_slow):
 			draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK)
 		return
 	if game.god:

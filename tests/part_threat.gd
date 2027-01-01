@@ -63,6 +63,7 @@ static func _grace(t: Node) -> void:
 	await t.frames(120)
 	t.check(m.state == Monster.S.WANDER and g.player.alive and m.global_position.distance_to(g.player.global_position) < 1.7, "passive, it stands beside you and does nothing")
 	m.passive = false
+	m._told[g.player] = [9.0, 0.0] # they have heard it
 	await t.frames(3)
 	t.check(m.state == Monster.S.CHASE and m.warning > 1.0, "but touching it is never safe")
 	m.set_physics_process(false)
@@ -86,6 +87,7 @@ static func _timid(t: Node) -> void:
 	var start := f.cell_pos(f.exit_cell)
 	g.player.global_position = start
 	m.global_position = start + Vector3(0, 0, -Tuning.KILL_RANGE)
+	m._told[g.player] = [9.0, 0.0]
 	await t.until(func() -> bool: return m.state == Monster.S.CHASE, 3.0)
 	var at := m.global_position
 	await t.frames(80)
@@ -188,6 +190,7 @@ static func _escape(t: Node) -> void:
 	m.rage = 10.0
 	for panel in g.facility.panels:
 		g.report_hack(panel.index, true)
+	g.end_hush()
 	var at := m.global_position
 	t.check(m.state == Monster.S.STUN and absf(m.timer - Tuning.ESCAPE_STUN) < 0.1, "the last panel stuns it, whatever it was doing")
 	Input.action_press("forward")

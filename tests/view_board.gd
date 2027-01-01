@@ -20,6 +20,13 @@ static func run(t: Node) -> void:
 	await t.wait(3.0)
 	await t.snap("b_broken")
 	g.board.close()
+	for i in 3: # the entity goes by
+		var way := f.path_cells(f.cell_pos(f.exit_cell), f.cell_pos(f.lair))
+		g.board.felt.append([g.run_time - Tuning.FEED_LAG - 0.3 - Tuning.FEED_EVERY * (2 - i), f.cell_pos(Vector2i(way[way.size() / 2 + i * 2]))])
+	g.open_board(f.boards[0])
+	await t.wait(0.3)
+	await t.snap("b_feed")
+	g.board.close()
 	var b := f.boards[0]
 	var out := b.global_basis.z
 	for lit: bool in [false, true]:

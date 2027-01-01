@@ -9,9 +9,12 @@ Vertex data for shaders/flesh.gdshader:
   UV = rest position x, y     UV2 = rest position z, 0
   COLOR = (openness of the surface, rot, bare bone, 1 on the skin and 0 inside the head)
 
-The head is made of separate pieces that fit together: the back of the skull, two
-halves of the face and two of the jaw. Shut, only a thin seam shows. They swing apart
-like petals (bones faceR, faceL, jawR, jawL), and there are teeth all the way in.
+It is a person, or the parts of several: grown in a tank, half as big again, and never
+finished. The two halves of its face do not match and meet in a crack that never healed.
+
+The head is made of separate pieces that fit together: the back of the skull, two halves
+of the face and two of the jaw. Shut, only the crack shows. Open, it tears from the mouth
+up to the brow (bones faceR, faceL, jawR, jawL), and there are teeth where none belong.
 """
 import json
 import os
@@ -28,8 +31,8 @@ BONES = [
 ]
 H = np.array([0, 2.385, -.285])  # the middle of the skull
 HINGE = H[2] + .050  # the face comes away in front of here
-SEAM = .0012
-MAW = (0, -.012, -.022), (.052, .044, .098)  # the hollow behind the face, from H
+SEAM = .0009
+MAW = (0, -.050, -.014), (.050, .060, .060)  # the hollow behind the face, from H
 for s, n in ((1, "R"), (-1, "L")):
     BONES += [
         ("face" + n, "head", (s * .058, H[1] - .02, HINGE)),
@@ -101,79 +104,88 @@ def fang(bone, root, tip, r, hook=(0, 0, 0)):
     cone(bone, mid, tip, r * .58, .0008, .002, 0, 1.)
 
 
+def nail(bone, a, b, r):
+    """Left to grow: thick, blunt and split, past the end of the finger."""
+    way = (b - a) / np.linalg.norm(b - a)
+    back = np.array([0, 0, -1.]) - way * -way[2]
+    back /= max(np.linalg.norm(back), 1e-6)
+    cone(bone, b - way * .012 + back * r * .55, b + way * .024 + back * r * .15, r, r * .55, .002, 0, 1.)
+
+
 def sculpt():
-    # Trunk: a big frame gone hungry. Deep ribcage, hollow belly, heavy hips and shoulders
-    ball("hips", (0, 1.25, .055), (.150, .10, .095), .05)
-    ball("spine", (0, 1.47, .080), (.115, .24, .078), .06)
-    ball("chest", (0, 1.85, .055), (.222, .255, .150), .06)
-    ball("chest", (0, 1.69, .055), (.200, .16, .146), .07)
-    ball("chest", (0, 2.01, .035), (.265, .100, .118), .06)
-    for s in (1, -1):  # wasted belly cords
+    # Trunk: a very big man's, put on all fours. Barrel chest, slack belly, a hump of shoulders
+    ball("hips", (0, 1.25, .050), (.205, .130, .140), .05)
+    ball("spine", (0, 1.47, .050), (.222, .25, .155), .06)
+    ball("chest", (0, 1.85, .050), (.285, .262, .190), .06)
+    ball("chest", (0, 1.69, .045), (.262, .17, .186), .07)
+    ball("chest", (0, 2.01, .035), (.300, .115, .145), .06)
+    ball("spine", (.010, 1.42, -.050), (.185, .150, .130), .05)  # belly, hanging when it crawls
+    ball("chest", (0, 2.02, .130), (.190, .100, .085), .06)  # hump
+    for s in (1, -1):  # belly cords
         for i in range(3):
             y = 1.62 - .105 * i
             muscle("spine", (s * .038, y, -.030 + .006 * i), (s * .042, y - .11, -.022 + .008 * i), .021, .035)
         muscle("spine", (s * .130, 1.62, .03), (s * .125, 1.33, .02), .040, .07)  # flank
         muscle("spine", (s * .045, 1.72, .150), (s * .048, 1.26, .120), .040, .025)  # beside the backbone
         muscle("chest", (s * .045, 2.04, .115), (s * .045, 1.62, .155), .036, .025)
-    cut((0, 1.49, -.135), (.135, .11, .10), .06)  # starved belly
     for i in range(17):  # vertebrae
         t = i / 16
         y = 1.24 + .92 * t
-        z = .172 + .020 * np.sin(t * 2.7) - .185 * max(0, t - .62) / .38 * 1.10
-        ball("hips" if t < .15 else "spine" if t < .45 else "chest" if t < .9 else "neck", (0, y, z), (.016, .021, .026), .030)
+        z = .168 + .030 * np.sin(t * 2.7) - .185 * max(0, t - .62) / .38 * 1.10
+        ball("hips" if t < .15 else "spine" if t < .45 else "chest" if t < .9 else "neck", (0, y, z), (.020, .024, .026), .045)
     for s in (1, -1):
         n = "R" if s > 0 else "L"
         u, f, h = POS["uparm" + n], POS["forearm" + n], POS["hand" + n]
         cone("hips", (s * .05, 1.28, .135), (s * .135, 1.335, .01), .026, .020, .05)  # pelvis crest
         cone("hips", (s * .135, 1.335, .01), (s * .10, 1.24, -.045), .020, .017, .05)
-        ball("hips", (s * .112, 1.220, .085), (.062, .115, .060), .06)  # what is left of its buttocks
+        ball("hips", (s * .118, 1.215, .095), (.085, .120, .085), .06)  # what is left of its buttocks
         for i in range(8):  # ribs, drooping towards the front
             t = i / 7
             y = 2.01 - .41 * t
-            w = .172 + .072 * np.sin(min(1, t * 1.25 + .25) * np.pi * .75) - .035 * t
-            d = .158 - .012 * t
+            w = .220 + .072 * np.sin(min(1, t * 1.25 + .25) * np.pi * .75) - .035 * t
+            d = .180 - .012 * t
             pts = []
             stop = 2.55 if i < 6 else 1.9 - .25 * (i - 6)
             for a in np.linspace(.12, stop, 8):
                 pts.append((s * w * np.sin(a), y - .085 * a / 2.6 * (1 + t), .055 + d * np.cos(a) * (1 if a < 1.57 else 1.03)))
-            curve("chest", pts, .0150, .0125 if i < 6 else .005, .026)
-        cone("chest", (s * .02, 2.055, -.095), (s * .14, 2.09, -.095), .017, .019, .016)  # collarbone, let into the shoulder
-        cone("scap" + n, (s * .14, 2.09, -.095), u + (s * -.012, .015, 0), .019, .021, .016)
+            curve("chest", pts, .0150, .0125 if i < 6 else .005, .040)
+        cone("chest", (s * .02, 2.050, -.112), (s * .14, 2.085, -.110), .019, .021, .016)  # collarbone, let into the shoulder
+        cone("scap" + n, (s * .14, 2.085, -.110), u + (s * -.012, .015, 0), .019, .021, .016)
         curve("chest", [(s * .025, 1.76, -.100), (s * .085, 1.68, -.092), (s * .150, 1.585, -.050), (s * .185, 1.535, .01)], .013, .010, .030)  # the edge the ribs end on
         # Chest muscle: thin straps from the breastbone and ribs out to the arm
-        for y, r in ((2.02, .038), (1.94, .038), (1.86, .032)):
-            muscle("chest", (s * .035, y, -.100), u + (s * -.020, -.050, -.025), r, .022, .5, to="uparm" + n)
+        for y, r in ((2.00, .050), (1.91, .054), (1.82, .044)):
+            muscle("chest", (s * .040, y, -.118), u + (s * -.020, -.050, -.025), r, .022, .5, to="uparm" + n)
         # Shoulder blade, and the straps that work it
-        ball("scap" + n, (s * .155, 1.915, .176), (.080, .120, .030), .025, pitch=.12, roll=s * .25)
-        cone("scap" + n, (s * .06, 1.985, .204), (s * .320, 2.075, .055), .018, .024, .020)
-        muscle("scap" + n, (s * .14, 1.92, .180), u + (0, .005, .035), .046, .022)
-        muscle("chest", (s * .040, 2.115, .045), (s * .285, 2.085, .040), .056, .03, .4)  # hunched up beside its neck
+        ball("scap" + n, (s * .165, 1.915, .205), (.080, .120, .030), .025, pitch=.12, roll=s * .25)
+        cone("scap" + n, (s * .06, 1.985, .232), (s * .320, 2.075, .055), .018, .024, .020)
+        muscle("scap" + n, (s * .14, 1.92, .205), u + (0, .005, .035), .046, .022)
+        muscle("chest", (s * .040, 2.115, .045), (s * .290, 2.080, .040), .076, .03, .4)  # hunched up beside its neck
         muscle("chest", (s * .110, 1.62, .125), u + (s * -.015, -.080, .030), .050, .030, .55, to="uparm" + n)  # down the side of its back
         cone("chest", (s * .055, 2.05, .02), (s * .028, 2.2, -.12), .031, .021, .03)  # neck cords
         cone("neck", (s * .030, 2.06, -.085), (s * .048, 2.25, -.150), .014, .013, .014)
         # Arms: long, roped, thick at the shoulder and again below the elbow
         d = f - u
-        ball("uparm" + n, u + (s * .004, -.004, 0), (.074, .072, .078), .035)
-        cone("uparm" + n, u, f, .040, .034, .03)
+        ball("uparm" + n, u + (s * .004, -.004, 0), (.104, .096, .100), .035)
+        cone("uparm" + n, u, f, .060, .050, .03)
         for z, y in ((-.034, -.015), (0., .012), (.036, -.010)):  # three heads to the shoulder
-            muscle("uparm" + n, u + (s * .008, y, z), u + d * .52 + (s * .012, 0, z * .3), .057, .014, .32)
-        muscle("uparm" + n, u + d * .16 + (0, 0, -.022), f + (0, .01, -.022), .053, .014, .55)  # biceps
-        muscle("uparm" + n, u + d * .10 + (s * .006, 0, .026), f + (s * .006, .02, .026), .056, .014, .45)  # triceps
+            muscle("uparm" + n, u + (s * .008, y, z), u + d * .52 + (s * .012, 0, z * .3), .070, .018, .32)
+        muscle("uparm" + n, u + d * .16 + (0, 0, -.022), f + (0, .01, -.022), .068, .018, .55)  # biceps
+        muscle("uparm" + n, u + d * .10 + (s * .006, 0, .026), f + (s * .006, .02, .026), .070, .018, .45)  # triceps
         cone("uparm" + n, u + d * .30 + (0, 0, .062), u + d * .88 + (0, 0, .054), .010, .016, .035)  # slack skin
         ball("forearm" + n, f + (0, 0, .018), (.036, .044, .042), .02)
         d = h - f
-        cone("forearm" + n, f, h, .036, .029, .025, .15)
-        muscle("forearm" + n, f + (s * .018, .055, -.012), f + d * .66 + (s * .010, 0, -.012), .053, .014, .38)
-        muscle("forearm" + n, f + (s * -.018, .010, -.012), f + d * .72 + (s * -.008, 0, -.010), .049, .014, .34)
-        muscle("forearm" + n, f + (0, .0, .018), f + d * .85 + (0, 0, .016), .034, .012, .30, .15)
+        cone("forearm" + n, f, h, .043, .036, .025, .15)
+        muscle("forearm" + n, f + (s * .018, .055, -.012), f + d * .66 + (s * .010, 0, -.012), .064, .018, .38)
+        muscle("forearm" + n, f + (s * -.018, .010, -.012), f + d * .72 + (s * -.008, 0, -.010), .060, .018, .34)
+        muscle("forearm" + n, f + (0, .0, .018), f + d * .85 + (0, 0, .016), .044, .016, .30, .15)
         for x, z in ((.012, -.020), (-.014, -.016), (.0, .024)):  # tendons
             cone("forearm" + n, f + d * .55 + (s * x, 0, z * .9), h + (s * x, 0, z), .010, .010, .010, .3)
-        # Hands: broad and heavy, with fingers a little too long
-        ball("hand" + n, h, (.032, .032, .040), .018, .6)
-        ball("hand" + n, h + (s * .026, -.072, -.012), (.026, .080, .062), .025, .7, roll=s * .30)
+        # Hands: a labourer's, half as big again, with fingers that did not stop growing
+        ball("hand" + n, h, (.040, .036, .046), .018, .2)
+        ball("hand" + n, h + (s * .026, -.072, -.012), (.032, .082, .070), .025, .25, roll=s * .30)
         for i in range(4):
             a = POS["finger%d%s" % (i, n)]
-            cone("hand" + n, h + (0, 0, -.018 + .012 * i), a, .0200, .0185, .014, .75)
+            cone("hand" + n, h + (0, 0, -.018 + .012 * i), a, .0225, .0215, .014, .3)
             length = (.235, .285, .290, .225)[i]
             out = np.array([s * (.18 + .06 * i), -1, (-.18, -.05, .06, .20)[i]])
             out /= np.linalg.norm(out)
@@ -181,120 +193,149 @@ def sculpt():
             b = a + out * length * .42
             c = b + (out + bend * .45) / np.linalg.norm(out + bend * .45) * length * .30
             e = c + (out + bend) / np.linalg.norm(out + bend) * length * .28
-            curve("finger%d%s" % (i, n), [a, b], .0175, .0140, .008, .85)
-            curve("finger%d%s" % (i, n), [b, c], .0145, .0115, .007, .95)
-            curve("finger%d%s" % (i, n), [c, e], .0118, .0028, .005, 1.)
-            for joint, r in ((a, .0225), (b, .0185), (c, .0145)):
-                ball("finger%d%s" % (i, n), joint, r, .008, .9)
+            curve("finger%d%s" % (i, n), [a, b], .0205, .0180, .008, .35)
+            curve("finger%d%s" % (i, n), [b, c], .0180, .0158, .007, .45)
+            curve("finger%d%s" % (i, n), [c, e], .0158, .0115, .005, .6)
+            nail("finger%d%s" % (i, n), c, e, .0098)
+            for joint, r in ((a, .0255), (b, .0215), (c, .0180)):
+                ball("finger%d%s" % (i, n), joint, r, .008, .45)
         a = POS["thumb" + n]
-        cone("hand" + n, h, a, .023, .021, .014, .75)
-        muscle("hand" + n, h + (0, -.01, -.02), a + (s * -.012, -.035, -.012), .026, .015, .6, .75)
+        cone("hand" + n, h, a, .027, .025, .014, .3)
+        muscle("hand" + n, h + (0, -.01, -.02), a + (s * -.012, -.035, -.012), .032, .015, .6, .3)
         b = a + (-s * .052, -.085, -.060)
         c = b + (-s * .012, -.078, -.012)
-        cone("thumb" + n, a, b, .0195, .0150, .008, .85)
-        cone("thumb" + n, b, c, .0150, .0030, .006, 1.)
-        ball("thumb" + n, b, .0185, .008, .9)
+        cone("thumb" + n, a, b, .0235, .0195, .008, .35)
+        cone("thumb" + n, b, c, .0195, .0130, .006, .6)
+        nail("thumb" + n, b, c, .0115)
+        ball("thumb" + n, b, .0215, .008, .45)
         # Legs: the thigh of something that jumps, wasted to straps over the bone
         t, k, f = POS["thigh" + n], POS["shin" + n], POS["foot" + n]
         d = k - t
-        ball("thigh" + n, t + (s * .024, 0, 0), (.074, .080, .080), .04)
-        cone("thigh" + n, t, k, .054, .038, .03)
-        muscle("thigh" + n, t + (s * .038, .0, -.030), k + (s * .022, .035, -.018), .057, .013, .42)
-        muscle("thigh" + n, t + (s * -.016, -.02, -.036), k + (s * -.020, .030, -.018), .054, .013, .50)
-        muscle("thigh" + n, t + (s * .028, -.01, .050), k + (s * .020, -.02, .030), .053, .013, .40)
-        muscle("thigh" + n, t + (s * -.026, -.03, .042), k + (s * -.022, -.03, .028), .050, .013, .36)
-        ball("shin" + n, k + (0, .004, -.018), (.045, .054, .044), .020)
+        ball("thigh" + n, t + (s * .024, 0, 0), (.098, .100, .100), .04)
+        cone("thigh" + n, t, k, .082, .054, .03)
+        muscle("thigh" + n, t + (s * .038, .0, -.030), k + (s * .022, .035, -.018), .074, .018, .42)
+        muscle("thigh" + n, t + (s * -.016, -.02, -.036), k + (s * -.020, .030, -.018), .070, .018, .50)
+        muscle("thigh" + n, t + (s * .028, -.01, .050), k + (s * .020, -.02, .030), .070, .018, .40)
+        muscle("thigh" + n, t + (s * -.026, -.03, .042), k + (s * -.022, -.03, .028), .064, .018, .36)
+        ball("shin" + n, k + (0, .004, -.018), (.058, .062, .056), .020)
         d = f - k
-        cone("shin" + n, k, f, .033, .026, .025, .1)
-        muscle("shin" + n, k + (s * .025, .030, .026), k + d * .60 + (s * .010, 0, .030), .050, .013, .42)  # calf, in two halves
-        muscle("shin" + n, k + (s * -.026, .030, .026), k + d * .68 + (s * -.008, 0, .030), .052, .013, .42)
+        cone("shin" + n, k, f, .046, .034, .025, .1)
+        muscle("shin" + n, k + (s * .025, .030, .026), k + d * .60 + (s * .010, 0, .030), .060, .018, .42)  # calf, in two halves
+        muscle("shin" + n, k + (s * -.026, .030, .026), k + d * .68 + (s * -.008, 0, .030), .062, .018, .42)
         muscle("shin" + n, k + (s * .020, -.02, -.006), k + d * .85 + (s * .012, 0, -.010), .031, .016, .30)
         cone("shin" + n, k + d * .55 + (0, 0, .030), f + (0, -.025, .052), .016, .013, .016, .25)  # heel cord
         cone("shin" + n, k + (0, -.04, -.026), f + (0, .03, -.018), .014, .012, .014)  # shin ridge
-        # Feet: long, flat and splayed
-        ball("foot" + n, f + (0, -.046, .036), (.036, .038, .048), .02, .5)
-        cone("foot" + n, f + (0, -.008, -.008), f + (s * .010, -.058, -.150), .036, .027, .025, .6)
+        # Feet: long, flat and splayed, one toe short
+        ball("foot" + n, f + (0, -.046, .036), (.040, .040, .050), .02, .2)
+        cone("foot" + n, f + (0, -.008, -.008), f + (s * .010, -.058, -.150), .042, .034, .025, .25)
         for i in range(4):
             a = f + (s * (-.036 + .028 * i + .008), -.064, -.145 + .008 * i)
             b = a + (s * (-.014 + .012 * i), .010, -.068 + .007 * i)
-            cone("foot" + n, f + (s * (-.018 + .014 * i), -.030, -.05), a, .017, .016, .012, .7)
-            curve("foot" + n, [a, b], .0185, .0145, .007, .9)
-            curve("foot" + n, [b, b + (0, -.026, -.044)], .0135, .0030, .006, 1.)
-            ball("foot" + n, b, .0165, .008, .9)
-    # Neck: too long, bent forward
-    curve("neck", [(0, 2.05, .01), (0, 2.14, -.070), (0, 2.22, -.160), (0, 2.29, -.220)], .074, .054, .03)
-    # Skull: low and flat, swept back over the neck. No forehead, no nose to speak of
-    on("skull")
-    ball("head", H + (0, -.022, .000), (.082, .074, .130), .03)
-    ball("head", H + (0, -.004, .095), (.068, .058, .115), .05, pitch=-.16)
-    for i in range(5):  # a ridge along the top, like the end of the spine
-        ball("head", H + (0, .052 - .004 * i, .02 + .038 * i), (.010, .012, .016), .022)
-    cone("head", H + (0, -.03, -.085), H + (0, -.078, -.112), .055, .037, .035)  # face
+            cone("foot" + n, f + (s * (-.018 + .014 * i), -.030, -.05), a, .021, .020, .012, .3)
+            curve("foot" + n, [a, b], .0200, .0175, .007, .45)
+            curve("foot" + n, [b, b + (0, -.020, -.026)], .0165, .0110, .006, .6)
+            ball("foot" + n, b, .0185, .008, .45)
+    # Neck: short, and as wide as the head. The collar bites into it
+    curve("neck", [(0, 2.04, .02), (0, 2.14, -.055), (0, 2.22, -.150), (0, 2.30, -.205)], .108, .078, .04)
     for s in (1, -1):
-        cone("head", H + (s * .070, -.045, -.045), H + (s * .036, -.062, -.118), .012, .010, .028)  # cheekbone
-        cone("head", H + (s * .076, .008, -.045), H + (s * .020, .012, -.124), .011, .010, .026)  # brow
-        cone("head", H + (s * .074, .006, -.045), H + (s * .052, .010, .10), .009, .007, .03)  # and on round the side
-        cut(H + (s * .034, -.018, -.150), (.023, .024, .022), .030)  # skin sunk where eyes should be
-        cut(H + (s * .092, -.045, .01), (.018, .040, .06), .03)  # sunken temples
-    cut(H + (0, -.150, -.085), (.044, .070, .075), .014)  # throat
+        muscle("neck", (s * .052, 2.05, -.090), (s * .078, 2.30, -.190), .030, .020, .5)
+    # Head: a person's, a third too big and not finished. Bald and high in front, like
+    # something not born yet, over the slack face of somebody old
+    on("skull")
+    ball("head", (0, 2.396, -.252), (.111, .104, .142), .03)
+    ball("head", (.014, 2.424, -.300), (.088, .070, .094), .05)  # forehead, fuller on one side
+    ball("head", (-.052, 2.410, -.170), (.056, .060, .056), .04)
+    ball("head", (0, 2.285, -.305), (.078, .085, .086), .05)  # middle of the face
+    ball("head", (0, 2.190, -.335), (.050, .044, .062), .05)  # chin
+    ball("head", (0, 2.250, -.348), (.056, .036, .056), .030)  # what the teeth sit in
+    ball("head", (.004, 2.166, -.383), (.026, .019, .020), .03)
     for s, n in ((1, "R"), (-1, "L")):
-        # Cheek sinew, stretched between the skull and the hanging jaw
-        on("cheek" + n)
-        for i, (z, r) in enumerate(((-.035, .0050), (-.055, .0034), (-.072, .0028), (-.088, .0020))):
-            cone("face" + n, H + (s * (.056 - i * .003), -.070, z), H + (s * (.050 - i * .004), -.205 - .012 * i, z + .012), r, r * .8, .007, .55)
-        # Teeth: long, uneven, hooked inwards, with a second row behind the first
-        for row, (count, size, back) in enumerate(((6, 1., 0.), (4, .55, .020))):
+        low = 0 if s > 0 else -.014  # the halves come from different people, and do not meet
+        cone("head", (s * .084, 2.275, -.225), (s * .046, 2.172, -.355), .019, .015, .035)  # jawbone
+        cone("head", (s * .088, 2.318 + low, -.285), (s * .046, 2.300 + low, -.372), .014, .015, .030)  # cheekbone
+        cone("head", (s * .082, 2.362 + low, -.315), (s * .020, 2.368 + low, -.392), .011, .013, .026)  # brow
+        cut((s * .041, 2.335 + low, -.404), (.032, .025, .052), .018)  # socket
+        ball("head", (s * .041, 2.333 + low, -.352), (.0205, .0175, .0165), .006)  # an eye, under skin that has never opened
+        curve("head", [(s * .022, 2.329 + low, -.364), (s * .041, 2.3235 + low, -.3695), (s * .060, 2.328 + low, -.358)], .0030, .0022, .005)  # its lid, grown shut
+        if s < 0:  # this one has: a rag of lid, and nothing behind it
+            cut((-.044, 2.318, -.352), (.0155, .0085, .040), .004, roll=.28)
+        cut((s * .100, 2.255, -.315), (.027, .046, .050), .035)  # hollow cheeks
+        cut((s * .106, 2.372, -.300), (.018, .034, .040), .035)  # temples
+        # Lips, drawn thin over the teeth, and too long: they run on towards the ear
+        curve("head", [(0, 2.2370, -.4010), (s * .030, 2.2355, -.391), (s * .055, 2.231, -.364), (s * .072, 2.234, -.330)], .0052, .0034, .012)
+        curve("head", [(0, 2.2095, -.3970), (s * .030, 2.2100, -.387), (s * .054, 2.214, -.361), (s * .071, 2.223, -.330)], .0052, .0034, .012)
+        # Ear: the one thing about it that is finished. Large, thin and whole
+        e = np.array((s * .101, 2.322 + low, -.232))
+        rim = [e + (s * (.012 + .016 * np.sin(u * .5)), .044 * np.cos(u) + .004, .030 * np.sin(u)) for u in np.linspace(-.5, 3.5, 11)]
+        curve("head", rim, .0080, .0070, .012)
+        curve("head", [e + (s * .010, .022, .002), e + (s * .018, .006, .018), e + (s * .010, -.018, .006)], .0052, .0060, .006)
+        ball("head", e + (s * .004, 0, .008), (.011, .042, .027), .012)
+        ball("head", e + (s * .009, -.043, -.004), (.008, .013, .010), .010)
+    # Nose: broken, and sunk in the middle
+    curve("head", [(.000, 2.358, -.386), (.004, 2.325, -.397), (-.003, 2.296, -.416)], .0095, .0125, .016)
+    for s in (1, -1):
+        ball("head", (s * .0135 - .002, 2.287, -.404), (.0090, .0075, .0110), .016)
+        cut((s * .0085 - .002, 2.279, -.414), (.0048, .0060, .0075), .004)
+    # Teeth: a person's, but too many of them, and a second set behind that never fell out
+    dice = np.random.default_rng(7)
+    for s, n in ((1, "R"), (-1, "L")):
+        for row, (count, back, size) in enumerate(((9, 0., 1.), (7, .013, .8))):
             for i in range(count):
-                on("face" + n)
-                a = .16 + i * 1.66 / count + row * .13
-                wide, deep = .047 - back * .9, .064 - back
-                x, z = s * wide * np.sin(a), -.075 - deep * np.cos(a)
-                l = (.060, .088, .056, .070, .046, .034)[i] * size * (1.08 if s > 0 else .94)
-                mid = H + (x * 1.02, -.088 - l * .55, z * 1.01)
-                cone("face" + n, H + (x, -.076, z), mid, .0082 * size ** .5, .0046 * size ** .5, .002, 0, 1.)
-                cone("face" + n, mid, H + (x * .86, -.088 - l, z * .93), .0046 * size ** .5, .0010, .002, 0, 1.)
-                on("jaw" + n)
-                a += .83 / count  # the lower ones sit in the gaps
-                x, z = s * (wide - .003) * np.sin(a), -.060 - (deep - .002) * np.cos(a)
-                l = (.074, .050, .078, .052, .040, .028)[i] * size * (.92 if s > 0 else 1.1)
-                foot = -.238 + .035 * i / 7
-                mid = H + (x * 1.02, foot + l * .55, z * 1.01)
-                cone("jaw" + n, H + (x, foot - .006, z), mid, .0080 * size ** .5, .0044 * size ** .5, .002, 0, 1.)
-                cone("jaw" + n, mid, H + (x * .86, foot + l, z * .94), .0044 * size ** .5, .0010, .002, 0, 1.)
-        # Inside the face: ring upon ring of them round each half, all pointing in
+                u = (i + .5) / count * 1.45
+                for up in (1, -1):
+                    on(("face" if up > 0 else "jaw") + n)
+                    bone = ("face" if up > 0 else "jaw") + n
+                    x, z = s * (.050 - back) * np.sin(u), -.345 - (.048 - back) * np.cos(u)
+                    long = (.0150 if i < 3 else .0125) * size * dice.uniform(.80, 1.22)
+                    wide = (.0054 if i < 2 else .0046 if i < 4 else .0062) * size
+                    y = 2.2235 + up * (long * .80 - .0015 + row * .004) + dice.uniform(-.0012, .0012)
+                    ball(bone, (x, y, z), (wide, long, .0042 * size), .001, 0., dice.uniform(-.16, .16), dice.uniform(-.20, .20))
+                    prims[-1] = prims[-1][:5] + (1.,) + prims[-1][6:]
+        # And more where there should be none: cheek, palate, up behind the eyes. No order to it
         on("face" + n)
         c, r = np.array(MAW[0]), np.array(MAW[1])
-        for row, (count, deep, size) in enumerate(((13, .10, 1.), (11, .42, .85), (8, .72, .65))):
-            for i in range(count):
-                a = -2.45 + 4.9 * (i + .5 * (row % 2) + (.0 if s > 0 else .35)) / count  # not at the back, where the throat is
-                rim = np.sqrt(1 - deep ** 2)
-                root = c + (s * deep * r[0], rim * r[1] * np.sin(a), -rim * r[2] * np.cos(a))
-                middle = c + (s * deep * r[0] * .5, 0, 0)
-                l = (.050, .036, .058, .042)[(i * 3 + row) % 4] * size
-                way = (middle - root) * (1.9, 1.3, .8) + .012 * np.sin((i * 2.4 + row, i * 4.1 + s, i * 3.3))  # none of them quite straight
-                way /= np.linalg.norm(way)
-                fang("face" + n, H + root - way * .004, H + root + way * l, .0074 * size ** .5, (-s * .003, 0, 0))
-        # Jaw, hanging far too low
-        on("jaw" + n)
-        J = H + (0, -.248, -.062)
-        curve("jaw" + n, [H + (s * .066, -.085, .005), H + (s * .060, -.165, -.004), J + (s * .043, .012, -.015), J + (s * .024, -.004, -.052), J + (0, -.006, -.062)], .015, .013, .012)
-        ball("jaw" + n, J + (0, .002, -.012), (.040, .011, .050), .02, .5)
+        for i in range(34):
+            a, h = dice.uniform(-2.3, -.45), dice.uniform(.30, .88)
+            ring = np.sqrt(1 - h * h) * (.78 if np.sin(a) > -.25 else 1)  # never out through the skin
+            root = H + c + (s * h * r[0], ring * r[1] * np.sin(a), -ring * r[2] * np.cos(a))
+            way = (H + c - root) * (1.2, 1., .7) + dice.normal(0, .020, 3)
+            way /= np.linalg.norm(way)
+            l = dice.choice((.010, .014, .018, .030), p=(.35, .35, .2, .1))
+            fang("face" + n, root - way * .004, root + way * l, dice.uniform(.0035, .0058), dice.normal(0, .003, 3))
+        # Cheek, torn into strings between the halves of the mouth
+        on("cheek" + n)
+        for i in range(7):
+            z = -.262 - .014 * i
+            x = np.interp(z, (-.36, -.26), (.058, .077))
+            m = mouth_line(np.array([[0, 0, z]]))[0]
+            r = dice.uniform(.0016, .0042)
+            curve("face" + n, [(s * x, m + .016, z), (s * (x - .004), m, z + .003), (s * x, m - .016, z + .002)], r, r * .7, .006, .1)
     on("tongue")
-    curve("jaw", [(0, 2.205, -.175), J + (0, .004, .004), J + (.004, .020, -.030), J + (-.003, .030, -.052)], .021, .007, .02, .3)
-    # The throat: more rings, further down
+    ball("jaw", (.002, 2.203, -.300), (.030, .008, .050), .012, 0., .10)  # flat and dark, and slack to one side
+    ball("jaw", (-.007, 2.203, -.338), (.022, .006, .020), .016, 0., .05, .2)
     on("core")
-    for row, (z, wide, count) in enumerate(((HINGE + .002, .92, 13), (HINGE + .024, .66, 10))):
-        for i in range(count):
-            a = 2 * np.pi * (i + .5 * row) / count
-            root = np.array([MAW[1][0] * wide * np.cos(a), H[1] + MAW[0][1] + MAW[1][1] * wide * np.sin(a), z])
-            tip = np.array([root[0] * .42, H[1] + MAW[0][1] + (root[1] - H[1] - MAW[0][1]) * .42, z - .022])
-            fang("head", root + (root - tip) * .2, tip, .0066)
-    cut(H + MAW[0] + (0, 0, .0), MAW[1], .006)
-    cut(H + (0, -.020, .100), (.026, .026, .075), .012, pitch=.35)
-    # Strings of spit and sinew from one half of the face to the other
+    cut(H + MAW[0], MAW[1], .006)
+    cut((0, 2.226, -.322), (.050, .034, .068), .006)  # the mouth itself
+    cut((0, 2.2245, -.400), (.066, .0085, .050), .004)  # its lips no longer meet
+    cut((0, 2.290, -.215), (.034, .050, .070), .012, pitch=.5)  # and down
+    # Skin and spit that will not let go of the other half
     on("strand")
-    for y, z, r in ((.020, -.075, .0022), (.004, -.10, .0016), (-.022, -.055, .0026), (-.030, -.095, .0018), (.012, -.02, .0028), (-.012, -.118, .0014)):
-        curve("head", [H + (-.050, y, z), H + (-.02, y - .012, z + .006), H + (.022, y - .010, z), H + (.050, y + .006, z + .004)], r * 1.0, r * .8, .004, .1)
+    for i in range(8):
+        y, z = 2.248 + .100 * dice.uniform() ** 1.3, -.385 + dice.uniform(0, .10)
+        up, r = dice.uniform(-.030, .030), dice.choice((.0007, .0010, .0014, .0022))
+        curve("head", [(-.032, y, z), (-.010, y + up * .25 - .008, z + .004), (.012, y + up * .7 - .007, z - .002), (.032, y + up, z + .004)], r * 1.5, r, .004, .1)
+
+
+def seam(p):
+    """Where the two halves of its head meet: a crooked line, never quite in the middle."""
+    y = p[:, 1]
+    return .0045 * np.sin(y * 61) + .0028 * np.sin(y * 143 + 1) + .0012 * np.sin(y * 390 + p[:, 2] * 90)
+
+
+def mouth_line(p):
+    """The height its mouth opens at: level in front, then up to the ear."""
+    z = p[:, 2]
+    return 2.2235 + .75 * np.maximum(z + .335, 0) + .0012 * np.sin(z * 260)
 
 
 # --- Distance field ---
@@ -332,7 +373,7 @@ def reach(q):
 PIECES = {"core": ("body", "skull", "core"), "whole": ("body", "skull"), "tongue": ("tongue",), "strand": ("strand",)}
 for n in "RL":
     PIECES["face" + n] = ("body", "skull", "face" + n)
-    PIECES["jaw" + n] = ("jaw" + n,)
+    PIECES["jaw" + n] = ("body", "skull", "jaw" + n)
     PIECES["cheek" + n] = ("cheek" + n,)
 
 
@@ -360,16 +401,17 @@ def field(p, details=False, piece="core"):
             rot_sum += w * q[4]
             rot_w += w
     for k, a, of in cuts:
-        if of in ("body", "skull") or (of == "core" and piece in ("core", "faceR", "faceL")):
+        if of in ("body", "skull") or (of == "core" and piece in ("core", "faceR", "faceL", "jawR", "jawL")):
             out = -smin(-out, ellipsoid(p, a), k)
     side = {"R": 1, "L": -1}.get(piece[-1])
     if piece == "core":
-        high = np.maximum(p[:, 1] - H[1] + .15, 0) * 9  # only the head is cut away, not what is below it
+        high = np.maximum(p[:, 1] - 2.128, 0) * 9  # only the head is cut away, not what is below it
         out = np.maximum(out, np.minimum(HINGE - p[:, 2], high))
-    elif piece.startswith("face"):
-        out = np.maximum(out, np.maximum(SEAM - side * p[:, 0], p[:, 2] - HINGE))
-    elif piece.startswith("jaw"):
-        out = np.maximum(out, SEAM - side * p[:, 0])
+    elif piece.startswith(("face", "jaw")):
+        up = 1 if piece.startswith("face") else -1
+        out = np.maximum(out, np.maximum(SEAM - side * (p[:, 0] - seam(p)), p[:, 2] - HINGE - .004))
+        out = np.maximum(out, (SEAM - up * (p[:, 1] - mouth_line(p))) * .8)
+        out = np.maximum(out, 2.128 - p[:, 1])
     flesh = out
     out = np.minimum(out, teeth)
     if details:
@@ -447,7 +489,7 @@ def surface(lo, hi, h, keep, piece="core"):
     return verts[index], tris.reshape(-1, 3)
 
 
-NECK = np.array([0, 2.15, -.09]), np.array([0, .62, -.78])  # seams hide under the collar and cuffs
+NECK = np.array([0, 2.15, -.10]), np.array([0, .62, -.78])  # seams hide under the collar and cuffs
 
 
 def past_neck(p, slack=0.):
@@ -468,15 +510,15 @@ def build():
     """Every piece: (which, vertices, triangles)."""
     whole = lambda p: np.ones(len(p), bool)
     parts = [("core", *surface(*box)) for box in (
-        ((-.98, -.02, -.38), (.98, 2.32, .36), .0130, lambda p: ~past_neck(p, .0) & ~past_wrist(p, .0)),
-        ((-.13, 2.04, -.50), (.13, 2.56, .06), .0042, lambda p: past_neck(p, .012)),
+        ((-.98, -.02, -.38), (1.0, 2.32, .40), .0140, lambda p: ~past_neck(p, .0) & ~past_wrist(p, .0)),
+        ((-.17, 1.98, -.50), (.17, 2.56, .10), .0052, lambda p: past_neck(p, .012)),
         ((.56, .44, -.30), (1.09, 1.12, .17), .0066, lambda p: past_wrist(p, .012)),
         ((-1.09, .44, -.30), (-.56, 1.12, .17), .0066, lambda p: past_wrist(p, .012)),
     )]
     for name in PIECES:
         if name not in ("core", "whole"):
-            h = .0034 if name[:4] in ("face", "jawR", "jawL") else .0022 if name == "strand" else .003
-            parts.append((name, *surface((-.12, 2.06, -.47), (.12, 2.47, -.10), h, whole, name)))
+            h = .0030 if name[:4] in ("face", "jawR", "jawL") else .0022 if name == "strand" else .003
+            parts.append((name, *surface((-.14, 2.10, -.47), (.14, 2.52, -.10), h, whole, name)))
     return parts
 
 
@@ -504,18 +546,19 @@ def finish(piece, v):
     openness = np.ones(len(v))
     for step in (.012, .03, .07):
         openness *= .45 + .55 * np.clip(at(v + normal * step) / step, 0, 1)
-    near = np.clip(1.5 - np.linalg.norm(v - (H + (0, -.15, -.07)), axis=1) / .078, 0, 1) * np.clip(1.4 - openness * 1.4, 0, 1)
-    rot = np.maximum(rot, near * 1.5)
-    throat = np.linalg.norm((v - (H + (0, -.150, -.080))) / (.050, .085, .080), axis=1)
-    rot = np.maximum(rot, np.clip((1.25 - throat) * 6, 0, 1))
+    for s, y in ((1, 2.332), (-1, 2.318)):  # and weeping where its eyes are
+        socket = np.linalg.norm((v - (s * .041, y, -.362)) / (.030, .024, .030), axis=1)
+        rot = np.maximum(rot, np.clip(1.25 - socket, 0, 1) * (.44 if s > 0 else .80))
+    lips = np.linalg.norm((v - (0, 2.220, -.390)) / (.075, .030, .05), axis=1)  # stained round the mouth
+    rot = np.maximum(rot, np.clip(1.1 - lips, 0, 1) * .75)
     # Whatever lies under the skin of the shut head is raw
     raw = np.zeros(len(v))
     if piece == "strand":
         raw[:] = 1
     elif piece == "tongue":
-        raw[:] = .3
-    elif piece == "core" or piece.startswith("face"):
-        raw = ramp(-sample(v, piece="whole"), .003, .008) * (v[:, 1] > H[1] - .10)
+        raw[:] = .9
+    elif piece == "core" or piece.startswith(("face", "jaw")):
+        raw = ramp(-sample(v, piece="whole"), .002, .007) * (v[:, 1] > 2.12) * (v[:, 2] < HINGE + .09)
     rot = rot * (1 - raw)
     colour = np.stack([openness, np.clip(rot, 0, 1), bare, 1 - raw], 1)
     if piece == "core":  # the nearest bones win, blended over a few centimetres
@@ -526,15 +569,15 @@ def finish(piece, v):
         w[w < .02] = 0
         w /= w.sum(1, keepdims=True)
     elif piece.startswith("face"):  # nothing moves where it joins the rest, so the skin never tears there
-        order, w = blend("head", piece, ramp(HINGE - v[:, 2], .0, .045))
+        order, w = blend("head", piece, ramp(HINGE - v[:, 2], .0, .045) * (1 - ramp(v[:, 1], 2.325, 2.435)))
     elif piece.startswith("jaw"):
         order, w = blend("jaw", piece, np.ones(len(v)))
     elif piece.startswith("cheek"):
-        order, w = blend("jaw" + piece[-1], "face" + piece[-1], ramp(v[:, 1] - H[1], -.20, -.075))
+        order, w = blend("jaw" + piece[-1], "face" + piece[-1], ramp(v[:, 1] - mouth_line(v), -.014, .014))
     elif piece == "strand":
-        order, w = blend("faceL", "faceR", np.clip(v[:, 0] / .096 + .5, 0, 1))
+        order, w = blend("faceL", "faceR", np.clip(v[:, 0] / .050 + .5, 0, 1))
     else:
-        order, w = blend("jaw", "head", ramp(v[:, 1] - H[1], -.225, -.17))
+        order, w = blend("jaw", "head", ramp(v[:, 2], -.29, -.24))
     return v, normal, colour, order, w
 
 

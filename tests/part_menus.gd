@@ -193,10 +193,10 @@ static func run(t: Node) -> void:
 	t.press(KEY_ESCAPE)
 	await _wait(t, 0.1)
 	t.check(not g.paused and g.tips.visible and t.get_tree().paused, "and come back to them")
-	for i in 3:
+	for i in 4:
 		t.press(KEY_ENTER)
 		await _wait(t, 0.3)
-	t.check(g.tips.at == -1 and not t.get_tree().paused, "four of them alone, then the world goes on")
+	t.check(g.tips.at == -1 and not t.get_tree().paused, "five of them alone, then the world goes on")
 	g.start()
 	await _wait(t, 0.3)
 	t.press(KEY_BACKSPACE)
@@ -215,7 +215,7 @@ static func run(t: Node) -> void:
 	# In co-op nothing waits
 	g.players[2] = p
 	g.tips.start()
-	t.check(g.tips.at == 0 and not t.get_tree().paused and g.tips.count() == 5, "in co-op they do not stop the world, and there is one for the pinger")
+	t.check(g.tips.at == 0 and not t.get_tree().paused and g.tips.count() == 6, "in co-op they do not stop the world, and there is one for the pinger")
 	g.tips.close()
 	g.players.erase(2)
 	Settings.tips = false

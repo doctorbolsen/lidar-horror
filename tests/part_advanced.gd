@@ -31,6 +31,11 @@ static func run(t: Node) -> void:
 	t.check(g.lesson.steps().all(func(s: Array) -> bool: return not Tutorial.words(s[1] + s[2]).contains("{")), "every key it names is a real one")
 	t.check(await P.at(t, "pulse"), "the first step is up")
 	key(t, "tool_radar")
+	var motor: Node3D = null
+	for n: Node3D in t.get_tree().get_nodes_in_group("radar_contact"):
+		if n is Machine and (motor == null or n.global_position.distance_to(p.global_position) < motor.global_position.distance_to(p.global_position)):
+			motor = n
+	p.look_at(Vector3(motor.global_position.x, 0, motor.global_position.z))
 	t.check(await P.hold(t, "use_tool", "airlock", 14.0), "the radar finds a machine")
 	t.check(p.global_position.distance_to(m.global_position) > 40.0, "and not the entity, which is far away")
 	# Through the airlock
@@ -100,7 +105,7 @@ static func run(t: Node) -> void:
 	t.check(await t.until(func() -> bool: return g.hack.visible, 2.0), "the panel opens")
 	g.report_hack(0, true)
 	g.hack.close()
-	t.check(await P.at(t, "run", 2.0) and await t.until(func() -> bool: return not g.unseen, 0.2), "it is broken, and the entity is off its lead")
+	t.check(await P.at(t, "run", Tuning.HUSH_TIME + 2.0) and await t.until(func() -> bool: return not g.unseen, 0.2), "it is broken, and the entity is off its lead")
 	t.check(await t.until(func() -> bool: return g.kill_clock >= 0.0, 60.0), "dawdle, and you are caught")
 	await t.until(func() -> bool: return g.kill_clock < 0.0, 5.0)
 	t.check(p.alive and g.state == Game.State.PLAY and g.lesson.hint != "", "and only go back a little")
