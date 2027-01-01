@@ -708,3 +708,71 @@ save("wreck5", press(close(1.5 * push * judder * (band(grain(x), 70, 620) + .55 
 x = t(1.5); save("rake1", close(claws(x, 0, 1.15, 640), .6, .16), .85)
 x = t(1.0); save("rake2", close(claws(x, 0, .62, 820) + .5 * heavy(x, .6, .7), .6, .16), .85)
 x = t(1.6); save("rake3", close(claws(x, 0, .45, 720) + 1.1 * claws(x, .58, .70, 560), .6, .16), .85)
+
+
+# --- Version 19: the sprinklers, which stay on ---
+# Heard for the rest of a run, so there is nothing in them to get tired of: no note, no
+# hiss, no single drop that sticks out and gives the loop away. All of it goes round in
+# circles, so the ends meet. The three lengths share no factor.
+wet = np.random.default_rng(1919)
+
+
+def around(y, h):
+    """Convolution that goes round, so a loop stays one."""
+    return np.fft.irfft(np.fft.rfft(y) * np.fft.rfft(h, len(y)), len(y))
+
+
+def drops(n, rate, lo, hi, spread, room, fade):
+    """Drops on a hard floor: so many a second, each a grain of noise a few thousandths long,
+    and a little of the room after it. Every size has a grain and a room of its own, or the
+    same few would colour the whole of it and ring."""
+    y = np.zeros(n); k = np.arange(int(SR * 6 / fade)) / SR
+    for i in range(96):  # the small ones are higher, shorter and lighter
+        f = lo * (hi / lo) ** ((i + wet.random()) / 96)
+        hits = np.zeros(n); m = max(1, int(rate * n / SR / 96))
+        np.add.at(hits, wet.integers(0, n, m), np.exp(wet.normal(0, spread, m)) * wet.choice((-1, 1), m))
+        grain = wet.normal(0, 1, len(k)) * np.exp(-k * f * .55) * np.minimum(1, k * 6000); grain /= np.sqrt((grain ** 2).sum())
+        after = wet.normal(0, 1, len(k)) * np.exp(-k * fade); after /= np.sqrt((after ** 2).sum())
+        y += around(hits, grain + room * after) * (lo / f) ** .25
+    return y / np.std(y)
+
+
+def toned(y, curve):
+    """Smooth the spectrum onto a curve, [hertz, decibels], so that no part of it rings."""
+    f = np.fft.rfft(y); hz = np.fft.rfftfreq(len(y), 1 / SR); hz[0] = hz[1]
+    mid = np.geomspace(40, SR / 2, 49)
+    power = [np.mean(np.abs(f[(hz >= m / 1.09) & (hz < m * 1.09)]) ** 2) for m in mid]
+    want = np.interp(np.log(hz), np.log([c[0] for c in curve]), [c[1] for c in curve])
+    have = np.interp(np.log(hz), np.log(mid), 10 * np.log10(power))
+    y = np.fft.irfft(f * 10 ** ((want - have) / 20), len(y))
+    return y / np.std(y)
+
+
+def level(y):
+    """Even out the loudness over a tenth of a second and more, all the way round."""
+    k = np.hanning(SR // 4); k /= k.sum()
+    return y / np.sqrt(around(y ** 2, np.roll(np.pad(k, (0, len(y) - len(k))), -len(k) // 2)))
+
+
+def save_wide(name, left, right, rms):
+    """Two sides, kept at a loudness and not a peak: these are mixed against each other."""
+    y = np.stack([left / np.std(left), right / np.std(right)], 1) * rms
+    y = np.tanh(y / .9) * .9  # the odd one that reaches this far
+    with wave.open(str(OUT / f"{name}.wav"), "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((y * 32767).astype("<i2").tobytes())
+
+
+# The whole building of it, from everywhere: dark, and slowly drifting
+n = SR * 17; x = t(17)
+sides = [toned(drops(n, 9000, 300, 3200, .4, 3, 4.6),
+               ((40, -30), (90, -12), (200, -1), (450, 0), (1000, -4), (2000, -10), (4000, -19), (7000, -32), (11025, -50))) for s in range(2)]
+save_wide("rain_wash", *[level(y) * (1 + .10 * np.sin(2 * np.pi * (2 * x / 17 + .3 * s)) + .06 * np.sin(2 * np.pi * (5 * x / 17 + .1 + .4 * s))) for s, y in enumerate(sides)], .13)
+# The floor around you: many small drops, with a little of the room
+n = SR * 13
+sides = [toned(drops(n, 2600, 500, 5200, .25, .5, 12), ((40, -40), (120, -22), (300, -8), (700, -1), (1300, 0), (2200, -4), (3500, -10), (5500, -17), (8000, -29), (11025, -44))) for s in range(2)]
+save_wide("rain_floor", *[level(y) for y in sides], .13)
+# A head near by, dripping more than it sprays. It has a place, so one side is enough
+n = SR * 11
+y = toned(drops(n, 260, 600, 4200, .25, .55, 14), ((40, -40), (150, -20), (400, -5), (900, 0), (1800, -3), (3200, -9), (5500, -18), (8000, -29), (11025, -43)))
+save("rain_drip", np.tanh(level(y) / 3.2), .6, True)

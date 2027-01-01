@@ -50,4 +50,6 @@ static func _forgiving(t: Node) -> void:
 	t.check(got[0].threat < Tuning.THREAT_DOORS and not got[0].doors and got[1].doors and got[2].threat == 1.0, "and it never learns to break doors down there")
 	t.check(got[0].speed < Tuning.SPRINT_SPEED and got[1].speed > Tuning.SPRINT_SPEED and got.all(func(o: Dictionary) -> bool: return o.race > Tuning.SPRINT_SPEED and o.race < Tuning.SPRINT_SPEED * 1.1), "you can outrun it, until the escape: there it is a little faster")
 	t.check(got[0].warning > got[1].warning and got[0].tired > got[1].tired and not got[0].heard and got[1].heard, "it warns you longer, rests longer and hears less")
-	t.check(got[1] == got[2], "on hard its senses are those of medium")
+	t.check(got[1] == got[2], "on hard it is no faster, and no less fair, than on medium")
+	for sense: String in ["hearing", "echo"]:
+		t.check(Levels.ALL[Levels.HARD][sense] > Levels.ALL[Levels.MEDIUM][sense] and Levels.ALL[Levels.HARD][sense] <= 1.08, "its %s is a touch sharper there, and no more" % sense)

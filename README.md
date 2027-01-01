@@ -39,8 +39,8 @@ This needs Godot 4.8 (Godot 3 cannot open it). After downloading the source, run
 
 Everyone needs the same version of the game.
 
-1. One player chooses HOST CO-OP and gets a code such as `ABCD-EFGH-JKLM`. [C] copies it.
-2. The others choose JOIN CO-OP and type it in. On the same network there is no need:
+1. One player chooses CO-OP, then HOST, and gets a code such as `ABCD-EFGH-JKLM`. [C] copies it.
+2. The others choose CO-OP, then JOIN, and type it in. On the same network there is no need:
    the game is listed there by itself.
 3. If somebody does not get in within a few seconds, their screen shows a code of its
    own. They tell the host, who presses [R] and types it in. That opens most routers.
@@ -70,15 +70,16 @@ run still ends when nobody is left alive inside, even with somebody in the tank.
 
 ## Difficulty
 
-PLAY asks how hard it should be. In co-op the host chooses in the lobby, with the arrow
+PLAY asks where to, which is how hard it will be. In co-op the host chooses in the lobby, with the arrow
 keys or the mouse. The game remembers the last one.
 
-| | Easy | Medium | Hard |
+| | OUTPOST (easy) | STATION (normal) | FACILITY (hard) |
 | --- | --- | --- | --- |
 | Building | small, without the generator hall | medium | large |
 | Panels | 3 | 4 | 5 |
 | Security offices | 1 | 1 | 2 |
-| The entity | hears and reaches less, warns you longer, can always be outrun, never breaks doors down | as described below | searches the rooms one after another and keeps passing the panels |
+| With one panel left | nothing more | the sprinklers come on | the sprinklers come on |
+| The entity | hears and reaches less, warns you longer, can always be outrun, never breaks doors down | as described below | searches the rooms one after another, more often in the part of the building where somebody is, keeps passing the panels, and hears and reaches a touch further |
 
 Everything that differs is in `scripts/levels.gd`.
 
@@ -127,7 +128,7 @@ full sweep within 32 m, stalking or not (and marks machinery just the same).
 It keeps mostly to the floor, but now and then takes to a wall or the ceiling, so
 scan up as well as ahead. It also leaps. When it hunches, step aside: it cannot
 turn in the air, and it needs a moment to get up again. Late in a run it is faster
-than you over a long straight, except on easy.
+than you over a long straight, except in the OUTPOST.
 
 Left alone it roams the whole building, seldom by the same way twice, and has its
 habits, all of which you can hear: it snuffles at doorways, drags its claws along a
@@ -135,6 +136,12 @@ wall, hangs rattling from the ceiling, throws itself about in some room until it
 stops dead, and gnaws at the vats in the coolant bay. Any noise puts an end to that.
 If the vats get enough of it they burst, and for a minute the cold leaves it curled
 up and harmless.
+
+In the STATION and the FACILITY the sprinklers come on everywhere once one panel is left,
+and stay on. The water covers some of every other sound, yours as well, but it puts the
+entity on edge: from then on it never really calms down. Puddles form little by little.
+Stepping in one is loud, even crouched, but there is always a dry way round. In the dark
+the lidar now and then catches a drop as it falls.
 
 The last panel stuns it for four seconds. Then it goes berserk all over the building,
 tearing up one room after another. Adrenaline keeps you going: you can sprint without
@@ -184,9 +191,9 @@ entity's chamber, and usually a second one.
 
 ## Panels and offices
 
-The security offices (two on hard, otherwise one) share the speakers and blast doors. Most panels
+The security offices (two in the FACILITY, otherwise one) share the speakers and blast doors. Most panels
 have a speaker beside them, so the entity can be lured into smashing them. One panel
-(two on hard) is nowhere near a speaker, and the entity cannot break it:
+(two in the FACILITY) is nowhere near a speaker, and the entity cannot break it:
 somebody has to hack it.
 
 The lockdown has shut nearly everything down, and the office screen shows what little is
@@ -281,6 +288,9 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/blast_door.gd`: blast doors
 - `scripts/looks.gd`, `shaders/`: materials, fog, ambient occlusion and displacement (`displaced.gdshader`)
 - `scripts/puddle_mirror.gd`: puddle reflections
+- `scripts/deluge.gd`, `shaders/rain.gdshader`, `shaders/struck_drop.gdshader`: the sprinklers, and the puddles with their dry ways
+- `scripts/rain_sound.gd`: what the sprinklers sound like, and how they cover everything else
+- `scripts/dot_cloud.gd`: draws the lidar's dots, without those behind you or behind walls
 - `tools/make_audio.py`: generates every sound; the entity's voice is at the end (needs numpy)
 
 ## Checks
@@ -289,4 +299,5 @@ stops the entity from noticing you. F1 again turns everything off.
 A finished build can be tried with `Detection.x86_64 -- --start`, which skips the menu.
 Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.
+`tests/danger.py run FILE --seeds 40`, then `show FILE`, measures how dangerous the entity is on each difficulty.
 `tests/sheet.tscn` makes contact sheets of the entity in every pose, by light and by lidar.

@@ -17,6 +17,23 @@ static func run(t: Node) -> void:
 	await point(t, g.title._row(Title.ITEMS.find("OPTIONS")).position + Vector2(2, 2))
 	click(t)
 	t.check(o.page == OptionsUI.Page.OPTIONS, "a click on the very corner of OPTIONS opens them")
+	o.close()
+	# Its sheets
+	for way: Array in [["PLAY", Title.Sheet.LEVEL], ["TUTORIAL", Title.Sheet.TUTORIAL], ["CO-OP", Title.Sheet.CO_OP]]:
+		await plate(t, way[0])
+		t.check(g.title.sheet == way[1] and g.state == Game.State.MENU, "a click on %s opens its sheet" % way[0])
+		if way[1] == Title.Sheet.CO_OP:
+			await plate(t, "JOIN")
+			t.check(g.address.visible, "a click on JOIN asks for the code")
+			await point(t, g.title._row(0).get_center())
+			t.check(g.title.items()[g.title.choice] == "JOIN", "and the plates wait while it is typed")
+			g.close_address()
+			await plate(t, "HOST")
+			t.check(g.state == Game.State.LOBBY, "a click on HOST opens the lobby")
+			g.to_menu()
+		await plate(t, "BACK")
+		t.check(g.title.sheet == Title.Sheet.MAIN and g.state == Game.State.MENU, "and one on BACK leaves it again")
+	await plate(t, "OPTIONS")
 	# Faders
 	for i in o.rows():
 		var id := o._line(i)
@@ -101,7 +118,13 @@ static func _fits(t: Node, g: Game, px: Vector2) -> void:
 	var ok := true
 	for ui: Control in [g.title, g.pause, o]:
 		ui.size = px
-	var sets: Array = [range(Title.ITEMS.size()).map(g.title._row), range(PauseUI.ITEMS.size()).map(g.pause._row)]
+	var most := 0 # the title has several sheets, one in the place of the other
+	var was := g.title.sheet
+	for s: Title.Sheet in Title.Sheet.values():
+		g.title.sheet = s
+		most = maxi(most, g.title.items().size())
+	g.title.sheet = was
+	var sets: Array = [range(most).map(g.title._row), range(PauseUI.ITEMS.size()).map(g.pause._row)]
 	var sheets: Array = [[g.pause._sheet(), sets[1]]]
 	for p: OptionsUI.Page in [OptionsUI.Page.OPTIONS, OptionsUI.Page.SOUND, OptionsUI.Page.CONTROLS]:
 		o.page = p
@@ -125,6 +148,12 @@ static func _fits(t: Node, g: Game, px: Vector2) -> void:
 	for ui: Control in [g.title, g.pause, o]:
 		ui.size = kept
 	t.check(ok, "every plate fits at %d x %d" % [px.x, px.y])
+
+## Click on this plate of the title.
+static func plate(t: Node, named: String) -> void:
+	await point(t, t.g.title._row(t.g.title.items().find(named)).get_center())
+	click(t)
+	await wait(t)
 
 static func point(t: Node, p: Vector2) -> void:
 	var e := InputEventMouseMotion.new()

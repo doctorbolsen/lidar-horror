@@ -15,11 +15,13 @@ const CHANNEL := {
 	"facility": ["hum", "siren", "buzzer", "power_down", "power_dip", "smash", "spray", "hiss", "radio", "airlock", "blast_door", "door_hit", "breaker", "flicker",
 		"fluoro", "hatch_groan", "hatch_slam", "klaxon", "bolt", "plate", "relay", "pipe_hammer", "vent_fail", "coolant_blast",
 		"dock", "projector_start", "projector_fan", "lamp_strike", "projector_stop",
-		"clone_start", "clone_run", "clone_drain", "clone_open"],
+		"clone_start", "clone_run", "clone_drain", "clone_open", "rain_wash", "rain_floor", "rain_drip"],
 	"interface": ["key"],
 	"music": ["title"],
 }
+const RAIN := &"Rain" ## the sprinklers' own bus
 var channel_of := {}
+var _mask := AudioEffectAmplify.new()
 
 ## Every channel has two buses: "tools" for what is in your ears and "tools@" for what
 ## has a place in the world. The second kind all go through "World", so that the
@@ -31,6 +33,27 @@ func _ready() -> void:
 		_bus(id + "@", "World")
 		for sound: String in CHANNEL[id]:
 			channel_of[sound] = id
+	# The sprinklers answer to the facility's slider, but are not in "World": they take
+	# a little off all that is in there, and that must not be them as well.
+	_bus(RAIN, "facility")
+	rain_level(0.0)
+	AudioServer.add_bus_effect(AudioServer.get_bus_index("World"), _mask)
+	mask(0.0)
+
+## So many decibels less of everything that has a place in the world. Apart from that
+## bus's volume, which belongs to the echo test chamber, and from the sliders.
+func mask(db: float) -> void:
+	_mask.volume_db = db
+	var world := AudioServer.get_bus_index("World")
+	if AudioServer.is_bus_effect_enabled(world, 0) != (db < 0.0):
+		AudioServer.set_bus_effect_enabled(world, 0, db < 0.0)
+
+func masked() -> float:
+	return _mask.volume_db
+
+## 0 to 1, for all of the sprinklers at once.
+func rain_level(share: float) -> void:
+	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(RAIN), linear_to_db(maxf(share, 0.0001)))
 
 func _bus(id: String, to: String) -> void:
 	AudioServer.add_bus()

@@ -1,6 +1,8 @@
 extends RefCounted
 ## Left alone for some minutes: on hard it goes through the rooms in turn and keeps
 ## coming back to the panels.
+const MAPS := 4 ## on any one of them the panels may happen to lie better on medium
+
 static func run(t: Node) -> void:
 	await t.fresh()
 	var g: Game = t.g
@@ -10,7 +12,7 @@ static func run(t: Node) -> void:
 	for lv: int in [Levels.MEDIUM, Levels.HARD]:
 		rooms[lv] = 0.0
 		visits[lv] = 0
-		for go in 2:
+		for go in MAPS:
 			g.level = lv
 			g._begin(500 + go, PackedInt32Array([1]), false, lv)
 			seed(60 + go) # so that it does the same every time
@@ -42,7 +44,7 @@ static func run(t: Node) -> void:
 					if i - last.get(by, -9999) > 60 * 15:
 						visits[lv] += 1
 					last[by] = i
-			rooms[lv] += float(been.size()) / 2
+			rooms[lv] += float(been.size()) / MAPS
 			if lv == Levels.HARD:
 				t.check(when.size() >= 2 and when.size() < f.rooms.size(), "on its rounds it sets out for %d rooms in three minutes" % when.size())
 			else:

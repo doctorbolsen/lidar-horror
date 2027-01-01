@@ -6,6 +6,7 @@ extends Node
 
 const RAYS := 260
 const FAR := 30 ## cells a ray goes at most
+const FIXTURE := -1 ## instead of its layers: part of something with a script of its own
 const MOVED := 0.4 ## metres the camera goes before it is worked out again
 
 var fac: Facility
@@ -46,12 +47,27 @@ func watch_meshes(leave: Array[Node]) -> void:
 			continue
 		if m.cast_shadow not in [GeometryInstance3D.SHADOW_CASTING_SETTING_ON, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF] or m.layers == 0:
 			continue
-		var box := (fac.global_transform.affine_inverse() * m.global_transform * m.get_aabb()).grow(0.1)
-		var ids := PackedInt32Array()
-		for x in range(floori(box.position.x / Facility.CELL), floori(box.end.x / Facility.CELL) + 1):
-			for y in range(floori(box.position.z / Facility.CELL), floori(box.end.z / Facility.CELL) + 1):
-				ids.append(_id(Vector2i(x, y)))
-		_add(m, ids, m.layers)
+		_add(m, _cells_of(m, 0.1), m.layers)
+
+## Things that do something, but never leave their place: doors going up and down, panels,
+## speakers, boards, batteries. Their scripts may do what they like with their meshes, so
+## nothing on those is touched: only the renderer is told. Call this once they are finished.
+func watch_fixtures(all: Array) -> void:
+	if not is_inside_tree(): # the building is gone again already
+		return
+	for n: Variant in all:
+		if is_instance_valid(n):
+			for m: GeometryInstance3D in n.find_children("*", "GeometryInstance3D", true, false):
+				if m is MeshInstance3D or m is Label3D:
+					_add(m, _cells_of(m, 0.25), FIXTURE)
+
+func _cells_of(m: GeometryInstance3D, spare: float) -> PackedInt32Array:
+	var box := (fac.global_transform.affine_inverse() * m.global_transform * m.get_aabb()).grow(spare)
+	var ids := PackedInt32Array()
+	for x in range(floori(box.position.x / Facility.CELL), floori(box.end.x / Facility.CELL) + 1):
+		for y in range(floori(box.position.z / Facility.CELL), floori(box.end.z / Facility.CELL) + 1):
+			ids.append(_id(Vector2i(x, y)))
+	return ids
 
 ## All of this is only there while a certain cell can be seen: the forest, by the hatch.
 func watch_beyond(place: Node3D, c: Vector2i) -> void:
@@ -83,6 +99,11 @@ func _show(i: int, on: bool) -> void:
 	var n := _things[i]
 	if n is Light3D:
 		n.visible = on
+	elif _layers[i] == FIXTURE:
+		if n.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			RenderingServer.instance_set_layer_mask(n.get_instance(), n.layers if on else 0)
+		else:
+			RenderingServer.instance_geometry_set_cast_shadows_setting(n.get_instance(), n.cast_shadow if on else RenderingServer.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
 	elif n is GeometryInstance3D:
 		if n.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
 			n.layers = _layers[i] if on else 0

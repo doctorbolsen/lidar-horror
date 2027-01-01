@@ -68,7 +68,8 @@ func _host() -> void:
 	check(await until(func() -> bool: return g.tracker_holder == second.peer_id and g.tracker_uses == 2, 6.0), "guest took the tracker and set the collar off")
 	g.break_system("doors")
 	g.break_system("sprinklers")
-	print("PUDDLES ", hash(f.puddles))
+	check(await until(func() -> bool: return f.deluge.laid, 10.0), "sprinklers on, puddles laid out")
+	print("PUDDLES ", hash(f.deluge.puddles))
 	await wait(1.0)
 	check(g.record.others.size() == 2 and g.record.others[ids[1]].size() > 100 and g.record.others[ids[2]].size() > 100, "both guests' lidar dots arrived")
 	var r := f.ranging
@@ -111,7 +112,7 @@ func _host() -> void:
 	await wait(1.0)
 	g.start()
 	await wait(1.0)
-	check(g.state == Game.State.PLAY and not g.frozen and g.cold == null and g.living().size() == 3, "next run starts with everyone back")
+	check(g.state == Game.State.PLAY and not g.frozen and g.cold == null and not g.raining and g.facility.deluge == null and g.living().size() == 3, "next run starts with everyone back")
 	await wait(1.0)
 
 func _guest() -> void:
@@ -142,9 +143,9 @@ func _guest() -> void:
 		g.request_tracker()
 		check(await until(func() -> bool: return g.player.has_tracker(), 3.0), "picked up the tracker")
 		g.press_tracker()
-	check(await until(func() -> bool: return not f.puddles.is_empty() and g.events.door_faults > 0, 12.0), "sprinkler and door failures reached guest")
+	check(await until(func() -> bool: return f.deluge != null and f.deluge.laid and g.raining and g.events.door_faults > 0, 12.0), "sprinkler and door failures reached guest")
 	await wait(0.4)
-	print("PUDDLES ", hash(f.puddles))
+	print("PUDDLES ", hash(f.deluge.puddles))
 	# The failed hack may have broken the doors as well, and a faulty door moves.
 	check(f.blast_doors[1].closed or g.events.door_faults > 1, "door closed here too")
 	var r := f.ranging

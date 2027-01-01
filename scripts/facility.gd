@@ -63,7 +63,8 @@ var panels: Array[Panel3D] = []
 var speakers: Array[Speaker] = []
 var boards: Array[SecurityBoard] = []
 var batteries: Array[Battery] = []
-var puddles: Array[Vector3] = [] ## x, z, radius
+var puddles: Array[Vector3] = [] ## x, z, radius. Those that were always there
+var deluge: Deluge ## the sprinklers and their puddles, once they are on
 var door: Node3D
 var outside: Outside
 var devices := 0 ## which side of the entrance hall the device room is on: 1 east, -1 west
@@ -77,7 +78,6 @@ var floor_mat := Looks.tiles()
 var prop_mat := Looks.metal(Color(0.24, 0.27, 0.27))
 var pipe_mat := Looks.metal(Color(0.3, 0.2, 0.12))
 var puddle_mat := Looks.puddle()
-var caustic_mat := Looks.caustics()
 var mirror := PuddleMirror.new()
 var beacons := Node3D.new() ## every red light hangs under this
 var fills: Array[OmniLight3D] = []
@@ -133,6 +133,8 @@ func build() -> void:
 	Ranging.furnish(self)
 	CloneLab.furnish(self)
 	_dress_halls()
+	if rules.sprinklers and not tutorial:
+		Deluge.fit_heads(self)
 	_place_red_lights()
 	mirror.facility = self
 	add_child(mirror)
@@ -282,7 +284,7 @@ func in_puddle(p: Vector3) -> bool:
 	for d in puddles:
 		if Vector2(p.x - d.x, p.z - d.y).length() < d.z:
 			return true
-	return false
+	return deluge != null and deluge.wet(p)
 
 ## Smallest rectangle, in cells, that holds the whole building.
 func bounds() -> Rect2i:
@@ -1659,6 +1661,7 @@ func _place_red_lights() -> void:
 	for l: Light3D in find_children("*", "AreaLight3D", true, false): # these cost the most by far
 		sight.watch(l)
 	sight.watch_meshes([outside, beacons, ranging, door])
+	sight.watch_fixtures.call_deferred(blast_doors + panels + speakers + boards + batteries) # some are not finished yet
 	if outside:
 		sight.watch_beyond(outside, exit_cell)
 
@@ -1708,7 +1711,6 @@ func set_red_lights(on: bool) -> void:
 	beacons.visible = on
 	if on:
 		sight.look()
-	caustic_mat.set_shader_parameter("strength", 0.35 if on else 0.0)
 
 ## Every lamp in the building stutters. Never three flashes in a second or more:
 ## quicker red strobing than that can set off seizures.
@@ -1774,28 +1776,21 @@ func _sections() -> Array[Vector2i]:
 				out.append(c)
 	return out
 
-func burst_sprinklers() -> void:
-	for c in _sections():
-		if randf() < 0.3 or is_catwalk(kind_at(c)) or kind_at(c) in [Kind.COOLANT]:
-			continue
-		var r := randf_range(0.7, 1.3)
-		var p := cell_pos(c) + Vector3(randf_range(-0.5, 0.5), 0, randf_range(-0.5, 0.5))
-		puddles.append(Vector3(p.x, p.z, r))
-		_flat(p + Vector3.UP * 0.01, r * 1.3, puddle_mat, false)
-		_flat(p + Vector3.UP * (WALL_H - 0.02), 1.7, caustic_mat, true)
-		if randf() < 0.4:
-			var a := Sfx.loop_at("spray", self, -16.0, 11.0)
-			a.position = p + Vector3.UP * 2.8
-			a.play(randf())
+## The sprinklers come on, everywhere, and stay on. What that looks like follows from the seed.
+func rain(layout_seed: int) -> void:
+	if deluge == null:
+		deluge = Deluge.new()
+		add_child(deluge)
+		deluge.begin(self, layout_seed)
 
-func _flat(p: Vector3, radius: float, mat: Material, down: bool) -> void:
+func _flat(p: Vector3, radius: float, mat: Material) -> void:
 	var m := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(radius, radius) * 2
 	m.mesh = plane
 	m.material_override = mat
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	m.layers = 1 if down else Looks.FLOOR_LAYER
+	m.layers = Looks.FLOOR_LAYER
 	add_child(m)
 	m.position = p
 

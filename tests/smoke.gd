@@ -809,12 +809,13 @@ func _systems() -> void:
 	var f := g.facility
 	var start := f.cell_pos(f.exit_cell)
 	g.break_system("sprinklers")
-	check(f.puddles.size() >= 3, "sprinklers leave puddles (%d)" % f.puddles.size())
+	check(g.raining and await until(func() -> bool: return f.deluge.laid, 5.0) and f.deluge.puddles.size() >= 100, "sprinklers leave puddles (%d)" % f.deluge.puddles.size())
 	var before := f.get_children().filter(func(n: Node) -> bool: return n is StaticBody3D and n.collision_layer == 8 and not n.is_in_group("mist")).size()
 	g.break_system("ventilation")
 	var clouds := f.get_children().filter(func(n: Node) -> bool: return n is StaticBody3D and n.collision_layer == 8 and not n.is_in_group("mist"))
 	check(before == 0 and clouds.size() >= 3, "ventilation makes smoke (%d clouds)" % clouds.size())
 	# Scan through a cloud: nothing behind it may show up.
+	g.raining = false # or a few beams would meet a drop first
 	var cloud: Node3D = clouds[0]
 	cloud.global_position = start + Vector3(0, 1.4, -6)
 	g.player.rotation = Vector3.ZERO
@@ -847,7 +848,7 @@ func _systems() -> void:
 			for k in 3:
 				g.hack.phase = g.hack.zone
 				g.hack.press()
-		if f.puddles.size() > 0 or g.events.lights_broken or g.events.door_faults > 0:
+		if g.broken.keys() != ["sprinklers"] or g.events.lights_broken or g.events.door_faults > 0: # those come on by themselves, with one panel left
 			broke += 100
 		for k in 5:
 			f.panels[0].cooldown = 0.0
@@ -856,7 +857,7 @@ func _systems() -> void:
 			g.hack.press()
 			if k == 0 and (f.panels[0].cooldown < 19.0 or g.player.busy):
 				check(false, "failed hack locks the panel")
-		if f.puddles.size() > 0 or g.events.lights_broken or g.events.door_faults > 0:
+		if g.broken.size() > 1:
 			broke += 1
 	check(broke > 0 and broke < 100, "only failed hacks can break systems (%d of 12 runs)" % broke)
 	g.hack.set_process(true)

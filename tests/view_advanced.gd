@@ -3,7 +3,8 @@ extends RefCounted
 
 static func run(t: Node) -> void:
 	var g: Game = t.g
-	g.title.choice = 2
+	g.title.open(Title.Sheet.TUTORIAL)
+	g.title.choice = 1
 	await t.wait(3.0)
 	await t.snap("a_title")
 	g.start_tutorial(true)

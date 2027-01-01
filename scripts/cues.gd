@@ -50,7 +50,8 @@ func answered() -> void:
 func broke(kind: String) -> void:
 	match kind:
 		"sprinklers":
-			Sfx.play("pipe_hammer", -5.0)
+			Sfx.play("pipe_hammer", -5.0) # the mains fill, near and then far
+			_later(1.3, func() -> void: Sfx.play("pipe_hammer", -14.0, 0.8))
 		"ventilation":
 			Sfx.play("vent_fail", -7.0)
 		"lights":

@@ -8,7 +8,7 @@ static func run(t: Node) -> void:
 	await _lessons(t)
 	await _escape(t)
 
-## Threat follows the panels, however many there are, and time only nudges it.
+## Threat follows the panels that are gone, and time only nudges it.
 static func _slope(t: Node) -> void:
 	var seen := {}
 	var ok := true
@@ -30,11 +30,14 @@ static func _slope(t: Node) -> void:
 			if absf(m.threat() - minf(top, steps[-1] + Tuning.THREAT_TIME * top)) > 0.001:
 				ok = false
 		seen[n] = steps
-		for i in n:
-			if absf(steps[i] - top * i / (n - 1)) > 0.001:
+		if steps[0] != 0.0 or absf(steps[-1] - top) > 0.001 or t.g.rules.steps.size() != n:
+			ok = false
+		for i in range(1, n):
+			if steps[i] < steps[i - 1] + 0.05:
 				ok = false
 	t.g.level = Levels.MEDIUM
 	t.check(ok and seen.size() == 3, "threat goes from 0 to its worst with 3, 4 or 5 panels: %s" % [seen])
+	t.check(range(1, 4).all(func(i: int) -> bool: return seen[5][i] >= seen[4][i] - 0.11 and (i == 3 or seen[5][i] > seen[4][i])) and seen[4][1] > seen[3][1], "and the same panels lost count for no less in a bigger building")
 	t.check(Tuning.THREAT_TIME < Tuning.THREAT_POUNCE, "waiting alone teaches it nothing")
 
 static func _grace(t: Node) -> void:

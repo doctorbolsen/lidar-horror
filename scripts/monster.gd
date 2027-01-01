@@ -72,6 +72,8 @@ var arena: Facility.Room ## the room it throws itself about in
 # On hard it goes through the rooms one by one, and keeps an eye on the panels
 var searched := {} ## index of a room -> when it last set out to search it
 var sweep: Array[Vector2i] = [] ## the corners of this one it has still to look into
+var inkling := Vector3.INF ## the part of the building it thinks somebody is in; not where they are
+var _inkling_wait := 0.0 ## seconds until it thinks again
 var _at_panel := false ## its last stop was a panel, so the next one is a room
 var _nosed := false ## it has had a sniff round where it is standing
 var _maze: AStar2D ## its own map, on which it likes some ways better than others
@@ -83,6 +85,7 @@ var chew_wait := randf_range(Tuning.CHEW_REST.x, Tuning.CHEW_REST.y)
 var frenzy_wait := randf_range(Tuning.FRENZY_REST.x, Tuning.FRENZY_REST.y)
 var _noise_wait := 0.0 ## seconds until the next sound of what it is doing. Everyone counts their own
 var _bites := 0
+var _next_splash := 0.0 ## with the sprinklers on there is water everywhere: not at every step
 var _stood := {} ## player -> [where they were at the last click, whether they have moved since]
 # In co-op only the host thinks; everyone else just follows these.
 var net_pos := Vector3.ZERO
@@ -113,9 +116,16 @@ func threat() -> float:
 		return threat_set
 	if game.escaping:
 		return game.rules.threat
+	return clampf(_lost() + Tuning.THREAT_TIME * minf(1.0, game.run_time / Tuning.THREAT_TIME_FULL), 0.0, 1.0) * game.rules.threat
+
+## What the panels alone make of it: see `steps` in Levels. On another number of panels
+## (the tutorials) the same steps are spread over those.
+func _lost() -> float:
 	var all := fac.panels.size()
-	var lost := float(all - game.panels_left) / maxi(1, all - 1)
-	return clampf(lost + Tuning.THREAT_TIME * minf(1.0, game.run_time / Tuning.THREAT_TIME_FULL), 0.0, 1.0) * game.rules.threat
+	var steps: Array = game.rules.steps
+	var at := float(all - game.panels_left) / maxi(1, all - 1) * (steps.size() - 1)
+	var i := clampi(floori(at), 0, steps.size() - 2)
+	return lerpf(steps[i], steps[i + 1], clampf(at - i, 0.0, 1.0))
 
 ## A number from Tuning written as Vector2(calm, late), as it is now.
 func _now(v: Vector2) -> float:
@@ -132,7 +142,7 @@ func hear(pos: Vector3, radius: float, _by_player: bool) -> void:
 		return
 	if fac.dead_air(pos) or fac.dead_air(global_position):
 		return # the echo test chamber lets no sound in or out
-	if global_position.distance_to(pos) > radius * _now(Tuning.HEARING) * game.rules.hearing:
+	if global_position.distance_to(pos) > radius * hearing():
 		return # too far away for a noise this quiet
 	aggression = minf(1.0, aggression + (0.02 + radius / 150.0) * _now(Tuning.ANGER))
 	if state == S.STALK:
@@ -141,6 +151,10 @@ func hear(pos: Vector3, radius: float, _by_player: bool) -> void:
 		var astray := roundi(_now(Tuning.HEARING_ASTRAY))
 		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(pos), astray)) if astray > 0 else pos
 		state = S.INVESTIGATE
+
+## The share of the distances listed under Noise that it hears. Falling water drowns some.
+func hearing() -> float:
+	return _now(Tuning.HEARING) * game.rules.hearing * (Tuning.RAIN_HEARING if game.raining else 1.0)
 
 func _on_speaker(s: Speaker) -> void:
 	if game.escaping:
@@ -257,6 +271,11 @@ func _come_round() -> void:
 		state = S.WANDER
 		_new_wander()
 	_screech(8.0, 90.0, 0.75, true)
+
+## It never calms below this. The sprinklers keep it on edge for as long as they run.
+func calmest() -> float:
+	var least := threat() * Tuning.MENACE_AGGRESSION
+	return maxf(least, Tuning.RAIN_AGGRESSION) if game.raining and not game.escaping else least
 
 func _enrage() -> void:
 	rage = _now(Tuning.RAGE_TIME)
@@ -394,7 +413,10 @@ func _physics_process(dt: float) -> void:
 		warning -= dt
 	tired -= dt
 	calm_for += dt
-	aggression = maxf(aggression, _now(Tuning.ANGER_TOP)) if rage > 0.0 else maxf(threat() * Tuning.MENACE_AGGRESSION, aggression - dt / _now(Tuning.ENTITY_CALM_TIME))
+	_inkling_wait -= dt
+	if _inkling_wait <= 0.0:
+		_think_where()
+	aggression = maxf(aggression, _now(Tuning.ANGER_TOP)) if rage > 0.0 else maxf(calmest(), aggression - dt / _now(Tuning.ENTITY_CALM_TIME))
 	scanned = maxf(0.0, scanned - dt * Tuning.SCAN_FADE)
 	stalk_rest -= dt
 	timer -= dt
@@ -952,14 +974,28 @@ func _new_wander() -> void:
 		trail = _way_to(target) # if there is none, move_to knows a way round, or turns back
 		trail_to = target
 
-## Hard only: off to search a room, or past a panel that is still up.
+## Now and then it gets an inkling of which part of the building somebody is in: a place
+## that may be several rooms off, and is out of date before long.
+func _think_where() -> void:
+	_inkling_wait = randf_range(Tuning.INKLING_EVERY.x, Tuning.INKLING_EVERY.y)
+	inkling = Vector3.INF
+	var choices := game.living().filter(func(p: Player) -> bool: return p != game.player or not game.unseen)
+	if game.rules.rounds and not passive and not grace() and not choices.is_empty():
+		inkling = fac.cell_pos(fac.random_cell_near(fac.cell_of(choices.pick_random().global_position), Tuning.INKLING_ASTRAY))
+
+## How many metres further away a place seems for not being near there.
+func _off_the_scent(c: Vector2i) -> float:
+	return 0.0 if inkling == Vector3.INF else Tuning.INKLING_LEAN * fac.path_distance(inkling, fac.cell_pos(c))
+
+## Hard only: off to search a room, or past a panel that is still up. Of both it likes
+## the ones in the part of the building where it thinks somebody is.
 func _patrol() -> bool:
 	if not _at_panel and randf() < Tuning.PATROL_PANEL:
 		var up := fac.panels.filter(func(p: Panel3D) -> bool: return not p.dead)
 		var best := -1.0
 		for p: Panel3D in up:
 			var c := fac.cell_of(p.global_position)
-			var worth := 1.0 + _stale(c) + randf() * 0.15 - minf(0.9, fac.path_distance(global_position, fac.cell_pos(c)) / 300.0)
+			var worth := 1.0 + _stale(c) + randf() * 0.15 - minf(0.9, (fac.path_distance(global_position, fac.cell_pos(c)) + _off_the_scent(c)) / 300.0)
 			if worth > best and c != fac.cell_of(global_position):
 				best = worth
 				target = fac.cell_pos(c)
@@ -973,7 +1009,7 @@ func _patrol() -> bool:
 	var best := INF
 	for i in fac.rooms.size():
 		var c := _middle(i)
-		var worth: float = searched.get(i, -1000.0) + fac.path_distance(global_position, fac.cell_pos(c)) * randf_range(0.7, 1.3)
+		var worth: float = searched.get(i, -1000.0) + fac.path_distance(global_position, fac.cell_pos(c)) * randf_range(0.7, 1.3) + _off_the_scent(c)
 		if worth < best and fac.room_of[c] != fac.room_of.get(fac.cell_of(global_position), -1):
 			best = worth
 			pick = i
@@ -1327,7 +1363,9 @@ func _stomp() -> void:
 		Sfx.play_at("stomp", self, global_position, -2.0, 24.0, randf_range(0.85, 1.05))
 	else:
 		Sfx.play_at("scuttle", self, body.global_position, -5.0 if loud else -21.0, 18.0 if loud else 7.0, randf_range(0.85, 1.05) * (1.25 if surface == 1 else 1.0))
-	if fac.in_puddle(global_position):
+	if game.run_time >= _next_splash and fac.in_puddle(global_position):
+		if game.raining:
+			_next_splash = game.run_time + randf_range(Tuning.RAIN_SPLASH.x, Tuning.RAIN_SPLASH.y)
 		Sfx.play_at("splash", self, global_position, -4.0 if loud else -14.0, 20.0 if loud else 11.0, 0.7)
 
 func _leap_sounds() -> void:

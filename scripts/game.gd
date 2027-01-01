@@ -338,6 +338,8 @@ func _clear_world() -> void:
 	radar_holder = 0
 	frozen = false
 	cold = null
+	raining = false
+	rain_age = 0.0
 	remains = {}
 	carried = {}
 	in_tank = 0
@@ -400,6 +402,9 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1)
 	var ambience := Ambience.new()
 	ambience.game = self
 	world.add_child(ambience)
+	var rain := RainSound.new()
+	rain.game = self
+	world.add_child(rain)
 	panels_left = facility.panels.size()
 	cues = Cues.new()
 	cues.game = self
@@ -565,6 +570,10 @@ func _process(dt: float) -> void:
 	overload_left = maxf(0.0, overload_left - dt)
 	_run_tracker(dt)
 	_run_tank(dt)
+	if raining:
+		rain_age += dt
+		if facility.deluge:
+			facility.deluge.grow(rain_age)
 	_warn_of_threat()
 	if not player.alive or player.escaped:
 		_spectate(dt)
@@ -776,6 +785,8 @@ func _overload() -> void:
 
 var frozen := false ## the coolant bay has burst
 var cold: Frost ## the gas it left behind, once it has
+var raining := false ## the sprinklers are on, and stay on
+var rain_age := 0.0 ## seconds since they came on
 
 ## Host only: the entity has chewed through one vat too many. The one nearest to it
 ## goes up. Once in a run, whatever else is going on.
@@ -919,6 +930,8 @@ func _panel_down(index: int, smashed: bool) -> void:
 	lock_sign.show_left(panels_left)
 	if panels_left > 0:
 		cues.panel_down()
+		if panels_left == 1 and rules.sprinklers and not tutorial and multiplayer.is_server():
+			break_system("sprinklers")
 		return
 	escaping = true
 	facility.open_exit()
@@ -1170,11 +1183,12 @@ func _dock_lost(of: int, data: PackedByteArray) -> void:
 func _maybe_break(chance: float) -> void:
 	if randf() >= chance or tutorial:
 		return
-	var options := ["sprinklers", "ventilation", "doors"]
+	var options := ["ventilation", "doors"]
 	if not events.lights_broken and not escaping:
 		options.append("lights")
 	break_system(options.pick_random())
 
+## The sprinklers never fail by chance: see _panel_down.
 func break_system(kind: String) -> void:
 	_system_broke.rpc(kind, randi())
 
@@ -1184,8 +1198,8 @@ func _system_broke(kind: String, layout_seed: int) -> void:
 	seed(layout_seed)
 	match kind:
 		"sprinklers":
-			facility.burst_sprinklers()
-			player.lidar.wash_away()
+			raining = true
+			facility.rain(layout_seed)
 		"ventilation":
 			facility.vent_smoke()
 		"lights":
@@ -1276,7 +1290,7 @@ func _remains_taken(id: int, by: int) -> void:
 		return
 	if not r.bagged:
 		var at := r.global_position * Vector3(1, 0, 1)
-		facility._flat(at + Vector3.UP * 0.006, 0.8, Remains.stain(), false)
+		facility._flat(at + Vector3.UP * 0.006, 0.8, Remains.stain())
 		_forget_dots(AABB(at + Vector3(-1.1, 0.03, -1.1), Vector3(2.2, 0.5, 2.2)))
 		p.thief.taken()
 	remains.erase(id)
@@ -1379,8 +1393,7 @@ func _own_eyes() -> void:
 	heartbeat = 0.0
 	message_left = 0.0
 	if _away:
-		player.lidar.load_dots(_own_dots)
-		player.lidar.wash_away() # it may have rained since
+		player.lidar.load_dots(_own_dots) # those under water by now go little by little: see Lidar._wash
 		_away = false
 		_own_dots = PackedVector3Array()
 

@@ -170,11 +170,9 @@ static func frost() -> ShaderMaterial:
 
 static func puddle() -> ShaderMaterial:
 	var m := _shader("puddle")
+	m.render_priority = -1 # falling water is drawn over it
 	m.set_shader_parameter("noise_tex", noise())
 	return m
-
-static func caustics() -> ShaderMaterial:
-	return _shader("caustics")
 
 static func environment() -> Environment:
 	var e := Environment.new()

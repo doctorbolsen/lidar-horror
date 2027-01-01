@@ -6,7 +6,7 @@ static func run(t: Node) -> void:
 	await t.wait(2.5)
 	g.title.choose()
 	await t.snap("v_title_pick")
-	g.title._pick(false)
+	g.title.back()
 	g.state = Game.State.LOBBY
 	g.reach.way = Reach.Way.KNOCK
 	g.reach.code = Reach.encode("44.44.44.10", 24565, Reach.Kind.HOST)

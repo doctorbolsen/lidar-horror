@@ -52,7 +52,7 @@ static func run(t: Node) -> void:
 	await look.callv(views.back)
 	await t.snap("dots_back")
 	g.player.global_position = at.call(Vector3(0, 0, 2.0))
-	var mine: MultiMesh = g.player.lidar.mm
+	var mine: DotCloud = g.player.lidar.mm
 	mine.visible_instance_count = 0
 	g.player.lidar.beam.visible = false
 	g.player.global_position = at.call(Vector3(0, 0, 2.0))

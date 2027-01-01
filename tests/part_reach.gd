@@ -43,9 +43,10 @@ static func run(t: Node) -> void:
 	g.skip_intro = true
 	t.add_child(g)
 	await t.frames(2)
-	for i in Title.ITEMS.find("JOIN CO-OP"):
-		t.press(KEY_DOWN)
-	t.press(KEY_ENTER)
+	for plate: String in ["CO-OP", "JOIN"]:
+		while g.title.items()[g.title.choice] != plate:
+			t.press(KEY_DOWN)
+		t.press(KEY_ENTER)
 	await t.frames(2)
 	t.check(g.address.visible and g.reach._voice != null, "JOIN asks for a code and calls out")
 	var r := g.reach

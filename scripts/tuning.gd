@@ -84,7 +84,8 @@ const CLONE_CHARGE := 0.15
 
 # --- Threat: how dangerous the entity is, from 0 (a new run) to 1 (one panel left) ---
 ## Everything written as Vector2(calm, late) slides from the first number to the
-## second as the threat rises. Losing panels is what raises it; time adds a little.
+## second as the threat rises. Losing panels is what raises it (`steps` in Levels says
+## how far each one does); time adds a little.
 ## Above 1, the curve makes most of the change come late.
 const THREAT_CURVE := 1.5
 const THREAT_TIME := 0.2
@@ -94,7 +95,7 @@ const THREAT_TIME_FULL := 900.0 ## seconds until that little is all there
 ## off its collar ends that at once.
 const GRACE_TIME := 75.0
 const GRACE_DISTANCE := 32.0 ## metres of corridor it tries to keep from everybody
-## What it learns, and at what threat. With 5 panels that is one thing per panel.
+## What it learns, and at what threat.
 const THREAT_POUNCE := 0.25
 const THREAT_STALK := 0.5
 const THREAT_DOORS := 0.7 ## before this, a closed blast door stops a hunt
@@ -186,6 +187,12 @@ const PATROL_CORNERS := 3
 const PATROL_SNIFF := Vector2(1.0, 2.0)
 ## How much faster it goes from one stop to the next. Still slower than your sprint.
 const PATROL_TROT := 2.0
+## Its rounds lean towards the part of the building somebody is in, which it only knows
+## roughly: out by up to so many cells each way, and it thinks again every so many seconds.
+## A place counts as so many metres further away for every metre it is from there.
+const INKLING_ASTRAY := 6
+const INKLING_EVERY := Vector2(30.0, 60.0)
+const INKLING_LEAN := 1.5
 ## Seconds between its habits, and how long each lasts.
 ## The worse it gets, the less it dawdles: how fast the first three of these come round.
 const HABITS := Vector2(1.0, 0.4)
@@ -219,6 +226,12 @@ const DOCILE_WAKE := 7.0
 const DOCILE_TIRED := 4.0
 ## It never calms below this much aggression, times the threat.
 const MENACE_AGGRESSION := 0.45
+## With the sprinklers on it is on edge until the end: it never calms below this, which a
+## chase or a rage (see ANGER_TOP) still goes well beyond. But the water drowns some of
+## what there is to hear, for it as well. Seconds between its own splashes.
+const RAIN_AGGRESSION := 0.7
+const RAIN_HEARING := 0.85
+const RAIN_SPLASH := Vector2(1.6, 3.2)
 
 # --- Leaping: it hunches, flies in a straight line, and needs a moment to get up ---
 ## Seconds hunched, in the air, and recovering. It aims as it takes off and cannot
@@ -376,3 +389,27 @@ const TRACKER_TIME := 5.0
 const RAGE_TIME := Vector2(7.0, 15.0)
 const RAGE_SPEED := Vector2(1.0, 1.2)
 const RAGE_ECHO := Vector2(1.1, 1.4)
+
+# --- The sprinklers: from the last panel but one until the end ---
+const DELUGE_OPENING := 2.5 ## seconds until all of them are on
+## Drops in a cell of 4 x 4 m close by, and the share of them without the haze (LOW).
+const DELUGE_DROPS := 240
+const DELUGE_LOW := 0.5
+## Share of the lidar's beams that meet a drop, and how long the dot falls.
+const DELUGE_STRUCK := 0.03
+const DELUGE_DOT_LIFE := 0.4
+## Puddles begin between these two moments, and take so many seconds to spread.
+const DELUGE_FIRST := 20.0
+const DELUGE_LAST := 210.0
+const DELUGE_SPREAD := Vector2(70.0, 150.0)
+## Their radius in the end, and how many are tried in each cell.
+const DELUGE_SIZE := Vector2(0.5, 1.7)
+const DELUGE_TRIES := 14
+## Metres they stay away from the middle of every dry way: a body (0.35), and some.
+const DELUGE_DRY := 0.5
+const DELUGE_WIND := 20.0 ## how much the dry ways wind about
+const DELUGE_BUDGET := 2000 ## microseconds a frame for laying them out
+## Lidar dots looked through in a frame for those under water, and seconds between
+## telling the lidar test room about it.
+const WASH_DOTS := 250
+const WASH_TELL := 8.0

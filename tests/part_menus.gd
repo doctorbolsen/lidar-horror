@@ -85,9 +85,9 @@ static func run(t: Node) -> void:
 	# How hard
 	g.title.choice = 0
 	t.press(KEY_ENTER)
-	t.check(g.title.picking and g.title.choice == Levels.MEDIUM and g.state == Game.State.MENU, "PLAY asks how hard, and suggests the last one")
+	t.check(g.title.sheet == Title.Sheet.LEVEL and g.title.choice == Levels.MEDIUM and g.state == Game.State.MENU, "PLAY asks how hard, and suggests the last one")
 	t.press(KEY_ESCAPE)
-	t.check(not g.title.picking and g.title.choice == 0 and g.state == Game.State.MENU, "Esc takes that back")
+	t.check(g.title.sheet == Title.Sheet.MAIN and g.title.choice == 0 and g.state == Game.State.MENU, "Esc takes that back")
 	for want: int in [Levels.HARD, Levels.EASY, Levels.MEDIUM]:
 		t.press(KEY_ENTER)
 		while g.title.choice != want:
@@ -96,7 +96,45 @@ static func run(t: Node) -> void:
 		t.check(g.state in [Game.State.PLAY, Game.State.INTRO] and g.level == want and g.facility.panels.size() == want + 3 and g.facility.boards.size() == (2 if want == Levels.HARD else 1), "%s has %d panels" % [Levels.NAMES[want], g.facility.panels.size()])
 		g.to_menu()
 		await t.frames(2)
-		t.check(not g.title.picking and Settings.level == want, "and is remembered")
+		t.check(g.title.sheet == Title.Sheet.MAIN and g.title.choice == 0 and Settings.level == want, "and is remembered")
+	# The other two that ask first
+	for lesson: String in ["BASIC", "ADVANCED"]:
+		_choose(t, "TUTORIAL")
+		t.check(g.title.sheet == Title.Sheet.TUTORIAL and g.title.choice == 0 and g.state == Game.State.MENU, "TUTORIAL asks which")
+		t.press(KEY_ESCAPE)
+		t.check(g.title.sheet == Title.Sheet.MAIN and g.title.items()[g.title.choice] == "TUTORIAL", "Esc goes back to its plate")
+		t.press(KEY_ENTER)
+		_choose(t, "BACK")
+		t.check(g.title.sheet == Title.Sheet.MAIN and g.title.items()[g.title.choice] == "TUTORIAL", "so does BACK")
+		t.press(KEY_ENTER)
+		_choose(t, lesson)
+		t.check(g.tutorial and g.advanced == (lesson == "ADVANCED") and g.state == Game.State.PLAY, "%s starts that one" % lesson)
+		g.to_menu()
+		await t.frames(2)
+		t.check(g.title.sheet == Title.Sheet.MAIN and g.title.items()[g.title.choice] == "TUTORIAL", "leaving it ends up at TUTORIAL")
+	_choose(t, "CO-OP")
+	t.check(g.title.sheet == Title.Sheet.CO_OP and g.state == Game.State.MENU, "CO-OP asks which side")
+	_choose(t, "JOIN")
+	await t.frames(2)
+	t.check(g.address.visible, "JOIN asks for a code")
+	t.press(KEY_ESCAPE)
+	t.check(not g.address.visible and g.title.sheet == Title.Sheet.CO_OP and g.title.items()[g.title.choice] == "JOIN", "Esc gives up on the code, one step back")
+	_choose(t, "HOST")
+	t.check(g.state == Game.State.LOBBY, "HOST opens the lobby")
+	t.press(KEY_ESCAPE)
+	t.check(g.state == Game.State.MENU and g.title.sheet == Title.Sheet.CO_OP and g.title.items()[g.title.choice] == "HOST", "Esc leaves it, back to HOST")
+	t.press(KEY_ESCAPE)
+	t.check(g.title.sheet == Title.Sheet.MAIN and g.title.items()[g.title.choice] == "CO-OP", "and once more, to CO-OP")
+	# What the plates say
+	var digits := RegEx.create_from_string("\\d")
+	var bare := true
+	for s: Title.Sheet in Title.Sheet.values():
+		g.title.sheet = s
+		bare = bare and g.title.notes().size() == g.title.items().size()
+		for note: String in g.title.notes():
+			bare = bare and digits.search(note.get_slice("best ", 0)) == null
+	g.title.sheet = Title.Sheet.MAIN
+	t.check(bare and Levels.NAMES == ["OUTPOST", "STATION", "FACILITY"] and Levels.NOTES == ["Easy", "Normal", "Hard"], "no note gives away a number, but for the best time")
 	g.state = Game.State.LOBBY
 	g.reach.way = Reach.Way.HOME
 	t.press(KEY_RIGHT)
@@ -187,6 +225,13 @@ static func run(t: Node) -> void:
 	t.press(KEY_ENTER)
 	await t.frames(2)
 	t.check(g.state == Game.State.MENU and not t.get_tree().paused and not g.paused and g.title.visible, "LEAVE TO MENU")
+
+## By keyboard, on whatever sheet is open.
+static func _choose(t: Node, plate: String) -> void:
+	for i in t.g.title.items().size():
+		if t.g.title.items()[t.g.title.choice] != plate:
+			t.press(KEY_DOWN)
+	t.press(KEY_ENTER)
 
 static func _wait(t: Node, secs: float) -> void:
 	await t.get_tree().create_timer(secs, true).timeout

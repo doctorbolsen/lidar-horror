@@ -45,7 +45,7 @@ const EARLIER: Array[Array] = [
 ]
 const CALLS: Array[float] = [40.0, 210.0, 540.0] ## the desk calls for help by itself, then gives up
 const NO_REPLY := 15.0 ## how long it waits for an answer
-const FAULTS := {"doors": "DOOR SYSTEM FAULT", "ventilation": "VENTILATION FAULT", "sprinklers": "SPRINKLER MAIN BURST", "lights": "EMERGENCY LIGHTING FAULT"}
+const FAULTS := {"doors": "DOOR SYSTEM FAULT", "ventilation": "VENTILATION FAULT", "sprinklers": "SPRINKLERS RELEASED", "lights": "EMERGENCY LIGHTING FAULT"}
 
 func _ready() -> void:
 	visible = false
@@ -132,7 +132,7 @@ func systems() -> Array:
 		["LOCKDOWN", "%d PANEL%s UP" % [game.panels_left, "" if game.panels_left == 1 else "S"] if game.panels_left > 0 else "LIFTED", 1 if game.panels_left > 0 else 0],
 		["DOOR CONTROL", "FAULT LVL %d" % doors_bad if doors_bad else "STANDBY", 2 if doors_bad else 0],
 		["VENTILATION", "FAULT" if b.has("ventilation") else "MINIMUM", 2 if b.has("ventilation") else 0],
-		["SPRINKLERS", "BURST" if b.has("sprinklers") else "ARMED", 2 if b.has("sprinklers") else 0],
+		["SPRINKLERS", "OPEN" if b.has("sprinklers") else "ARMED", 1 if b.has("sprinklers") else 0],
 		["EMERG. LIGHTS", "FAULT" if b.has("lights") else "LOW", 2 if b.has("lights") else 0],
 		["AIRLOCKS", "CYCLING" if cycling else "SEALED", 1 if cycling else 0],
 		["MAIN POWER", "SHUT DOWN", 3],

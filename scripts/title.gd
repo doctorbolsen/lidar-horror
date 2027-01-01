@@ -3,8 +3,14 @@ extends Control
 ## The title screen: the way out, seen from the side you are trying to reach.
 
 const TITLE_SIZE := Vector2(1000, 170)
-const ITEMS := ["PLAY", "TUTORIAL", "ADVANCED TUTORIAL", "HOST CO-OP", "JOIN CO-OP", "OPTIONS", "CONTROLS", "QUIT"]
-const NOTES := ["One person", "Induction", "The rest of the site", "Up to four, anywhere", "With a code", "", "", ""]
+## What is on the plates. Three of the first ones open a sheet of their own.
+enum Sheet { MAIN, LEVEL, TUTORIAL, CO_OP }
+const ITEMS := ["PLAY", "TUTORIAL", "CO-OP", "OPTIONS", "CONTROLS", "QUIT"]
+const NOTES := ["One person", "Induction", "Up to four, anywhere", "", "", ""]
+const LESSONS := ["BASIC", "ADVANCED"]
+const LESSON_NOTES := ["Start here", "The rest of the site"]
+const WAYS := ["HOST", "JOIN"]
+const WAY_NOTES := ["Hand out a code", "Type in a code"]
 const BACK := "BACK"
 const ROW := Vector2(268, 32)
 const CYCLE := 26.0 ## seconds between the lamp failing
@@ -17,7 +23,8 @@ var guest: EntityBody ## something on the roof
 var music: AudioStreamPlayer
 var letters := ColorRect.new()
 var choice := 0
-var picking := false ## PLAY was chosen: now for how hard
+var sheet := Sheet.MAIN ## LEVEL once PLAY was chosen: now for how hard. And so on
+var _last := 0 ## the plate that led to the latest run
 var age := 0.0
 var _mouse := Vector2.ZERO
 var _starts: Array[float] = []
@@ -62,6 +69,7 @@ func sync() -> void:
 	if want == (backdrop != null):
 		return
 	if not want:
+		_last = ITEMS.find("TUTORIAL" if game.tutorial else ("CO-OP" if game.together else "PLAY"))
 		backdrop.queue_free()
 		backdrop = null
 		outside = null
@@ -69,8 +77,8 @@ func sync() -> void:
 		music.stop()
 		return
 	age = 0.0
-	choice = 0
-	picking = false
+	sheet = Sheet.MAIN
+	choice = _last
 	backdrop = Node3D.new()
 	game.add_child(backdrop)
 	outside = Outside.new()
@@ -126,7 +134,7 @@ func _process(dt: float) -> void:
 	if MenuRows.pointer != _mouse:
 		_mouse = MenuRows.pointer
 		for i in items().size():
-			if _row(i).has_point(_mouse) and i != choice and not covered() and game.state == Game.State.MENU:
+			if _row(i).has_point(_mouse) and i != choice and not covered() and not game.address.visible and game.state == Game.State.MENU:
 				_move_to(i)
 	queue_redraw()
 
@@ -135,18 +143,31 @@ func _row(i: int) -> Rect2:
 
 ## What the rows say at the moment, and what is on the tape beside them.
 func items() -> Array:
-	return Levels.NAMES + [BACK] if picking else ITEMS
+	match sheet:
+		Sheet.LEVEL: return Levels.NAMES + [BACK]
+		Sheet.TUTORIAL: return LESSONS + [BACK]
+		Sheet.CO_OP: return WAYS + [BACK]
+	return ITEMS
 
 func notes() -> Array:
-	if not picking:
-		return NOTES
+	match sheet:
+		Sheet.MAIN: return NOTES
+		Sheet.TUTORIAL: return LESSON_NOTES + [""]
+		Sheet.CO_OP: return WAY_NOTES + [""]
 	return range(Levels.NOTES.size()).map(func(i: int) -> String:
 		var best := Settings.best_time(i, false)
 		return Levels.NOTES[i] + ("     best " + Levels.clock(best) if best > 0.0 else "")) + [""]
 
-func _pick(on: bool) -> void:
-	picking = on
-	choice = Settings.level if on else 0
+func open(which: Sheet) -> void:
+	sheet = which
+	game.menu_note = "" # old news by now
+	choice = Settings.level if which == Sheet.LEVEL else 0
+
+## To the plate that opened this sheet.
+func back() -> void:
+	var from := {Sheet.LEVEL: "PLAY", Sheet.TUTORIAL: "TUTORIAL", Sheet.CO_OP: "CO-OP"}
+	choice = maxi(0, ITEMS.find(from.get(sheet, "PLAY")))
+	sheet = Sheet.MAIN
 
 func _move_to(i: int) -> void:
 	choice = posmod(i, items().size())
@@ -171,9 +192,12 @@ func _unhandled_input(e: InputEvent) -> void:
 				choice = i
 				choose()
 				break
-	elif picking and e.is_action_pressed("pause"):
+	elif game.address.visible: # the keys are for the code
+		return
+	elif sheet != Sheet.MAIN and e.is_action_pressed("pause"):
 		get_viewport().set_input_as_handled()
-		_pick(false)
+		MenuRows.tick(self)
+		back()
 	elif MenuRows.enter(e):
 		get_viewport().set_input_as_handled()
 		choose()
@@ -183,22 +207,22 @@ func _unhandled_input(e: InputEvent) -> void:
 
 func choose() -> void:
 	MenuRows.tick(self, "key")
-	if picking:
-		if choice < Levels.NAMES.size():
-			game.choose_level(choice)
-			game.start()
-		else:
-			_pick(false)
+	if sheet == Sheet.LEVEL and choice < Levels.NAMES.size():
+		game.choose_level(choice)
+		game.start()
 		return
-	match choice:
-		0: _pick(true)
-		1: game.start_tutorial()
-		2: game.start_tutorial(true)
-		3: game.host_game()
-		4: game.ask_address()
-		5: game.options.open(OptionsUI.Page.OPTIONS)
-		6: game.options.open(OptionsUI.Page.CONTROLS)
-		7: get_tree().quit()
+	match items()[choice]:
+		BACK: back()
+		"PLAY": open(Sheet.LEVEL)
+		"TUTORIAL": open(Sheet.TUTORIAL)
+		"CO-OP": open(Sheet.CO_OP)
+		"BASIC": game.start_tutorial()
+		"ADVANCED": game.start_tutorial(true)
+		"HOST": game.host_game()
+		"JOIN": game.ask_address()
+		"OPTIONS": game.options.open(OptionsUI.Page.OPTIONS)
+		"CONTROLS": game.options.open(OptionsUI.Page.CONTROLS)
+		"QUIT": get_tree().quit()
 
 func _draw() -> void:
 	# Darker on the left, where the words are
@@ -222,14 +246,14 @@ func _draw() -> void:
 			var r := _row(i)
 			r.position.y -= 10.0 * (1.0 - minf(1.0, drop))
 			MenuRows.row(self, r, items()[i], i == choice, "" if game.address.visible else notes()[i], -1.0, 21)
-	MenuRows.words(self, Vector2(left, size.y - Style.MARGIN - 4), "Arrows or mouse to choose     [Enter] select", Style.SMALL, MenuRows.PALE)
+	MenuRows.words(self, Vector2(left, size.y - Style.MARGIN - 4), "Arrows or mouse to choose     [Enter] select" + ("" if sheet == Sheet.MAIN or game.address.visible else "     [Esc] back"), Style.SMALL, MenuRows.PALE)
 	if game.menu_note != "":
 		Style.tape(self, Vector2(left + ROW.x + Style.ASIDE, _row(items().size() - 1).position.y + 3), game.menu_note, 16)
 	if game.address.visible:
 		var r := game.address.get_rect()
 		var near := game.reach.nearby
 		Style.panel(self, r.grow_individual(Style.PAD, 60, Style.PAD, Style.PAD + 34 + (near.size() * 44 if near else 0)))
-		Style.stencil(self, r.position + Vector2(0, -16), ITEMS[4], 26)
+		Style.stencil(self, r.position + Vector2(0, -16), "JOIN CO-OP", 26)
 		MenuRows.words(self, r.position + Vector2(0, r.size.y + 28), "On this network:" if near else "The host's code, or an address", Style.SMALL, MenuRows.PALE)
 		for i in near.size():
 			var on := _near(i).has_point(MenuRows.pointer) or i == 0 and game.address.text == ""

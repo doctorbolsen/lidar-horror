@@ -18,13 +18,16 @@ func _ready() -> void:
 
 func _process(_dt: float) -> void:
 	var eye := get_parent().get_viewport().get_camera_3d()
-	var wanted: bool = Settings.gfx.mirrors and eye != null and facility.lit_near(eye.global_position) and facility.puddles.any(
-		func(p: Vector3) -> bool: return Vector2(p.x - eye.global_position.x, p.y - eye.global_position.z).length() < 16.0)
+	var wanted: bool = Settings.gfx.mirrors and eye != null and facility.lit_near(eye.global_position) and (facility.deluge != null and facility.deluge.in_view(eye, 16.0) or facility.puddles.any(
+		func(p: Vector3) -> bool: return Vector2(p.x - eye.global_position.x, p.y - eye.global_position.z).length() < 16.0))
 	render_target_update_mode = SubViewport.UPDATE_ALWAYS if wanted else SubViewport.UPDATE_DISABLED
 	facility.puddle_mat.set_shader_parameter("mirror_on", 1.0 if wanted else 0.0)
 	if not wanted:
 		return
-	var want := Vector2i(get_window().size) / 2
+	# In the rain it hardly ever gets a rest, and the ripples blur it anyway
+	var raining := facility.deluge != null
+	var want := Vector2i(get_window().size) / (3 if raining else 2)
+	cam.far = 20.0 if raining else 4000.0
 	if size != want:
 		size = want.max(Vector2i(2, 2))
 	# Reflect position and axes in the floor. Flipping the up axis keeps it a

@@ -4,29 +4,35 @@ class_name Levels
 
 enum { EASY, MEDIUM, HARD }
 
-const NAMES: Array[String] = ["EASY", "MEDIUM", "HARD"]
-const NOTES: Array[String] = ["3 panels, small", "4 panels", "5 panels, large"]
+const NAMES: Array[String] = ["OUTPOST", "STATION", "FACILITY"] ## what players see
+const NOTES: Array[String] = ["Easy", "Normal", "Hard"]
 
 ## plot: the most cells it can cover, across and up from the way out.
 ## halls: cells of hallway, first round the way out and then in all (from, to).
 ## generator: with the big hall in it. fillers: ordinary rooms (from, to). rooms: at least.
 ## lair: cells from the way out to the entity's chamber, at least, to begin with.
 ## speakers: besides the ones next to panels. A board has nine keys for these and its doors.
-## threat: the worst it ever gets (see Monster.threat). The next few multiply numbers in
+## threat: the worst it ever gets (see Monster.threat), and steps: the share of that after
+## no panel, one, two... It goes by how many are gone, not by how many there are, or two
+## down would be a smaller matter in a bigger building. The next few multiply numbers in
 ## Tuning: hearing, echo (how far it finds you), speed (chasing), warning (its scream),
 ## mercy (how long it leaves you alone after a chase), grace (the quiet start).
 ## rounds: instead of roaming it goes through the rooms, the one it has left alone longest
 ## first, and keeps coming back to the panels that are still up.
+## sprinklers: they come on everywhere once only one panel is left.
 const ALL: Array[Dictionary] = [
 	{plot = Vector2i(24, 22), halls = Vector3i(16, 36, 44), generator = false, fillers = Vector2i(4, 6), rooms = 11, lair = 13.0,
 		panels = 3, lone_path = 20.0, offices = 1, speakers = 2, doors = 4, airlocks = 1, tunnels = 2, batteries = 8, machines = 2,
-		threat = 0.6, hearing = 0.8, echo = 0.85, speed = 0.92, warning = 1.4, mercy = 1.6, grace = 1.6, rounds = false},
+		threat = 0.6, steps = [0.0, 0.5, 1.0], hearing = 0.8, echo = 0.85, speed = 0.92, warning = 1.4, mercy = 1.6, grace = 1.6, rounds = false,
+		sprinklers = false},
 	{plot = Vector2i(28, 27), halls = Vector3i(22, 58, 70), generator = true, fillers = Vector2i(9, 12), rooms = 13, lair = 19.0,
 		panels = 4, lone_path = 28.0, offices = 1, speakers = 2, doors = 4, airlocks = 2, tunnels = 4, batteries = 10, machines = 3,
-		threat = 1.0, hearing = 1.0, echo = 1.0, speed = 1.0, warning = 1.0, mercy = 1.0, grace = 1.0, rounds = false},
+		threat = 1.0, steps = [0.0, 1.0 / 3, 2.0 / 3, 1.0], hearing = 1.0, echo = 1.0, speed = 1.0, warning = 1.0, mercy = 1.0, grace = 1.0, rounds = false,
+		sprinklers = true},
 	{plot = Vector2i(36, 33), halls = Vector3i(30, 92, 108), generator = true, fillers = Vector2i(16, 20), rooms = 20, lair = 23.0,
 		panels = 5, lone_path = 28.0, offices = 2, speakers = 4, doors = 10, airlocks = 3, tunnels = 6, batteries = 13, machines = 4,
-		threat = 1.0, hearing = 1.0, echo = 1.0, speed = 1.0, warning = 1.0, mercy = 1.0, grace = 1.0, rounds = true},
+		threat = 1.0, steps = [0.0, 0.35, 0.7, 0.9, 1.0], hearing = 1.05, echo = 1.05, speed = 1.0, warning = 1.0, mercy = 1.0, grace = 1.0, rounds = true,
+		sprinklers = true},
 ]
 
 static func clock(secs: float) -> String:

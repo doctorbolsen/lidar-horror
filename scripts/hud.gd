@@ -66,7 +66,7 @@ func _draw_lobby() -> void:
 			Reach.Way.SHUT:
 				lines = ["This network is closed to the outside.", "Friends elsewhere need Tailscale, or UDP port %d open." % reach.port]
 			Reach.Way.OPEN, Reach.Way.KNOCK:
-				lines = ["Friends type this in at JOIN CO-OP.", "If one of them is shown a code, press [R]."]
+				lines = ["Friends type this in under CO-OP, JOIN.", "If one of them is shown a code, press [R]."]
 		if typing:
 			lines = ["The code your friend sees:"]
 	elif code:
@@ -74,7 +74,7 @@ func _draw_lobby() -> void:
 	var well := 58.0 if host or code else 0.0
 	var joined := host or game.multiplayer.multiplayer_peer is ENetMultiplayerPeer and not game.multiplayer.get_peers().is_empty()
 	var timed := range(Levels.NAMES.size()).any(func(i: int) -> bool: return Settings.best_time(i, true) > 0.0)
-	var tall := 126.0 + (52.0 + (18.0 if timed else 0.0) if joined else 0.0) + (well + 24.0 if well else 0.0) + lines.size() * 24.0 + (52.0 if typing else 0.0) + 30.0 + (26.0 if host else 0.0) + Style.PAD + 18.0
+	var tall := 126.0 + (70.0 + (18.0 if timed else 0.0) if joined else 0.0) + (well + 24.0 if well else 0.0) + lines.size() * 24.0 + (52.0 if typing else 0.0) + 30.0 + (26.0 if host else 0.0) + Style.PAD + 18.0
 	var r := Rect2(((size - Vector2(560, tall)) / 2).floor(), Vector2(560, tall))
 	Style.panel(self, r)
 	Style.stencil(self, r.position + Vector2(Style.PAD + 4, Style.PAD + 38), "CO-OP", MenuRows.HEAD_PX, Style.BONE, Color(0.22, 0.22, 0.21))
@@ -89,9 +89,10 @@ func _draw_lobby() -> void:
 			_levels.append(Rect2(r.position + Vector2((r.size.x - 440) / 2 + i * 150, y), Vector2(140, 32)))
 			MenuRows.row(self, _levels[i], Levels.NAMES[i], i == game.level, "", -1.0, 18)
 			var best := Settings.best_time(i, true)
+			MenuRows.words(self, _levels[i].position + Vector2(MenuRows.IN, 50), Levels.NOTES[i], Style.SMALL, MenuRows.PALE)
 			if best > 0.0:
-				MenuRows.words(self, _levels[i].position + Vector2(MenuRows.IN, 50), "best " + Levels.clock(best), Style.SMALL, MenuRows.PALE)
-		y += 52.0 + (18.0 if timed else 0.0)
+				MenuRows.words(self, _levels[i].position + Vector2(MenuRows.IN, 68), "best " + Levels.clock(best), Style.SMALL, MenuRows.PALE)
+		y += 70.0 + (18.0 if timed else 0.0)
 	if well:
 		var glass := Rect2(r.position + Vector2((r.size.x - 440) / 2, y), Vector2(440, well))
 		draw_rect(glass, Color(0.02, 0.022, 0.02))

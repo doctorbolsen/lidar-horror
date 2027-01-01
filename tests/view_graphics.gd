@@ -7,9 +7,9 @@ static func run(t: Node) -> void:
 	g.warning.visible = false
 	Settings.best = {0: 411.0, 1: 754.0, 5: 1190.0}
 	await t.wait(2.5)
-	g.title._pick(true)
+	g.title.open(Title.Sheet.LEVEL)
 	await t.snap("g_best")
-	g.title._pick(false)
+	g.title.back()
 	g.options.open(OptionsUI.Page.OPTIONS)
 	await t.snap("g_options")
 	g.options._go(OptionsUI.Page.GRAPHICS)

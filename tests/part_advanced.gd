@@ -18,7 +18,8 @@ static func run(t: Node) -> void:
 	t.g = g
 	g.skip_intro = true
 	t.add_child(g)
-	g.title.choice = Title.ITEMS.find("ADVANCED TUTORIAL")
+	g.title.open(Title.Sheet.TUTORIAL)
+	g.title.choice = g.title.items().find("ADVANCED")
 	g.title.choose()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	await t.frames(2)

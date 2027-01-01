@@ -5,7 +5,7 @@ extends Node3D
 const GONE := -45.0 ## a lost dot is put down here, out of sight
 
 var player: Player
-var mm := MultiMesh.new()
+var mm: DotCloud ## draws the dots
 var beam := MeshInstance3D.new()
 var pos := PackedVector3Array()
 var next := 0
@@ -19,6 +19,9 @@ var _debt := 0.0
 var _on_entity := 0 ## beams that hit it and have not been reported yet
 var _crank_noise := 0.0
 var _corrupt_in := 0.0
+var _washed := 0 ## the last dot looked at for being under water
+var _untold := false ## some were, and `changes` does not say so yet
+var _tell := 0.0
 var _glitches: Array[Dictionary] = []
 
 func _ready() -> void:
@@ -32,18 +35,9 @@ func _ready() -> void:
 	ball.radial_segments = 6
 	ball.rings = 2
 	ball.material = mat
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = ball
-	mm.instance_count = Tuning.LIDAR_MAX_DOTS
-	mm.visible_instance_count = 0
 	pos.resize(Tuning.LIDAR_MAX_DOTS)
-	var dots := MultiMeshInstance3D.new()
-	dots.multimesh = mm
-	dots.top_level = true
-	dots.layers = Looks.DATA_LAYER
-	dots.custom_aabb = AABB(Vector3(-10, -10, -10), Vector3(190, 20, 200))
-	dots.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(dots)
+	mm = DotCloud.new(DotCloud.lean(ball), player.game.facility)
+	add_child(mm)
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.006, 0.006, 1.0)
 	var bmat := mat.duplicate() as StandardMaterial3D
@@ -87,6 +81,8 @@ func tick(dt: float, firing: bool, cranking: bool) -> void:
 			_corrupt_in = randf_range(0.7, 1.4)
 			corrupt(Tuning.LIDAR_CORRUPT_DOTS)
 	_run_glitches(dt)
+	if player.game.raining:
+		_wash(dt)
 
 func _fire() -> void:
 	var cam := player.cam
@@ -112,6 +108,12 @@ func _fire() -> void:
 		if depth < from.distance_to(end):
 			end = from + dir * depth
 			hit = smoke
+	# So does a falling drop, and shows for a moment itself
+	if player.game.raining:
+		var drop := player.game.facility.deluge.strike(from, end)
+		if drop != Vector3.INF:
+			end = drop
+			hit = {}
 	var it: bool = hit and hit.collider is Monster
 	if it:
 		_on_entity += 1
@@ -137,7 +139,9 @@ func show_off(beams: int) -> void:
 
 func add_dot(p: Vector3) -> void:
 	pos[next] = p
-	mm.set_instance_transform(next, Transform3D(Basis.IDENTITY, p))
+	mm.put(next, p)
+	if next % DotCloud.EACH == DotCloud.EACH - 1:
+		mm.settle(next)
 	next = (next + 1) % Tuning.LIDAR_MAX_DOTS
 	count = mini(count + 1, Tuning.LIDAR_MAX_DOTS)
 	mm.visible_instance_count = count
@@ -179,15 +183,22 @@ func forget(box: AABB) -> void:
 	for i in count:
 		if box.has_point(pos[i]):
 			pos[i] = Vector3(0, -50, 0)
-			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pos[i]))
+			mm.put(i, pos[i])
 
-## Forget dots on floor that has just flooded.
-func wash_away() -> void:
-	changes += 1
-	for i in count:
-		if pos[i].y > -1.0 and player.game.facility.swallowed(pos[i]):
-			pos[i] = Vector3(0, -50, 0)
-			mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pos[i]))
+## Forget dots on floor that is under water by now: a few hundred a frame, all day long.
+func _wash(dt: float) -> void:
+	_tell -= dt
+	for n in mini(Tuning.WASH_DOTS, count):
+		_washed = (_washed + 1) % count
+		var p := pos[_washed]
+		if p.y < 0.05 and p.y > -1.0 and player.game.facility.swallowed(p):
+			pos[_washed] = Vector3(0, -50, 0)
+			mm.put(_washed, pos[_washed])
+			_untold = true
+	if _untold and _tell <= 0.0: # the projector reads them all again each time
+		_untold = false
+		_tell = Tuning.WASH_TELL
+		changes += 1
 
 ## Scramble a run of dots, then lose them for good.
 func corrupt(amount: int) -> void:
@@ -205,8 +216,8 @@ func _run_glitches(dt: float) -> void:
 		for i in range(g.start, g.start + g.n):
 			if g.left <= 0.0:
 				pos[i] = Vector3(0, -50, 0)
-				mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pos[i]))
+				mm.put(i, pos[i])
 			elif randf() < 0.3:
 				var jitter := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.35
-				mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, pos[i] + jitter))
+				mm.put(i, pos[i] + jitter)
 	_glitches = _glitches.filter(func(g: Dictionary) -> bool: return g.left > 0.0)

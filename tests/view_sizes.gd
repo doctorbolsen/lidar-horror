@@ -23,9 +23,14 @@ static func run(t: Node) -> void:
 		var s := "%dx%d_" % [px.x, px.y]
 		g.menu_note = "No answer from that address."
 		await snap.call(s + "title")
+		g.title.open(Title.Sheet.LEVEL)
+		await snap.call(s + "level")
+		g.title.open(Title.Sheet.CO_OP)
+		g.title.choice = 1
 		g.ask_address()
 		await snap.call(s + "address")
 		g.address.visible = false
+		g.title.back()
 		g.menu_note = ""
 		g.state = Game.State.LOBBY
 		await snap.call(s + "lobby")

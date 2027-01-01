@@ -97,8 +97,7 @@ func _looks() -> void:
 	# Puddle and smoke in the entrance hall
 	var start := f.cell_pos(f.exit_cell)
 	f.puddles.append(Vector3(start.x, start.z - 4.0, 1.4))
-	f._flat(start + Vector3(0, 0.01, -4.0), 1.8, f.puddle_mat, false)
-	f._flat(start + Vector3(0, 2.98, -4.0), 1.7, f.caustic_mat, true)
+	f._flat(start + Vector3(0, 0.01, -4.0), 1.8, f.puddle_mat)
 	await stand(start, start + Vector3(0, 0, -8))
 	g.player.cam.rotation.x = -0.25
 	await wait(0.6)
@@ -108,7 +107,6 @@ func _looks() -> void:
 	g.monster.global_position = Vector3(2, 0, 2)
 	await stand(start + Vector3(0, 0, -1), start + Vector3(0, 0, -8))
 	g.player.cam.rotation.x = 0.5
-	await snap("caustics")
 	g.player.cam.rotation.x = 0
 	g.break_system("ventilation")
 	g.message_left = 0

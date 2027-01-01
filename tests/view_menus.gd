@@ -7,11 +7,24 @@ static func run(t: Node) -> void:
 	g.title._out = 4
 	g.title._out_for = 1.0
 	await t.snap("m_title2")
+	g.title.open(Title.Sheet.LEVEL)
+	Settings.best = {1: 754.0, 4: 1190.0}
+	await t.snap("m_level")
+	g.title.open(Title.Sheet.TUTORIAL)
+	await t.snap("m_tutorial")
+	g.title.open(Title.Sheet.CO_OP)
+	await t.snap("m_coop")
+	g.title.choice = 1
 	g.ask_address()
 	await t.snap("m_address")
 	g.address.visible = false
 	g.state = Game.State.LOBBY
 	await t.snap("m_lobby")
+	g.reach.way = Reach.Way.HOME
+	await t.snap("m_lobby_levels")
+	g.reach.way = Reach.Way.NONE
+	Settings.best = {}
+	g.title.back()
 	g.state = Game.State.MENU
 	g.options.open(OptionsUI.Page.OPTIONS)
 	g.options.choice = 1

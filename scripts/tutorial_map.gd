@@ -71,7 +71,7 @@ static func fill(f: Facility) -> void:
 	f.batteries.append(b)
 	var p := f.cell_pos(PUDDLE)
 	f.puddles.append(Vector3(p.x, p.z, 1.6))
-	f._flat(p + Vector3.UP * 0.01, 1.6 * 1.3, f.puddle_mat, false)
+	f._flat(p + Vector3.UP * 0.01, 1.6 * 1.3, f.puddle_mat)
 	for i: int in [Door.LAB, Door.PLANT, Door.HALL, Door.STORES]:
 		f.set_blast_door(i, true)
 		f.blast_doors[i].remove_from_group("interactable") # no lifting these by hand

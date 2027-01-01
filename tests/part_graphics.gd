@@ -124,21 +124,21 @@ static func run(t: Node) -> void:
 	await _out(t, g)
 	t.check(Settings.best_time(Levels.MEDIUM, true) == 150.0 and Settings.best_time(Levels.MEDIUM, false) == 300.0, "co-op has its own")
 	g.to_menu()
-	g.title._pick(true)
+	g.title.open(Title.Sheet.LEVEL)
 	t.check("best 5:00" in g.title.notes()[Levels.MEDIUM] and not "best" in g.title.notes()[Levels.EASY], "it is on the note by the difficulty")
-	g.title._pick(false)
+	g.title.back()
 	Settings.best = {}
 	# The warning
 	g.title.choice = 0
 	t.check(not g.warning.visible, "no warning in the tests")
 	g.warning.open()
 	t.press(KEY_ENTER)
-	t.check(g.warning.visible and not g.title.picking, "a key still down does not skip the warning")
+	t.check(g.warning.visible and g.title.sheet == Title.Sheet.MAIN, "a key still down does not skip the warning")
 	g.warning.age = 1.0
 	t.press(KEY_ENTER)
-	t.check(not g.warning.visible and not g.title.picking, "a key puts it away, and does nothing else")
+	t.check(not g.warning.visible and g.title.sheet == Title.Sheet.MAIN, "a key puts it away, and does nothing else")
 	t.press(KEY_ENTER)
-	t.check(g.title.picking, "and then the title has the keys")
+	t.check(g.title.sheet == Title.Sheet.LEVEL, "and then the title has the keys")
 
 static func _out(t: Node, g: Game) -> void:
 	g.escaping = true
