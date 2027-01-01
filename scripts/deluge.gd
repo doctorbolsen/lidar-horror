@@ -366,6 +366,9 @@ func _try(c: Vector2i) -> void:
 				return
 			for p: Vector2 in _kept.get(n, {}):
 				r = minf(r, at.distance_to(p) - Tuning.DELUGE_DRY)
+	if fac.crawl:
+		for h in fac.crawl.hatches: # a lid lies clear of them
+			r = minf(r, at.distance_to(Vector2(h.position.x, h.position.z)) - 0.9)
 	for o in puddles.slice(-12): # two in the same spot are one
 		if o.at.distance_to(at) < maxf(o.r, r):
 			return

@@ -32,6 +32,9 @@ func pick() -> Array:
 func sound(s: Array) -> void:
 	var far := randf_range(s[2], s[3])
 	var from := game.player.cam.global_position + Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU) * far
+	var below := Crawlways.inside(from)
+	if below:
+		from.y = 1.6 # it is still the building that talks, overhead
 	Sfx.play_at(s[0], game.world, from, s[1], 70.0, randf_range(0.82, 1.12))
-	if (s[0] as String).begins_with("wall_bang") and far < 10.0:
+	if (s[0] as String).begins_with("wall_bang") and far < 10.0 and not below:
 		game.jolt = 0.35 # you feel that one

@@ -47,6 +47,7 @@ var rime: ColorRect
 var shown := Player.Tool.LIDAR ## the tool on the plate, which lags behind a swap
 var clock := 0.0
 var beat := 0.0 ## phase of the heart trace
+var _stowed := 0.0 ## 1 while there is no room for the tool: see Crawlways
 var _needles := {} ## name -> [value, speed]
 var _known: Player
 var _paint := 0.0
@@ -136,6 +137,9 @@ func _process(dt: float) -> void:
 	if k < 0.55 and shown != p.tool:
 		shown = p.tool
 	var down := smoothstep(1.0, 0.6, k) if shown != p.tool else smoothstep(0.05, 0.5, k)
+	_stowed = move_toward(_stowed, 1.0 if p.crawling() or p.climbing > 0.0 else 0.0, dt * 3.5)
+	down = maxf(down, smoothstep(0.0, 1.0, _stowed))
+	tool_plate.visible = down < 1.0
 	var clack := sin(k * 60.0) * 2.5 * smoothstep(0.0, 0.05, k) * smoothstep(0.14, 0.05, k)
 	tool_plate.position = Vector2(EDGE, size.y - EDGE - TOOL_SIZE.y + down * (TOOL_SIZE.y + EDGE) + clack)
 	body_plate.position = size - BODY_SIZE - Vector2.ONE * EDGE
@@ -154,8 +158,8 @@ func _process(dt: float) -> void:
 	_swing("lever", 1.0 if p.flash_charge >= 1.0 and game.overload_left <= 0.0 else 0.0, dt, 260.0, 20.0)
 	_swing("ping", 1.0 - p.ping_cool / Tuning.PINGER_COOLDOWN, dt)
 	_swing("noise", p.loudness / 25.0, dt, 220.0, 17.0)
-	_swing("breath", 1.0 if game.escaping else p.stamina, dt)
-	beat += dt * (2.4 if game.escaping else lerpf(1.9, 0.85, p.stamina))
+	_swing("breath", p.air if p.under() else 1.0 if game.escaping else p.stamina, dt)
+	beat += dt * (lerpf(2.4, 1.2, p.air) if p.under() else 2.4 if game.escaping else lerpf(1.9, 0.85, p.stamina))
 	var cold := frost(p, shown)
 	rime.visible = cold > 0.0
 	rime.material.set_shader_parameter("amount", cold)
@@ -461,7 +465,7 @@ func _draw_body() -> void:
 	_dial(on, Vector2(FULL_BODY.x / 2, 78), 52.0, reading("noise"), 11.0 / 25.0)
 	_lamp(on, Vector2(FULL_BODY.x - IN - 2, 17), 4.0, RED, clampf((p.loudness - 11.0) / 4.0, 0.0, 1.0))
 	var r := Rect2(18, 97, FULL_BODY.x - 36, 28)
-	var col := RED if game.escaping else (Color(0.62, 0.22, 0.17) if p.winded else Color(0.47, 0.64, 0.66))
+	var col := RED if game.escaping or p.under() else (Color(0.62, 0.22, 0.17) if p.winded else Color(0.47, 0.64, 0.66))
 	_window(on, r)
 	# A heart, tracing itself from left to right
 	var v := reading("breath")

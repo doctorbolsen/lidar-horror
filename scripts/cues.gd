@@ -62,7 +62,7 @@ func hush_on(since: float) -> void:
 
 func _drop(id: String, db: float) -> void:
 	var from := game.player.cam.global_position + Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU) * randf_range(2.0, 5.5)
-	from.y = 0.1
+	from.y = 0.1 + game.floor_under(from).y
 	Sfx.play_at(id, game.world, from, db, 22.0, randf_range(0.92, 1.08))
 
 ## The hatch, from the other end of the building.

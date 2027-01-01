@@ -31,6 +31,7 @@ var stunned := false
 var daze := 0.0 ## 1 while it is stunned: flat on its belly, head thrashing
 var kill := -1.0 ## seconds into killing someone; below 0 if it is not
 var kill_at := Vector3.INF ## the floor under their head, or INF for a little way ahead of it
+var kill_lie := KillScene.LIE ## height of their eyes once they lie there
 var kill_slow := false ## see KillScene
 var kill_side := 1.0
 var _before: Array[Transform3D] = [] ## how it was when it seized them
@@ -46,6 +47,13 @@ var scrape := 0.0 ## claws along the wall to its right (1) or left (-1)
 var scrape_gap := 1.5 ## metres to that wall
 var leap := -1.0 ## seconds into a leap; below 0 if it is not leaping
 var collar: Node3D ## the collar and its chain, until it tears them off
+var bore := 0.0 ## 1 in the maintenance tunnels: flat out, its limbs against the walls
+var bore_at := Transform3D() ## where that is in the world: see Burrow.lie
+const LIT_BY := 0.8 ## how bright that is
+const LIT := 1 << 15 ## the layer of its skin that only its own lamp lights
+var _lamp: OmniLight3D ## a little red on its face down there, or there is only a shadow coming
+var shaft := 0.0 ## 1 upright in the shaft of a hatch, which is narrower still
+var bore_turn := 0.0 ## how far to one side its head is round a corner already
 var squeeze := 0.0 ## 1 with its elbows drawn in, to get through somewhere narrow
 var bloom := 0.0 ## how far its head has split open: 0 shut, 1 all the way
 var snapped := false ## true on the frame its jaws clack shut in a chase
@@ -76,6 +84,7 @@ func setup(shapes_on: Node3D) -> void:
 	var mesh: MeshInstance3D = model.find_children("*", "MeshInstance3D", true, false)[0]
 	mesh.material_override = flesh
 	mesh.extra_cull_margin = 1.0
+	mesh.layers |= LIT
 	var points: Dictionary = load("res://models/entity_hulls.json").data
 	for id: String in points:
 		var hull := ConvexPolygonShape3D.new()
@@ -148,6 +157,9 @@ func _hold(id: String) -> BoneAttachment3D:
 
 ## Where the body goes for the surface it is on. The origin stays on the floor.
 func _cling() -> void:
+	if bore > 0.0:
+		_lie()
+		return
 	transform = Transform3D(Basis(Vector3.BACK, climb), Vector3(wall_gap * sin(climb), ceiling / 2 * (1.0 - cos(climb)), 0))
 	position += Vector3(scrape * maxf(0.0, scrape_gap - SCRAPE_REACH), 0, 0)
 	var air := (leap - Tuning.LEAP_WIND) / Tuning.LEAP_AIR
@@ -155,6 +167,25 @@ func _cling() -> void:
 		var middle := Vector3(0, HEIGHT * SIZE, 0)
 		var tip := Basis(Vector3.RIGHT, 0.36 * sin(air * TAU) * absf(cos(climb)))
 		transform = transform * Transform3D(tip, middle - tip * middle + Vector3(0, LEAP_HEIGHT * 4.0 * air * (1.0 - air) * absf(cos(climb)), 0))
+
+## Not in a kill: that has its own.
+func _light_up() -> void:
+	var want := LIT_BY * (bore - shaft) if kill < 0.0 else 0.0
+	if _lamp == null:
+		if want <= 0.0:
+			return
+		_lamp = OmniLight3D.new()
+		_lamp.light_color = Color(1.0, 0.16, 0.08)
+		_lamp.omni_range = 2.6
+		_lamp.light_cull_mask = LIT
+		add_child(_lamp)
+		_lamp.position = Vector3(0.28, 1.0, -1.75)
+	_lamp.visible = want > 0.01
+	_lamp.light_energy = want
+
+func _lie() -> void:
+	var there := (get_parent() as Node3D).global_transform.affine_inverse() * bore_at
+	transform = Transform3D().interpolate_with(there, smoothstep(0.0, 1.0, bore))
 
 ## How far it is into each part of a leap: hunched, stretched out, landing.
 func _leap_shape() -> Vector3:
@@ -189,6 +220,7 @@ func walk(moved: float, dt: float, wants_fury: bool, wants_creep: bool) -> bool:
 	flesh.set_shader_parameter("fury", fury)
 	flesh.set_shader_parameter("frost", cold)
 	pose(clampf(pace / 1.2, 0.0, 1.0), dt)
+	_light_up()
 	_hull_wait -= dt
 	if _hull_wait <= 0.0:
 		_hull_wait = 0.05
@@ -208,7 +240,10 @@ func pose(moving: float, dt: float) -> void:
 	_split(0.0)
 	_shake_head(dt)
 	if kill >= 0.0:
-		_kill_pose()
+		if bore > 0.5:
+			_kill_in_bore()
+		else:
+			_kill_pose()
 		return
 	_before.clear()
 	kill_at = Vector3.INF
@@ -216,17 +251,20 @@ func pose(moving: float, dt: float) -> void:
 		_stand_pose(moving)
 		return
 	_crawl_pose(moving)
-	if up <= 0.0:
-		return
-	# Part way between the two
+	if bore > 0.0:
+		_over(_bore_pose.bind(moving), smoothstep(0.0, 1.0, bore))
+	elif up > 0.0:
+		_over(_stand_pose.bind(moving), smoothstep(0.0, 1.0, up))
+
+## Part way from the pose it is in to another.
+func _over(other: Callable, share: float) -> void:
 	var turns: Array[Quaternion] = []
 	for i in skel.get_bone_count():
 		turns.append(skel.get_bone_pose_rotation(i))
 	var at := {}
 	for id: String in ["hips", "scapR", "scapL"]:
 		at[id] = skel.get_bone_pose_position(bone[id])
-	_stand_pose(moving)
-	var share := smoothstep(0.0, 1.0, up)
+	other.call()
 	for i in skel.get_bone_count():
 		skel.set_bone_pose_rotation(i, turns[i].slerp(skel.get_bone_pose_rotation(i), share))
 	for id: String in at:
@@ -235,7 +273,7 @@ func pose(moving: float, dt: float) -> void:
 ## Ground covered in one full cycle of all four limbs, and the share of it that each
 ## one spends planted. Short enough at speed that no hand or foot has to slide.
 func _cycle() -> float:
-	return lerpf(1.0, 1.7, clampf(pace / 5.0, 0.0, 1.0))
+	return lerpf(lerpf(1.0, 1.7, clampf(pace / 5.0, 0.0, 1.0)), 2.3, bore)
 
 func _planted() -> float:
 	return lerpf(0.62, 0.44, clampf(pace / 5.0, 0.0, 1.0))
@@ -331,6 +369,40 @@ func _crawl_pose(moving: float) -> void:
 		_jaw(lerpf(0.10, -0.28 + 0.26 * grind + 0.25 * wrench, gnaw), 0.035 * gnaw)
 	elif cold > 0.0: # its teeth chatter
 		_jaw(0.10 + 0.05 * cold * sin(clock * 61.0), 0.0)
+
+## In a bore not much wider than itself: on its belly, its head thrust out in front on a
+## neck bent right back, hauling itself along by the walls with its elbows and knees
+## jammed against them. There is hardly any of it to see but the face, and arms.
+func _bore_pose(moving: float) -> void:
+	var breath := sin(clock * (1.6 + 5.0 * fury))
+	var wave := phase * TAU
+	var heave := sin(wave) * moving
+	var surge := sin(wave * 2.0 - 0.5) * moving
+	skel.set_bone_pose_position(bone.hips, Vector3(0.05 * heave, 0.33 + 0.02 * surge, 0.60))
+	_bend("hips", -1.34 + 0.05 * surge, 0.16 * heave, 0.10 * heave)
+	_bend("spine", -0.04 + 0.02 * breath - 0.06 * surge, -0.10 * heave, -0.16 * heave)
+	_bend("chest", 0.06 + 0.03 * breath + 0.05 * surge, -0.16 * heave, -0.10 * heave)
+	var late := 0.0 if fury < 0.5 else 1.0
+	_turn("neck", 0.66 + 0.10 * surge + _head_turn.x * 0.3, _head_turn.z * 0.25 + bore_turn * 0.5, _head_turn.y * 0.3)
+	_turn("head", 0.66 - 0.06 * surge + _head_turn.x * 0.5, _head_turn.z * 0.3 + bore_turn * 0.4, _head_turn.y * 0.6 + 0.12 * heave)
+	for limb: Array in LIMBS:
+		var arm: bool = limb[0].begins_with("uparm")
+		var s := 1.0 if limb[0].ends_with("R") else -1.0
+		var step := _step(limb)
+		var lift := step.y * minf(1.0, moving * 3.0)
+		var goal := Vector3(s * (0.42 - 0.12 * lift), 0.26 + 0.20 * lift, -0.92 - step.x * 0.62) if arm else Vector3(s * (0.36 - 0.04 * lift), 0.16 + 0.12 * lift, 1.06 - step.x * 0.5)
+		goal.x *= 1.0 - 0.45 * shaft
+		if arm:
+			goal.z -= 0.20 * shaft
+			skel.set_bone_pose_position(bone[limb[0].replace("uparm", "scap")], _rest("scap" + limb[0].right(1)) - _rest("chest") + Vector3(-s * 0.03 * (1.0 + shaft), 0.05 * step.x * moving, 0.01 + 0.03 * step.z * moving))
+		_limb(limb, goal, Vector3(s * 0.8 * (1.0 - 0.9 * shaft), 1.0, 0.45) if arm else Vector3(s * (1.0 - 0.9 * shaft), 0.45, -0.4), arm)
+		if arm: # palms against the wall, long fingers spread on it
+			_aim(limb[2], Basis(Vector3.UP, -s * 0.75) * Basis(Vector3.RIGHT, 1.75 - 0.5 * lift))
+			for i in 4:
+				_turn("finger%d%s" % [i, limb[0].right(1)], 0.10 + 0.35 * lift + (i - 1.4) * 0.10, 0, s * (i - 1.5) * 0.20)
+		else:
+			_aim(limb[2], Basis(Vector3.UP, -s * 0.5) * Basis(Vector3.RIGHT, -1.1))
+	_jaw(lerpf(0.10 + breath * 0.03, -0.16 + 0.10 * sin(clock * 10.0), late * fury), 0.04 * fury * late)
 
 ## Bend a limb so that its end lands on `goal`, with the joint towards `pole`.
 func _limb(limb: Array, goal: Vector3, pole: Vector3, arm: bool) -> void:
@@ -499,6 +571,68 @@ func _kill_pose() -> void:
 			_aim(limb[2], Basis(Vector3.UP, -s * 0.3) * Basis(Vector3.RIGHT, -0.5))
 	var share := smoothstep(0.0, 0.11, kill)
 	transform = _before[0].interpolate_with(over, smoothstep(0.02, slam, kill))
+	if share < 1.0:
+		for i in skel.get_bone_count():
+			var was := _before[i + 1]
+			skel.set_bone_pose_position(i, was.origin.lerp(skel.get_bone_pose_position(i), share))
+			skel.set_bone_pose_rotation(i, was.basis.get_rotation_quaternion().slerp(skel.get_bone_pose_rotation(i), share))
+
+## The same in a tunnel, by the same clock: on its belly over them, its arms jammed in
+## either side, and its head, which is most of what there is room for, bent down to theirs.
+func _kill_in_bore() -> void:
+	if _before.is_empty():
+		_before.append(transform)
+		for i in skel.get_bone_count():
+			_before.append(skel.get_bone_pose(i))
+	var slam := Tuning.KILL_SLAM
+	var strike := KillScene.strike(kill_slow)
+	var there := KillScene.there(kill_slow)
+	var hurl := smoothstep(0.03, slam, kill)
+	var down := smoothstep(slam + 0.06, there, kill)
+	var held := smoothstep(there, strike, kill)
+	var hit := clampf((kill - strike) / (Tuning.KILL_CUT * 0.8), 0.0, 1.0)
+	hit *= hit
+	var late := maxf(0.0, kill - strike - Tuning.KILL_CUT)
+	var sniffing := held * (1.0 - hit) * (1.0 if kill_slow else 0.0) * sin(clock * 15.0) * maxf(0.0, sin((kill - there) * 7.0))
+	var tremble := sin(clock * 53.0) * (0.004 + 0.012 * hit)
+	var hips := Vector3(0, 0.34, 0.60)
+	skel.set_bone_pose_position(bone.hips, hips)
+	_bend("hips", -1.36, 0, 0.04 * kill_side)
+	_bend("spine", -0.02 - 0.05 * down, 0, -0.05 * kill_side)
+	_bend("chest", 0.10 - 0.16 * down - 0.08 * hit + tremble, 0.05 * kill_side, 0)
+	_turn("neck", lerpf(0.62, 0.20, down) - 0.12 * hit + 0.02 * sniffing, 0, 0)
+	var tilt := kill_side * (0.08 + 0.26 * down * (0.4 + 0.6 * held if kill_slow else 0.6)) * (1.0 - hit)
+	_aim("head", Basis(Vector3.RIGHT, lerpf(-0.15, -1.10, down) - 0.15 * hit + 0.02 * sniffing + tremble) * Basis(Vector3.BACK, tilt + tremble))
+	_jaw(lerpf(0.06, 0.10, down) + 0.012 * sniffing - 0.55 * hit, 0.05 * hit)
+	_split(0.35 * hit * hit * (1.0 - smoothstep(0.0, 0.2, late)))
+	var floor_at: Vector3 = (get_parent() as Node3D).to_local(kill_at) if kill_at != Vector3.INF and get_parent() is Node3D else Vector3(0, 0, -0.9)
+	var gap := lerpf(0.60, 0.38, down) - 0.08 * held + 0.018 * sniffing
+	gap = lerpf(gap, 0.09, hit) + 0.12 * smoothstep(0.0, 0.5, late)
+	var want := floor_at + Vector3(0, kill_lie, 0) + Vector3(0, 0.94, 0.34) * gap
+	var head := skel.get_bone_global_pose(bone.head) * Vector3(0, 0.05, -0.12)
+	hips.y = clampf(hips.y + want.y / SIZE - head.y, 0.24, 0.60)
+	skel.set_bone_pose_position(bone.hips, hips)
+	head = skel.get_bone_global_pose(bone.head) * Vector3(0, 0.05, -0.12)
+	var over := Transform3D(Basis(), Vector3(want.x - head.x * SIZE, 0, want.z - head.z * SIZE))
+	for limb: Array in LIMBS:
+		var arm: bool = limb[0].begins_with("uparm")
+		var s := 1.0 if limb[0].ends_with("R") else -1.0
+		var goal: Vector3
+		if arm: # a hand on either side of their head
+			var planted := over.affine_inverse() * (floor_at + Vector3(s * 0.44, 0, -0.10 + 0.08 * s * kill_side)) / SIZE
+			planted.y = _wrist(1.15, 0.45)
+			goal = Vector3(s * 0.36, 0.55, head.z - 0.45).lerp(planted, smoothstep(0.35, 1.0, hurl))
+		else:
+			goal = Vector3(s * 0.38, 0.16, hips.z + 0.46 + 0.10 * s * kill_side)
+		_limb(limb, goal, Vector3(s, 0.5, 0.5) if arm else Vector3(s, 0.45, -0.4), arm)
+		if arm:
+			_aim(limb[2], Basis(Vector3.UP, -s * 0.25) * Basis(Vector3.RIGHT, 1.15))
+			for i in 4:
+				_turn("finger%d%s" % [i, limb[0].right(1)], 0.45 + (i - 1.4) * 0.12, 0, s * (i - 1.5) * 0.15)
+		else:
+			_aim(limb[2], Basis(Vector3.UP, -s * 0.5) * Basis(Vector3.RIGHT, -1.1))
+	transform = _before[0].interpolate_with(over, smoothstep(0.02, slam, kill))
+	var share := smoothstep(0.0, 0.11, kill)
 	if share < 1.0:
 		for i in skel.get_bone_count():
 			var was := _before[i + 1]

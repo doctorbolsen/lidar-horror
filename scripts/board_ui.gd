@@ -125,11 +125,12 @@ func _feel() -> void:
 	if now == _reading:
 		return
 	_reading = now
+	var under := Crawlways.inside(game.monster.global_position)
 	felt = felt.filter(func(e: Array) -> bool: return game.run_time - e[0] < Tuning.FEED_LAG + Tuning.FEED_LIFE)
 	var at := game.monster.global_position * Vector3(1, 0, 1)
 	var moved := _last_felt != Vector3.INF and at.distance_to(_last_felt) > Tuning.FEED_MOVED
-	_last_felt = at
-	if moved and not game.facility.dead_air(at):
+	_last_felt = at if not under else Vector3.INF # the tunnels run below those floors
+	if moved and not under and not game.facility.dead_air(at):
 		felt.append([game.run_time, game.facility.cell_pos(game.facility.cell_of(at))])
 
 ## What has got as far as the screen: [how old it looks, where].

@@ -535,3 +535,64 @@ const DELUGE_BUDGET := 2000 ## microseconds a frame for laying them out
 ## telling the lidar test room about it.
 const WASH_DOTS := 250
 const WASH_TELL := 8.0
+
+# --- The maintenance tunnels (see Crawlways) ---
+## Going on your hands and knees, and easing yourself along without much noise. You
+## scramble faster than you walk, but you cannot sprint, and the way is a good deal shorter.
+const CRAWL_SPEED := 3.3
+const CRAWL_QUIET := 1.7
+const CRAWL_TIME := 1.4 ## seconds to climb through a hatch
+## The entity is at home down there, and can be heard from one end to the other.
+const ENTITY_CRAWL := 9.0
+const ENTITY_CRAWL_TIME := 2.2 ## seconds to force itself through a hatch, the lid banging
+## Noise of crawling, of easing yourself along, and of a hatch.
+const NOISE_CRAWL := 9.0
+const NOISE_CRAWL_QUIET := 2.5
+const NOISE_HATCH := 12.0
+## Seconds of sprinklers until they are full to the roof. First the water only makes
+## everything that moves louder, up to so many times. From CRAWL_DEEP (a share of full) on
+## it also slows everybody down, to CRAWL_DRAG of their speed in the end.
+const CRAWL_FILL := 210.0
+const CRAWL_SPLASH := 1.8
+const CRAWL_DEEP := 0.4
+const CRAWL_DRAG := 0.45
+const CRAWL_AIR := 16.0 ## seconds you last with no air left in there
+# The entity in there (see Burrow)
+const ENTITY_KNOCK := 1.6 ## seconds it hammers at a lid before it comes through, in or out
+const ENTITY_CRAWL_GAIN := 7.0 ## metres per second, every second
+## Seconds until it first takes them for no reason, and between two such times. With a
+## purpose it needs so many, and the way has to be this much quicker than by corridor,
+## and no shorter than so many seconds.
+const CRAWL_FIRST := Vector2(40.0, 110.0)
+const CRAWL_REST := Vector2(100.0, 190.0)
+const CRAWL_AGAIN := 30.0
+const CRAWL_GAIN := 0.65
+const CRAWL_WORTH := 12.0
+const CRAWL_MARGIN := 15.0 ## seconds to spare before the water is up to the roof
+## Chance that it comes in after a noise down there (calm, late), and seconds of rest after that.
+const CRAWL_HUNT := Vector2(0.35, 0.75)
+const CRAWL_HUNT_REST := 45.0
+## How much further a noise carries along the bore, the share of it that gets through the
+## floor right above, and what is left of its hearing while it is rushing along.
+const CRAWL_CARRY := 2.5
+const CRAWL_MUFFLED := 0.35
+const CRAWL_DULLED := 0.5
+## Metres at which its echo finds somebody down there: if they move, in a chase, and if
+## they keep still in its way. In a recess, keeping still, they are not found at all.
+const CRAWL_ECHO := 5.0
+const CRAWL_ECHO_CHASE := 9.0
+const CRAWL_TOUCH := 1.5
+const RADAR_UNDER := 7.0 ## metres to the side within which the radar still gets a faint echo from the tunnels
+## What it is like in there. Metres from one hand to the next; how far down and up you can
+## look (radians); the highest your eyes can be, face against the roof.
+const CRAWL_STRIDE := 0.95
+const CRAWL_STRIDE_QUIET := 0.5
+const CRAWL_LOOK := Vector2(0.85, 0.6)
+const CRAWL_EYES := 0.95
+const NOISE_CRAWL_BUMP := 13.0 ## a shoulder against the lining, at full speed
+const CRAWL_AIR_BACK := 5.0 ## seconds to get all of your breath back, once you are out
+const DROWN_TIME := 4.2 ## seconds from the last of your air until all is black and over
+## Their lamps: seconds from bright to dim and back (never under 5: it must not flash), and
+## the share of their light that is left at the dimmest.
+const CRAWL_BREATH := 8.0
+const CRAWL_DIM := 0.14

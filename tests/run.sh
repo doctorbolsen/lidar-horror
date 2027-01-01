@@ -20,17 +20,25 @@ done
 for who in host guest; do
 	timeout 60 godot --headless --path . res://tests/slow.tscn -- $who >"$out/slow_$who" 2>&1 &
 done
+for who in host guest; do
+	timeout 140 godot --headless --path . res://tests/tunnel.tscn -- $who >"$out/tunnel_$who" 2>&1 &
+done
+# These play in real time and talk to each other: with everything else going on at once they
+# miss their cues. So the rest waits for them.
+wait
 parts="crawl hunt maps player entity systems doors finish rooms kill puzzles story tracker building depths"
 for f in tests/part_*.gd; do
 	[ -e "$f" ] && f=${f#tests/part_} && parts="$parts ${f%.gd}"
 done
 # The slowest go first, so that none of them is left running alone at the end.
-slow="rounds advanced remains cloning ranging deluge maps hunt layout puzzles careless_late chamber careless opening entity crawl opening_skip building systems"
-{ echo $slow $parts | tr ' ' '\n' | awk '!seen[$0]++'; } | OUT="$out" xargs -P 10 -I{} sh -c 'timeout 240 godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn -- {} >"$OUT/{}" 2>&1'
+slow="crawl_beast rounds advanced remains cloning ranging deluge maps hunt layout puzzles careless_late chamber careless opening entity crawl opening_skip building systems"
+{ echo $slow $parts | tr ' ' '\n' | awk '!seen[$0]++'; } | OUT="$out" xargs -P 10 -I{} sh -c 'timeout 400 godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn -- {} >"$OUT/{}" 2>&1'
 wait
-want=$(($(echo $parts | wc -w) + 13))
+want=$(($(echo $parts | wc -w) + 15))
 grep -hE '^(PASS|FAIL|RESULT|  [a-z])|ERROR|at: .*gd' "$out"/*
 echo "Same map, puddles, cold rooms and dots on the test room's screen for all three players (expect 3 of each):"
 grep -hE '^(MAP|PUDDLES|COLD|SCREEN)' "$out"/coop_* | sort | uniq -c
+echo "And the same tunnels, and the drowned washed up at the same spot, for both (expect 2 of each):"
+grep -hE '^(TUNNELS|ASHORE)' "$out"/tunnel_* | sort | uniq -c
 if grep -qE 'SCRIPT ERROR' "$out"/*; then echo "SCRIPT ERRORS (logs in $out)"; exit 1; fi
 [ "$(grep -lE '^RESULT.* 0 failure' "$out"/* | wc -l)" = "$want" ] && echo "ALL PASSED" || { echo "SOMETHING FAILED (logs in $out)"; exit 1; }

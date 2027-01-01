@@ -204,7 +204,7 @@ static func _escape(t: Node) -> void:
 	Input.action_release("forward")
 	Input.action_release("sprint")
 	t.check(least > 0.9 and not p.winded, "adrenaline: you never tire")
-	t.check(m.state in [Monster.S.HAVOC, Monster.S.FRENZY, Monster.S.CHASE] and m.rage == 0.0, "then it runs wild")
+	t.check(m.state in [Monster.S.HAVOC, Monster.S.FRENZY, Monster.S.CHASE, Monster.S.INVESTIGATE, Monster.S.SEARCH] and m.rage == 0.0, "then it runs wild")
 	m.set_physics_process(false)
 	m.global_position = g.facility.cell_pos(g.facility.lair)
 	m.state = Monster.S.HAVOC

@@ -57,6 +57,7 @@ var alert := true
 var held := 0.0
 var quiet := 0.0 ## seconds since it was last within 12 m, by corridor
 var longest_quiet := 0.0
+var below := false ## it is in the maintenance tunnels. The player here never is: see tests/tunnels.gd
 
 func _ready() -> void:
 	Settings.persist = false
@@ -101,7 +102,7 @@ func _sound(n: Node) -> void:
 	heard_at = clock
 
 func _new_stage() -> Dictionary:
-	return {secs = 0.0, near10 = 0.0, near20 = 0.0, path10 = 0.0, path20 = 0.0, chases = 0, caught = 0, heard = 0, threat = 0.0, angry = 0.0, chased = 0.0, unheard = 0, sudden = 0, held = 0.0}
+	return {secs = 0.0, near10 = 0.0, near20 = 0.0, path10 = 0.0, path20 = 0.0, chases = 0, caught = 0, heard = 0, threat = 0.0, angry = 0.0, chased = 0.0, unheard = 0, sudden = 0, held = 0.0, trips = 0, under = 0.0}
 
 func _run(lv: int, number: int) -> void:
 	g._begin(9000 + number, PackedInt32Array([1]), false, lv)
@@ -150,7 +151,11 @@ func _run(lv: int, number: int) -> void:
 			was = Monster.S.KILL
 		# What there is to know
 		var d := p.global_position.distance_to(m.global_position)
-		var by := f.path_distance(p.global_position, m.global_position)
+		var by := m.burrow.between(p.global_position, m.global_position)
+		if Crawlways.inside(m.global_position):
+			stage.under += DT
+			stage.trips += 0 if below else 1
+		below = Crawlways.inside(m.global_position)
 		stage.secs += DT
 		stage.near10 += DT if d < 10.0 else 0.0
 		stage.near20 += DT if d < 20.0 else 0.0

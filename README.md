@@ -92,7 +92,7 @@ These are the keys to begin with; the CONTROLS page changes them.
 | W A S D | Walk |
 | Shift / Ctrl | Sprint (loud) / crouch (quiet, unless you walk into something) |
 | Space | Hold your breath: you stand still, and it can pass right by you |
-| E | Interact; hold it to crank a blast door open |
+| E | Interact, climb through a hatch; hold it to crank a blast door open |
 | 1, 2, 3 | Lidar, radar, emergency bypass board |
 | 4 | Tracker, once you have found it |
 | 0 | Pinger (co-op): marks teammates, alive or dead |
@@ -242,6 +242,21 @@ near it for the rest of the run. The tool in your hands freezes there: it cranks
 or recharges at 0.4 of its speed. Beat it with your hands for five seconds, which is
 loud, or keep out of the cold for thirty.
 
+## The maintenance tunnels
+
+Here and there in the hallways by the edges of the building is a lid in the floor. Under it
+runs a low bore that joins the far corners of the map, often a good deal shorter than the way
+above. You go on hands and knees: faster than a walk, but loud, or quietly and slowly with
+Ctrl held. There is no room to use anything, and no need of the lidar, for there are lamps.
+You can drag a teammate's remains through. You are not the only one who knows the way, and
+the other one is at home there.
+
+Once the sprinklers are on, the water has to go somewhere, and it takes about three and a half
+minutes. It makes every move louder, then slower, and in the end there is no air left. From
+then on a hatch opens only from below. Whoever is still inside has sixteen seconds. What the
+water finds down there it brings up by the nearest hatch. Nothing drowns on the OUTPOST, which
+has no sprinklers.
+
 ## The entity's chamber
 
 In the middle of the room stands a steel vault, braced again after each time it nearly
@@ -305,6 +320,11 @@ stops the entity from noticing you. F1 again turns everything off.
 - `tools/make_thieves.py`: dresses the four of them, one for each player number, into `models/` (needs numpy and scipy, takes about two minutes)
 - `scripts/remains.gd`, `shaders/stain.gdshader`: what is left of a caught teammate; the rules are in `scripts/game.gd`
 - `scripts/chamber.gd`: the entity's vault, the targets, the lock that was tampered with, and the observation deck
+- `scripts/crawlways.gd`: the maintenance tunnels: where they go, the way through them, and the water. Being in them is in `scripts/player.gd`, drowning in `scripts/game.gd`
+- `scripts/crawl_hatch.gd`: the hatches into them
+- `scripts/crawl_look.gd`, `shaders/bore.gdshader`, `shaders/crawl_*.gdshader`: what they look like, their lamps and the water
+- `scripts/crawl_sound.gd`: what is heard down there, and through the floor
+- `scripts/burrow.gd`: the entity in them
 - `scripts/tracker.gd`: the tracker to pick up; its rules are in `scripts/game.gd`
 - `scripts/security_board.gd`, `scripts/board_ui.gd`: the office desk and its screen
 - `scripts/heavy.gd`: heavy plant and raw concrete: coolant tanks, the generator, ribs, cable trays
@@ -330,7 +350,7 @@ stops the entity from noticing you. F1 again turns everything off.
 
 ## Checks
 
-`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session, one that players drop out of and one where somebody is caught and grown again.
+`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session, one that players drop out of, one where somebody is caught and grown again and one where somebody drowns.
 A finished build can be tried with `Detection.x86_64 -- --start`, which skips the menu.
 Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.

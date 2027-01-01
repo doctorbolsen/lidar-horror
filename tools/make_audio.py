@@ -911,3 +911,212 @@ y += .8 * voice(x, high * 1.19 * drift(x, 4, .07), shape, 1.7, 61, .85, jitter=.
 y += 1.0 * voice(x, low, shape, .7, 29, .65, jitter=.06, shimmer=.4, double=.55, edge=.08)
 save("kill_screech", press(hall(band(np.tanh(.6 * hold * (y + .3 * spittle(x, 90))), 60, 8500), .6, .12)[:int(1.7 * SR)], 8), .95)
 rng = before21
+
+# --- Version 22: the maintenance tunnels. Their own dice ---
+before22, before22_drops = rng, wet
+rng = wet = np.random.default_rng(2222)
+fuzzy = lambda x, lo, hi: band(rng.normal(0, 1, len(x)), lo, hi)
+# A steel pipe a good metre wide answers in lumps, not in notes: where they lie (Hz), and how strongly
+BORE = ((58, 1.0), (91, .9), (137, .8), (196, .7), (274, .55), (371, .45), (523, .33), (760, .22), (1130, .13))
+
+
+def pipe(y, seconds=1.1, share=.5, top=2600):
+    """Inside sheet steel: the walls slap back at once, the long way down it dies slowly and darkly."""
+    y = y * np.clip((len(y) - np.arange(len(y))) / (SR * .06), 0, 1)
+    k = np.arange(int(SR * seconds)) / SR
+    tail = .55 * band(rng.normal(0, 1, len(k)), 70, top) * np.exp(-k * 11 / seconds)
+    for f, g in BORE:  # each lump is a narrow band of noise, so nothing rings
+        tail += .5 * g * band(rng.normal(0, 1, len(k)), f * .93, f * 1.07) * np.exp(-k * (5.5 + f / 160) / seconds)
+    tail *= np.minimum(1, k * 400)
+    for d, g in ((.0036, 1), (.0061, -.8), (.0095, .6), (.0148, -.45), (.0233, .35)):
+        tail[int(d * SR)] += g * 2.5
+    size = len(y) + len(k)
+    echo = np.fft.irfft(np.fft.rfft(y, size) * np.fft.rfft(tail, size), size)
+    return np.concatenate([y, np.zeros(len(k))]) / np.abs(y).max() + share * echo / np.abs(echo).max()
+
+
+def sheet(x, at, f, fall, g=1.0, hard=.5):
+    """A weight on sheet steel: it gives, and booms lower as it comes to rest. hard: how much of a slap."""
+    n = np.maximum(0, x - at); on = (x >= at) * np.minimum(1, n * 700)
+    bend = f * n + f * .5 / 26 * (1 - np.exp(-n * 26))
+    y = np.sin(2 * np.pi * bend) * np.exp(-n * fall) + .45 * np.sin(2 * np.pi * 1.71 * bend + 1) * np.exp(-n * fall * 1.5)
+    y += .8 * fuzzy(x, 50, 420) * np.exp(-n * fall * 2)
+    return g * on * (y + hard * fuzzy(x, 350, 3000) * np.exp(-n * 75))
+
+
+def hump(x, at, long, lean=.4):
+    """Comes and goes once between `at` and `at + long`; leans towards its beginning below .5."""
+    n = np.clip((x - at) / long, 0, 1)
+    return np.sin(np.pi * n ** (np.log(.5) / np.log(lean))) ** 1.5
+
+
+def lay(y, bit, at, g=1.0):
+    """Puts a piece into a loop, whatever runs past the end going on at the beginning."""
+    np.add.at(y, (int(at * SR) + np.arange(len(bit))) % len(y), g * bit)
+
+
+def soft(y, drive=1.0):
+    """Louder, without a corner anywhere that would sound like a machine."""
+    y = drive * y / np.sqrt(np.mean(y ** 2)) * .3
+    return y / (1 + np.abs(y) ** 2.2) ** (1 / 2.2)
+
+
+def lean(y, db, below=130):
+    """Takes that much off the deep end, which small speakers cannot give and which only eats room."""
+    hz = np.fft.rfftfreq(len(y), 1 / SR)
+    return np.fft.irfft(np.fft.rfft(y) * 10 ** (-db / 20 / (1 + (hz / below) ** 4)), len(y))
+
+
+def dull(y, f):
+    """Everything above `f` further and further away, without an edge that would ring."""
+    return np.fft.irfft(np.fft.rfft(y) / (1 + (np.fft.rfftfreq(len(y), 1 / SR) / f) ** 5), len(y))
+
+
+def heard(y, db, most=.93):
+    """To one loudness as ears have it (A-weighted, over all of it). What would go past `most` is turned
+    down for a moment, and not cut off. Returns the sound, and the peak to save it with."""
+    f2 = np.maximum(np.fft.rfftfreq(len(y), 1 / SR), 1) ** 2
+    ear = 1.2589 * 12194 ** 2 * f2 ** 2 / ((f2 + 20.6 ** 2) * np.sqrt((f2 + 107.7 ** 2) * (f2 + 737.9 ** 2)) * (f2 + 12194 ** 2))
+    wide = 264; fade = np.hanning(wide + 3)[1:-1]; fade /= fade.sum()
+    whole, up = y, 1.0
+    for i in range(8):  # turning down takes a little off each time, so again from the beginning, with more
+        y = whole * up
+        top = np.lib.stride_tricks.sliding_window_view(np.pad(np.abs(y), wide, "wrap"), wide + 1).max(1)
+        y = y * np.convolve(np.minimum(1, most / (top + 1e-9)) ** .75, fade, "valid")[:len(y)]
+        up *= 10 ** (db / 20) / np.sqrt(np.mean(np.fft.irfft(np.fft.rfft(y) * ear, len(y)) ** 2))
+    y = y * min(1, .96 / np.abs(y).max())
+    return y, np.abs(y).max()
+
+
+def hinge(x, at, long, f, g=1.0):
+    """Dry iron turning on iron: it sticks, lets go, and sticks again."""
+    n = np.clip((x - at) / long, 0, 1)
+    turn = 2 * np.pi * np.cumsum(f * (1 + .35 * np.sin(np.pi * n)) * drift(x, 11, .16)) / SR
+    stick = np.clip(np.sin(2 * np.pi * np.cumsum(19 * drift(x, 7, .4)) / SR) + .2, 0, 1) ** 1.3
+    groan = np.tanh(1.6 * (np.sin(turn) + .6 * np.sin(2.03 * turn) + .4 * np.sin(3.4 * turn))) + 1.3 * fuzzy(x, f * 1.5, f * 9)
+    return g * np.sin(np.pi * n) ** .6 * stick * groan
+
+
+# The lid comes up: a hand on the grip, its weight leaving the frame, the hinge, and it lies open
+x = t(1.35)
+y = .7 * sheet(x, 0, 190, 34, 1, 1.2) + 1.0 * sheet(x, .15, 96, 15, 1, .8) + .8 * hinge(x, .2, .72, 205) + .35 * fuzzy(x, 250, 1700) * hump(x, .16, .5)
+y += 1.5 * sheet(x, .98, 74, 11, 1, .9) + .5 * sheet(x, 1.06, 118, 19)
+save("hatch_lift", *heard(lean(pipe(y, 1.0, .5)[:int(SR * 2.0)], 5) * np.clip((2.0 - t(2.0)) / .4, 0, 1), -23))
+# And shut: a short complaint, a great deal of steel meeting its frame, and the shaft swallowing it
+x = t(1.3)
+y = .55 * hinge(x, 0, .27, 260) + 2.4 * sheet(x, .25, 61, 6.5, 1, 2.6) + 1.9 * sheet(x, .254, 211, 10, 1, 1.6) + .9 * sheet(x, .257, 463, 13, 1, 1) + .8 * sheet(x, .36, 83, 13, 1, .8) + .35 * sheet(x, .45, 101, 20)
+y = pipe(y, 1.9, .85, 1500)
+for d, g in ((.054, .45), (.108, .28), (.163, .17)):  # nine metres down, and back up
+    y[int(d * SR):] += g * band(y, 40, 900)[:-int(d * SR)] * np.abs(y).max()
+save("hatch_drop", *heard(lean(y[:int(SR * 2.9)], 13) * np.clip((2.9 - t(2.9)) / .9, 0, 1), -22, .85))
+
+# You, on hands and knees: a palm, cloth drawn over the steel, a knee. It booms under you
+pace = ((.0, .21, 104, 77), (.01, .24, 96, 82), (.0, .19, 110, 73), (.015, .22, 100, 79))
+for i, (palm, knee, high, low) in enumerate(pace):
+    x = t(.5)
+    y = .55 * sheet(x, palm, high, 21, 1, 1.0) + 1.0 * sheet(x, knee, low, 14, 1, .45) + .2 * sheet(x, knee + .09, 140, 30, 1, .7)
+    y += (.34 * fuzzy(x, 500, 3600) + .30 * fuzzy(x, 160, 700)) * hump(x, palm + .03, .30, .55) * drift(x, 42, .6)
+    save(f"crawl{i + 1}", *heard(lean(pipe(y, .55, .42)[:int(SR * .85)], 8) * np.clip((.85 - t(.85)) / .3, 0, 1), -23.5))
+# The same with water over the steel: less boom, a hand pushing through, and drops off the sleeve
+for i, (palm, knee, high, low) in enumerate(pace):
+    x = t(.9)
+    y = .35 * sheet(x, palm, high, 26, 1, .3) + .6 * sheet(x, knee, low, 18, 1, .15)
+    push = water(.9, .45, .62, .5, 90, 2100, 3); push = push / np.abs(push).max()
+    y += 1.0 * push + .5 * np.roll(push, int(knee * SR)) * (x > knee)
+    save(f"crawl_wet{i + 1}", *heard(pipe(y, .5, .3, 3200)[:int(SR * 1.1)] * np.clip((1.1 - t(1.1)) / .3, 0, 1), -21))
+
+# It, on sheet steel made for a man on his knees: the blow, the wall folding, and the whole
+# bore booming after. Enough of it between 400 and 3000 Hz to come through any water
+kept22, ruin = ruin, rng  # the sheet steel of version 17, with these dice
+for i, blows in enumerate((((0, 1.0, 47), (.21, .5, 66)), ((0, .8, 55), (.13, 1.0, 43)), ((0, 1.0, 40), (.17, .45, 70), (.33, .6, 52)))):
+    x = t(1.1); y = np.zeros(len(x))
+    for at, g, f in blows:
+        y += g * (2.0 * sheet(x, at, f, 8, 1, 1.5) + .8 * sheet(x, at + .004, f * 2.6, 13) + 1.5 * buckle(x, at + .008, .30) + .35 * shards(x, at + .02, .4, 50, 700, 4200))
+    y += .5 * claws(x, blows[-1][0] + .06, .30, 560) * np.exp(-x * 2)
+    save(f"duct_bang{i + 1}", *heard(lean(pipe(y, 1.5, .8, 2200)[:int(SR * 2.3)], 15, 120) * np.clip((2.3 - t(2.3)) / .8, 0, 1), -18.5, .8))
+
+# It coming through: too big for the bore, so it never stops touching it. Limbs, claws that
+# catch and slip, its back along the roof, the steel popping out behind it, and its breath
+long = 9; n = SR * long; y = np.zeros(n)
+at = 0.0; k = 0
+while at < long - .1:  # four limbs, and no beat to them
+    x = t(.5); g = rng.uniform(.5, 1)
+    lay(y, 1.3 * sheet(x, .004, rng.uniform(46, 82), 13, 1, 1.0) + .55 * buckle(x, .006, .2) * rng.uniform(.3, 1), at, g)
+    x = t(.3)
+    lay(y, claws(x, .0, rng.uniform(.12, .24), rng.uniform(480, 760)), at + rng.uniform(.02, .07), .24 * g)
+    at += rng.uniform(.11, .17) if k % 4 else rng.uniform(.24, .36); k += 1
+scrub = band(rng.normal(0, 1, n), 130, 900) + .7 * band(rng.normal(0, 1, n), 900, 3300)
+catch = band(rng.normal(0, 1, n), 0, 13); catch = np.clip(.45 + catch / np.std(catch) * .35, .08, 1.6)
+y += .5 * scrub / np.std(scrub) * .3 * catch
+for at in (.3, 2.5, 4.9, 7.0):  # in and out, through a throat with no room to open
+    x = t(1.9); hold = hump(x, 0, 1.75, .42); low = rng.uniform(62, 78)
+    breath = voice(x, glide(x, (0, low), (.7, low * 1.35), (1.9, low * .7)), ((0, *SHUT), (.7, *ROAR), (1.9, *SHUT)), 1.1, 23, .8, jitter=.08, double=.5, edge=.07)
+    lay(y, hold * breath, at, .34)
+y /= np.std(y)
+k = np.arange(int(SR * .8)) / SR  # the bore round it: pipe() again, going round
+tail = band(rng.normal(0, 1, len(k)), 70, 2400) * np.exp(-k * 14)
+for f, g in BORE:
+    tail += .5 * g * band(rng.normal(0, 1, len(k)), f * .9, f * 1.1) * np.exp(-k * 11)
+echo = around(y, tail); y = y + .5 * echo / np.std(echo)
+swing = np.sqrt(around(y ** 2, np.hanning(SR) / np.hanning(SR).sum())); y = y / (swing + .3 * swing.mean())
+y, most = heard(lean(y, 13, 110), -16.5, .8)
+save("duct_rush", y, most, True)
+ruin = kept22
+
+# Down there with nobody: air that hardly moves, something turning far off, and the steel ticking.
+# Whole numbers of cycles, and every piece goes round, so the ends meet
+n = SR * 16; x = t(16)
+sides = []
+ticks = [(rng.uniform(0, 16), rng.uniform(.15, 1) ** 1.5, rng.uniform(600, 1900), rng.uniform(.2, .8)) for i in range(19)]
+knocks = [(1.9, .6), (6.2, 1.0), (6.9, .5), (12.6, .8)]
+for s in range(2):
+    y = toned(rng.normal(0, 1, n), ((30, -24), (48, -6), (75, 0), (120, -3), (200, -8), (330, -14), (600, -23), (1200, -34), (2500, -46), (11025, -70)))
+    y *= 1 + .22 * np.sin(2 * np.pi * (x / 16 + .5 * s)) + .12 * np.sin(2 * np.pi * (3 * x / 16 + .2 + .3 * s))
+    far = .30 * np.sin(2 * np.pi * 49 * x + 1.5 * np.sin(2 * np.pi * x / 8) + s) + .18 * np.sin(2 * np.pi * 73.5 * x + 2 * np.sin(2 * np.pi * x / 16 + 1) + s)
+    y += far * (1 + .4 * np.sin(2 * np.pi * 2 * x / 16))
+    for at, g, f, side in ticks:  # cooling, or the weight of the building
+        k = t(.25); bit = band(rng.normal(0, 1, len(k)), f, f * 2.1) * np.exp(-k * 90) + .5 * sheet(k, .0, f * .22, 40, 1, 0)
+        lay(y, bit, at, 1.1 * g * (side if s else 1 - side))
+    for at, g in knocks:
+        k = t(1.2); lay(y, band(sheet(k, .01, 57, 7, 1, .2), 30, 320), at + .003 * s, .9 * g)
+    sides.append(y)
+save_wide("duct_hum", *sides, .13)
+
+# Water finding its way in: it runs along the steel, drops, and swallows air. Nothing in it
+# above 2500 Hz to speak of, as that is where claws are
+n = SR * 14; sides = []
+for s in range(2):
+    y = level(toned(drops(n, 5200, 240, 2600, .5, 2.2, 7), ((40, -24), (90, -12), (170, -4), (330, 0), (700, -2), (1200, -8), (2000, -17), (3500, -30), (7000, -46), (11025, -60))))
+    for i in range(150):
+        k = t(.16); f = 210 * 4 ** (rng.random() ** 1.4)
+        lay(y, np.sin(2 * np.pi * f * k * (1 + rng.uniform(.8, 2.6) * k)) * np.exp(-k * (24 + f * .035)) * np.minimum(1, k * 500), rng.uniform(0, 14), rng.uniform(.4, 1.5))
+    sides.append(y * (1 + .12 * np.sin(2 * np.pi * (3 * t(14) / 14 + .5 * s))))
+save_wide("duct_water", *sides, .13)
+
+# Your head goes under: the splash is cut off by the water closing over your ears
+x = t(1.5); shut = np.exp(-np.maximum(0, x - .10) * 16)
+y = (1.0 * fuzzy(x, 900, 5200) + .9 * fuzzy(x, 250, 1200)) * np.minimum(1, x * 60) * shut
+n = np.maximum(0, x - .09)
+y += 1.1 * np.sin(2 * np.pi * (74 * n + 105 * (1 - np.exp(-n * 9)) / 9)) * np.exp(-n * 5) * np.minimum(1, n * 50)
+y += .75 * dull(bubbles(x, 150 * np.exp(-np.maximum(0, x - .12) * 3.2) * (x > .08), 160, 900, 1.6), 800) + .5 * fuzzy(x, 40, 230) * hump(x, .05, 1.4, .25)
+save("submerge", soft(y, .9) * np.clip((1.5 - x) / .5, 0, 1), .8)
+# The air going, and hands on the steel. All of it heard through water, each time with less in it
+x = t(3.0); y = np.zeros(len(x))
+for at, long, g in ((.05, .75, 1.0), (.95, .60, .7), (1.75, .5, .42)):
+    gone = hump(x, at, long, .3)
+    y += g * (1.5 * bubbles(x, 130 * gone, 170, 1000, 1.5) + .5 * gone * voice(x, glide(x, (0, 190), (3, 135)), ((0, 330, 820, 1500, 2300), (3, 300, 700, 1400, 2200)), .3, 19, .35, jitter=.03, double=.15))
+for at, g in ((.30, 1), (.52, .8), (1.12, .8), (1.40, .5), (2.05, .35)):
+    y += 1.3 * g * band(sheet(x, at, 88, 13, 1, .2), 40, 500)
+y += .35 * fuzzy(x, 40, 200) * hump(x, 0, 3, .35) + .6 * bubbles(x, 9 * (x > 2.1), 240, 700, 1.5)
+save("drown", soft(dull(y, 700), .85) * np.clip((3.0 - x) / .7, 0, 1), .8)
+# Up again: a whoop of air dragged in over water, three coughs, each weaker, and a breath
+x = t(2.5); y = np.zeros(len(x))
+mouth = ((0, 560, 1250, 2500, 3500), (.5, 760, 1400, 2650, 3600), (2.5, 620, 1200, 2500, 3400))
+y += .8 * hump(x, 0, .50, .62) * (gullet(x, rng.normal(0, 1, len(x)), mouth) + .25 * voice(x, glide(x, (0, 260), (.45, 430), (2.5, 430)), mouth, .6, 25, .3, jitter=.05, double=.2))
+for at, g, f in ((.62, 1, 235), (1.02, .8, 215), (1.36, .5, 190)):
+    n = np.maximum(0, x - at); on = (x >= at) * np.minimum(1, n * 220)
+    burst = gullet(x, rng.normal(0, 1, len(x)), mouth) * (np.exp(-n * 26) + .30 * hump(x, at + .03, .24, .3))
+    y += g * on * (1.5 * burst + .8 * hump(x, at + .02, .22, .3) * voice(x, glide(x, (at, f), (at + .25, f * .62)), mouth, .7, 31, .5, jitter=.06, shimmer=.35, double=.3) + .5 * fuzzy(x, 80, 300) * np.exp(-n * 30))
+y += .42 * hump(x, 1.72, .62, .45) * gullet(x, rng.normal(0, 1, len(x)), mouth) + .10 * spittle(x, 45) * np.exp(-np.maximum(0, x - 1.4) * 3)
+save("cough", soft(pipe(band(y, 90, 7000), .45, .16)[:int(SR * 2.6)], .8) * np.clip((2.6 - t(2.6)) / .3, 0, 1), .8)
+rng, wet = before22, before22_drops

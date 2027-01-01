@@ -24,6 +24,16 @@ var winded := false
 var crouching := false
 var holding := false ## their breath, and standing quite still. The echo hardly finds them then
 var held := 0.0 ## seconds of it so far
+var climbing := 0.0 ## seconds left of getting through a hatch of the maintenance tunnels
+var _hatch: CrawlHatch ## the one they are in
+var _told_climb := false ## a teammate's computer says that they are climbing
+var air := 1.0 ## what is left in their lungs once the tunnels are full of water
+var lean := 0.0 ## how far their head hangs to one side as they crawl: see Game._feel_fear
+var _pull := 0.0 ## hands put down so far, one for every whole number
+var _effort := 0.0 ## 1 while they are crawling as fast as they can
+var _was_under := false
+var _begged := 0.0 ## seconds until the host is told again that they have drowned
+static var told_tools := false ## that there is no room for tools in the tunnels
 var _let_out := true ## the key has been up since the last time
 var busy := false ## true while a panel or board is open
 var cranking := false
@@ -83,7 +93,7 @@ func _show_body() -> void:
 
 ## How they stand and what is in their hands, in one number for the network.
 func hands() -> int:
-	return (Thief.CROUCHING if crouching else 0) | (Thief.CRANKING if cranking else 0) | (Thief.USING if firing else 0) | (Thief.BUSY if busy else 0) | Thief.TOOL * tool | (Thief.HOLDING if holding else 0)
+	return (Thief.CROUCHING if crouching else 0) | (Thief.CRANKING if cranking else 0) | (Thief.USING if firing else 0) | (Thief.BUSY if busy else 0) | Thief.TOOL * tool | (Thief.HOLDING if holding else 0) | (Thief.CLIMBING if climbing > 0.0 else 0)
 
 func set_hands(how: int) -> void:
 	crouching = how & Thief.CROUCHING != 0
@@ -91,18 +101,22 @@ func set_hands(how: int) -> void:
 	firing = how & Thief.USING != 0
 	busy = how & Thief.BUSY != 0
 	holding = how & Thief.HOLDING != 0
+	_seen_climbing(how & Thief.CLIMBING != 0)
 	tool = clampi(how % Thief.HOLDING / Thief.TOOL, 0, Tool.size() - 1) as Tool
 
 ## Out of the run: dead, escaped or disconnected.
-func remove_from_play() -> void:
+func remove_from_play(drowned := false) -> void:
 	busy = false
 	holding = false
+	stop_climbing()
 	collision_layer = 0
 	if not local or game.co_op():
 		_show_body()
 		body_mesh.visible = true
 		if escaped:
 			thief.out()
+		elif drowned:
+			thief.washed_up()
 		else:
 			thief.caught()
 	remove_from_group("radar_contact")
@@ -115,6 +129,10 @@ func grow_back(at: Vector3, yaw: float) -> void:
 	crouching = false
 	holding = false
 	held = 0.0
+	stop_climbing()
+	air = 1.0
+	_was_under = false
+	_begged = 0.0
 	cranking = false
 	firing = false
 	stamina = 1.0
@@ -125,7 +143,9 @@ func grow_back(at: Vector3, yaw: float) -> void:
 	velocity = Vector3.ZERO
 	global_position = at
 	rotation = Vector3(0, yaw, 0)
+	_fold(false)
 	cam.transform = Transform3D(Basis(), Vector3(0, 1.6, 0))
+	_effort = 0.0
 	net_pos = at
 	net_yaw = yaw
 	net_pitch = 0.0
@@ -156,9 +176,14 @@ func grow_back(at: Vector3, yaw: float) -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if not local or not alive or escaped or busy or game.state != Game.State.PLAY or game.paused:
 		return
+	if climbing > 0.0:
+		return
 	if e is InputEventMouseMotion:
 		rotate_y(-e.relative.x * Tuning.MOUSE_SENS * Settings.mouse)
-		cam.rotation.x = clampf(cam.rotation.x - e.relative.y * Tuning.MOUSE_SENS * Settings.mouse, -1.5, 1.5)
+		var most := Tuning.CRAWL_LOOK if crawling() else Vector2(1.5, 1.5)
+		cam.rotation.x = clampf(cam.rotation.x - e.relative.y * Tuning.MOUSE_SENS * Settings.mouse, -most.x, most.y)
+	elif crawling() and not e.is_action_pressed("interact"):
+		return # both hands are on the floor
 	elif e.is_action_pressed("tool_lidar") and has_lidar():
 		select(Tool.LIDAR)
 	elif e.is_action_pressed("tool_radar") and has_radar():
@@ -292,12 +317,22 @@ func _physics_process(dt: float) -> void:
 		flash_charge = 1.0
 		stamina = 1.0
 		winded = false
+		air = 1.0
 	swap_left = maxf(0.0, swap_left - dt)
 	bump_cool = maxf(0.0, bump_cool - dt)
 	ping_cool = maxf(0.0, ping_cool - dt * slowed(Tool.PINGER))
 	loudness = move_toward(loudness, 0.0, dt * 14.0)
+	if climbing > 0.0:
+		_climb(dt)
+		_stow(dt)
+		return
+	_drown(dt)
 	_breathe(dt)
 	_move(dt)
+	_mention_tools()
+	if crawling(): # no room to swing anything in here
+		_stow(dt)
+		return
 	var can_use := not busy and not game.paused and swap_left <= 0.0
 	if _tend_ice(dt, can_use):
 		can_use = false # both hands are on it
@@ -353,20 +388,203 @@ func _crank_door(dt: float) -> void:
 
 func _follow_network(dt: float) -> void:
 	var from := global_position
-	global_position = net_pos if from.distance_to(net_pos) > 4.0 else from.lerp(net_pos, minf(1.0, dt * 14.0))
+	var jumped := from.distance_to(net_pos) > 4.0 or Crawlways.inside(from) != Crawlways.inside(net_pos) # through the floor in one go
+	global_position = net_pos if jumped else from.lerp(net_pos, minf(1.0, dt * 14.0))
 	rotation.y = lerp_angle(rotation.y, net_yaw, minf(1.0, dt * 14.0))
 	cam.rotation.x = lerpf(cam.rotation.x, net_pitch, minf(1.0, dt * 14.0))
-	cam.position.y = 0.9 if crouching else 1.6
+	climbing = maxf(0.0, climbing - dt)
+	cam.position.y = _eyes_now()
+	if jumped:
+		return
 	step_dist += from.distance_to(global_position)
-	if step_dist > 1.6:
+	if crawling():
+		if step_dist > stride():
+			step_dist = 0.0
+			Sfx.play_at(_crawl_sound(), self, global_position, -15.0 if crouching else -2.0, 12.0 if crouching else 30.0, randf_range(0.9, 1.1))
+	elif step_dist > 1.6:
 		step_dist = 0.0
 		var splash := game.facility.in_puddle(global_position)
 		Sfx.play_at(_water_sound() if splash else ("grate" if game.facility.on_catwalk(global_position) else "step"), self, global_position, (-12.0 if crouching else -4.0) if splash else (-24.0 if crouching else -12.0), 18.0)
 
+# --- The maintenance tunnels ---
+
+## On hands and knees, down there. Everybody can tell from where you are.
+func crawling() -> bool:
+	return Crawlways.inside(global_position)
+
+## How high their eyes are off the floor. In the water they press their face to the roof.
+func eyes() -> float:
+	if crawling():
+		return clampf(game.facility.crawl.surface() - Crawlways.FLOOR + 0.14, 0.55, Tuning.CRAWL_EYES)
+	return 0.9 if crouching else 1.6
+
+## Under water, with nothing to breathe.
+func under() -> bool:
+	return alive and crawling() and game.facility.crawl.flooded()
+
+## How little room there is left between the water and the roof, 0 to 1.
+func tight() -> float:
+	return smoothstep(Tuning.CRAWL_DEEP, 1.0, game.facility.crawl.level) if alive and crawling() else 0.0
+
+## Metres from one hand to the next.
+func stride() -> float:
+	return Tuning.CRAWL_STRIDE_QUIET if crouching else Tuning.CRAWL_STRIDE
+
+## How hard they are working to get along in there, 0 to 1.
+func effort() -> float:
+	return _effort if crawling() else 0.0
+
+func _crawl_sound() -> String:
+	return ("crawl_wet%d" if game.facility.crawl.level > 0.04 else "crawl%d") % randi_range(1, 4)
+
+## Through a hatch, down or up. Half-way through, in the dark, you are on the other side.
+func climb(h: CrawlHatch) -> void:
+	if climbing > 0.0 or busy or not alive or escaped or air <= 0.0 or h.below != crawling():
+		return
+	_hatch = h
+	climbing = Tuning.CRAWL_TIME
+	velocity = Vector3.ZERO
+	holding = false
+	held = 0.0
+	game.swing_hatch(h.index, false)
+	game.shared_sound("hatch_lift", h.global_position, -4.0)
+	make_noise(Tuning.NOISE_HATCH)
+
+## Whatever happens to them in there, it ends where they are: above it or below.
+func stop_climbing() -> void:
+	climbing = 0.0
+	_hatch = null
+	lean = 0.0
+	body_mesh.position = Vector3.ZERO
+	_fold(crawling())
+
+## How much of the way is behind them, 0 to 1.
+func through() -> float:
+	return 1.0 - climbing / Tuning.CRAWL_TIME if climbing > 0.0 else 0.0
+
+## Nothing to see for a moment, between one side and the other. 1 is black.
+func blind() -> float:
+	if climbing <= 0.0:
+		return 0.0
+	var t := through()
+	return smoothstep(0.40, 0.49, t) * (1.0 - smoothstep(0.52, 0.74, t))
+
+## Metres their eyes, and for the others all of them, are below where they belong.
+func sunk() -> float:
+	if climbing <= 0.0:
+		return 0.0
+	var t := through()
+	# Up in the building the lid has to swing open first, and it is as far up the shaft from below
+	if crawling():
+		return -1.7 * (smoothstep(0.1, 0.55, t) if _rising() else 1.0 - smoothstep(0.45, 0.92, t))
+	return 0.35 * smoothstep(0.0, 0.3, t) + 2.2 * smoothstep(0.26, 0.54, t) if not _rising() else 2.55 * (1.0 - smoothstep(0.46, 0.92, t))
+
+func _eyes_now() -> float:
+	return eyes() - sunk()
+
+## On the way up, or on the way down?
+func _rising() -> bool:
+	return crawling() == (through() < 0.5)
+
+func _climb(dt: float) -> void:
+	var before := through()
+	climbing = maxf(0.0, climbing - dt)
+	var now := through() if climbing > 0.0 else 1.0
+	crouching = false
+	_was_under = false
+	if before < 0.5 and now >= 0.5:
+		global_position = _hatch.other().global_position
+		_fold(crawling())
+		if crawling():
+			rotation.y = _way_on()
+		cam.rotation.x = 0.0
+		game.shared_sound("hatch_drop", global_position, -5.0)
+		make_noise(Tuning.NOISE_HATCH) # it is heard at both ends
+		_surface()
+	elif now < 0.5: # over the middle of it, looking where you are going
+		var middle := _hatch.global_position
+		global_position = global_position.move_toward(Vector3(middle.x, global_position.y, middle.z), dt * 4.5)
+		cam.rotation.x = lerpf(cam.rotation.x, 0.9 if crawling() else -1.1, 1.0 - exp(-6.0 * dt))
+	var to := Vector3(0, _eyes_now(), 0)
+	cam.position = to if before < 0.5 and now >= 0.5 else cam.position.lerp(to, 1.0 - exp(-24.0 * dt))
+	lean = 0.05 * sin(now * TAU)
+	if climbing <= 0.0:
+		stop_climbing()
+
+## Along the bore, whichever way is nearest to where they were looking.
+func _way_on() -> float:
+	var at := Vector2i(floori(global_position.x / Facility.CELL), floori(global_position.z / Facility.CELL))
+	var best := rotation.y
+	var off := INF
+	for d: Vector2i in game.facility.crawl.bore.get(at, []):
+		var yaw := atan2(-d.x, -d.y)
+		if absf(angle_difference(rotation.y, yaw)) < off:
+			off = absf(angle_difference(rotation.y, yaw))
+			best = yaw
+	return best
+
+## A teammate has begun to climb, or says they no longer do.
+func _seen_climbing(on: bool) -> void:
+	if not on:
+		_told_climb = false
+	elif not _told_climb and game.facility.crawl:
+		_told_climb = true
+		climbing = Tuning.CRAWL_TIME
+
+## Small enough for the tunnels, or standing up again.
+func _fold(small: bool) -> void:
+	var cap := shape.shape as CapsuleShape3D
+	cap.radius = 0.30 if small else 0.35
+	cap.height = 0.75 if small else 1.7
+	shape.position.y = 0.45 if small else 0.85
+
+## Nothing is used in there. What is docked or frozen goes on without your hands.
+func _stow(dt: float) -> void:
+	firing = false
+	cranking = false
+	_tend_ice(dt, false)
+	lidar.tick(dt, false, false)
+	radar.tick(dt, false)
+
+## Said once, and only the first time you stand at one of the lids.
+func _mention_tools() -> void:
+	if told_tools or not Settings.tips or game.facility.crawl == null or crawling() or game.message_left > 0.0 or game.tips.at >= 0:
+		return
+	if game.facility.crawl.hatches.any(func(h: CrawlHatch) -> bool: return h.global_position.distance_to(global_position) < 1.8):
+		told_tools = true
+		game.say("NO ROOM FOR TOOLS DOWN THERE", 4.0)
+
+## The tunnels are full, and there is only what they have in them. The host decides in
+## the end: see Game.drown_player.
+func _drown(dt: float) -> void:
+	_begged = maxf(0.0, _begged - dt)
+	if not under() or game.god:
+		_surface()
+		air = minf(1.0, air + dt / Tuning.CRAWL_AIR_BACK)
+		return
+	if not _was_under:
+		_was_under = true
+		game.shared_sound("submerge", global_position, -6.0)
+	air = maxf(0.0, air - dt / Tuning.CRAWL_AIR)
+	if air <= 0.0 and _begged <= 0.0:
+		_begged = 0.5
+		game.report_drowned()
+
+## Out of the water, and everybody hears how badly it was needed.
+func _surface() -> void:
+	var was := _was_under or climbing > 0.0 and air < 1.0
+	_was_under = false
+	if not was or crawling() or air > 0.97:
+		return
+	game.shared_sound("gasp", global_position, -2.0)
+	if air < 0.75:
+		game.shared_sound("cough", global_position, -5.0)
+	make_noise(Tuning.NOISE_GASP)
+
 ## Hold it and you stand stock still, and the entity has to all but walk into you to find
 ## you. It takes what sprinting takes. In the run for the exit your heart will not have it.
 func _breathe(dt: float) -> void:
-	var wants := Input.is_action_pressed("breath") and not busy and not game.paused and not game.escaping
+	var wants := Input.is_action_pressed("breath") and not busy and not game.paused and not game.escaping and not under()
 	if not wants:
 		if holding:
 			holding = false
@@ -398,6 +616,8 @@ func strain() -> float:
 	return smoothstep(0.55, 0.0, stamina) if holding else 0.0
 
 func _move(dt: float) -> void:
+	if crawling() != (shape.position.y < 0.5): # put there by something other than a hatch
+		_fold(crawling())
 	var input := Vector2.ZERO
 	var still := Input.is_action_pressed("breath") and not game.escaping and (holding or _let_out and not winded and stamina >= Tuning.BREATH_LEAST)
 	if not busy and not still and not game.paused:
@@ -406,32 +626,68 @@ func _move(dt: float) -> void:
 	if game.escaping: # adrenaline: nothing tires you now
 		stamina = 1.0
 		winded = false
-	var sprinting := Input.is_action_pressed("sprint") and not crouching and not winded and input.length() > 0.1
+	var sprinting := Input.is_action_pressed("sprint") and not crouching and not crawling() and not winded and input.length() > 0.1
 	if sprinting:
 		stamina -= dt / Tuning.STAMINA_TIME
 		if stamina <= 0.0:
 			winded = true
 	elif not holding:
-		stamina = minf(1.0, stamina + dt / Tuning.STAMINA_TIME * Tuning.STAMINA_REGEN)
+		stamina = minf(1.0, stamina + dt / Tuning.STAMINA_TIME * Tuning.STAMINA_REGEN * lerpf(1.0, 0.2, tight()))
 		if stamina > 0.35:
 			winded = false
-	var speed := Tuning.CROUCH_SPEED if crouching else (Tuning.SPRINT_SPEED if sprinting else Tuning.WALK_SPEED)
+	var speed := _crawl_speed() if crawling() else Tuning.CROUCH_SPEED if crouching else (Tuning.SPRINT_SPEED if sprinting else Tuning.WALK_SPEED)
 	var wish := (global_basis * Vector3(input.x, 0, input.y)) * speed
-	velocity = velocity.move_toward(wish, Tuning.ACCEL * dt)
+	velocity = velocity.move_toward(wish, Tuning.ACCEL * (0.6 if crawling() else 1.0) * dt)
 	velocity.y = 0
 	var before := velocity
 	var from := global_position
 	move_and_slide()
-	global_position.y = 0.0
-	cam.position.y = lerpf(cam.position.y, 0.9 if crouching else 1.6, 10.0 * dt)
+	global_position.y = Crawlways.FLOOR if crawling() else 0.0
+	var moved := from.distance_to(global_position)
+	_sway(moved, dt)
 	for i in get_slide_collision_count():
 		var impact := -before.dot(get_slide_collision(i).get_normal())
 		if impact > (Tuning.BUMP_SPEED_CROUCHED if crouching else Tuning.BUMP_SPEED) and bump_cool <= 0.0:
 			bump_cool = 0.5
+			if crawling(): # a shoulder against the lining
+				game.shared_sound("thud", global_position, lerpf(-16.0, -5.0, minf(1.0, impact / Tuning.CRAWL_SPEED)))
+				make_noise(Tuning.NOISE_CRAWL_BUMP * minf(1.0, impact / Tuning.CRAWL_SPEED) * game.facility.crawl.splash())
+				continue
 			var strength := impact / Tuning.WALK_SPEED
 			game.shared_sound("thud" if crouching else "bump", global_position, lerpf(-16.0, -2.0, minf(1.0, strength)))
 			make_noise(maxf(Tuning.NOISE_SCRAPE, Tuning.NOISE_BUMP * strength))
-	_footsteps(from.distance_to(global_position), sprinting)
+	if crawling():
+		_crawl_along(moved)
+	else:
+		_footsteps(moved, sprinting)
+
+## They haul themselves along: every hand is a pull, and then a little less.
+func _crawl_speed() -> float:
+	return (Tuning.CRAWL_QUIET if crouching else Tuning.CRAWL_SPEED) * game.facility.crawl.drag() * (0.78 + 0.35 * absf(sin(_pull * PI)))
+
+## The head goes down and to the side with every hand.
+func _sway(moved: float, dt: float) -> void:
+	var to := Vector3(0, eyes(), 0)
+	var tilt := 0.0
+	_effort = lerpf(_effort, clampf(moved / maxf(dt, 0.001) / Tuning.CRAWL_SPEED, 0.0, 1.0) if crawling() else 0.0, 1.0 - exp(-6.0 * dt))
+	if crawling():
+		_pull = fposmod(_pull + moved / stride(), 1000.0)
+		var much := maxf(_effort, 0.5 * smoothstep(0.0, 0.25, _effort))
+		to += Vector3(0.045 * sin(_pull * PI), -0.055 * absf(sin(_pull * PI)), 0) * much
+		to.y += 0.006 * sin(game.run_time * 2.2) * (1.0 - much) # breathing
+		tilt = -0.030 * sin(_pull * PI) * much
+		cam.rotation.x = clampf(cam.rotation.x, -Tuning.CRAWL_LOOK.x, Tuning.CRAWL_LOOK.y)
+	cam.position = cam.position.lerp(to, minf(1.0, (18.0 if crawling() else 10.0) * dt))
+	lean = lerpf(lean, tilt, minf(1.0, 12.0 * dt))
+
+func _crawl_along(moved: float) -> void:
+	wet = false
+	step_dist += moved
+	if step_dist < stride():
+		return
+	step_dist = 0.0
+	Sfx.play(_crawl_sound(), -22.0 if crouching else -9.0 if game.facility.crawl.level > 0.04 else -12.0, randf_range(0.9, 1.1))
+	make_noise((Tuning.NOISE_CRAWL_QUIET if crouching else Tuning.NOISE_CRAWL) * game.facility.crawl.splash())
 
 ## A splash, or a slow slosh if you ease your feet in.
 func _water_sound() -> String:
@@ -458,19 +714,24 @@ func _footsteps(moved: float, sprinting: bool) -> void:
 
 ## Nearest usable thing roughly in front of the player, not through a wall.
 func find_interactable() -> Node3D:
+	if climbing > 0.0:
+		return null
 	var best: Node3D = null
-	var best_d := 2.4
+	var best_d := INF
 	var fwd := -global_basis.z
 	for n: Node3D in get_tree().get_nodes_in_group("interactable"):
 		var to := n.global_position - global_position
 		to.y = 0
 		var d := to.length()
-		if d >= best_d or (d > 0.6 and to.normalized().dot(fwd) < 0.5) or n.call("prompt") == "":
+		if Crawlways.inside(n.global_position) != crawling():
+			continue # a whole floor in between
+		var rank := d + (3.0 if n is CrawlHatch else 0.0) # anything else there comes first: you can turn away from it
+		if d >= 2.4 or rank >= best_d or (d > 0.6 and to.normalized().dot(fwd) < 0.5) or n.call("prompt") == "":
 			continue
-		var q := PhysicsRayQueryParameters3D.create(cam.global_position, n.global_position, 1)
+		var q := PhysicsRayQueryParameters3D.create(cam.global_position, n.global_position + (Vector3.UP * 0.3 if n is CrawlHatch else Vector3.ZERO), 1)
 		var hit := get_world_3d().direct_space_state.intersect_ray(q)
 		if hit and hit.collider != n:
 			continue
 		best = n
-		best_d = d
+		best_d = rank
 	return best

@@ -15,6 +15,10 @@ const FLOOR := -19.5
 ## How much that changes over a catwalk, where the floor is far below, and in a tunnel.
 const OVER_DEPTH := Vector2(1.5, -7.0)
 const IN_TUNNEL := Vector2(-1.0, -6.0)
+## In the maintenance tunnels it drums on the floor overhead, and the seams drip.
+const BELOW := Vector2(4.0, -30.0)
+const BELOW_HZ := 420.0
+const BELOW_DRIP := -24.0
 ## Heads dripping near by: a few, which move along with you.
 const DRIPS := 3
 const DRIP := -25.0
@@ -51,6 +55,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	Sfx.mask(0.0)
+	Sfx.muffle(Sfx.RAIN, 0.0, Sfx.CLEAR)
 	Sfx.rain_level(0.0)
 
 func _layer(id: String) -> AudioStreamPlayer:
@@ -87,11 +92,13 @@ func _process(dt: float) -> void:
 	var place := Vector2.ZERO
 	var ear := _ear()
 	var c := game.facility.cell_of(ear) if ear != Vector3.INF else Vector2i.ZERO
-	if game.facility.tunnels.has(c):
+	if Crawlways.inside(ear):
+		place = BELOW
+	elif game.facility.tunnels.has(c):
 		place = IN_TUNNEL
 	elif game.facility.is_catwalk(game.facility.kind_at(c)):
 		place = OVER_DEPTH
-	_place = _place.move_toward(place, dt * 9.0)
+	_place = _place.move_toward(place, dt * (60.0 if place == BELOW or _place.y < OVER_DEPTH.y else 9.0))
 	var dip := 0.0
 	if game.kill_clock >= 0.0:
 		dip = KILLED
@@ -112,25 +119,42 @@ func _apply() -> void:
 	var settled := SETTLED * smoothstep(SETTLE.x, SETTLE.y, game.facility.alarm_for if game.escaping else game.rain_age)
 	var hush := 1.0 - maxf(maxf(game.quiet, game.stillness), game.held_breath)
 	Sfx.rain_level(level * hush * db_to_linear(settled + _dip))
-	Sfx.mask(MASK * level)
+	var below := Sfx.tube.below if Sfx.tube else 0.0
+	Sfx.muffle(Sfx.RAIN, 0.0, Sfx.CLEAR * pow(BELOW_HZ / Sfx.CLEAR, below))
+	Sfx.mask(MASK * level * (1.0 - below))
 
 ## Fades out where it is, and in again somewhere else near you.
 func _drip(i: int, ear: Vector3, dt: float) -> void:
 	var d := _drips[i]
 	_left[i] -= dt
-	var far := not d.playing or ear == Vector3.INF or d.global_position.distance_to(ear) > DRIP_FAR
+	var far := not d.playing or ear == Vector3.INF or d.global_position.distance_to(ear) > DRIP_FAR or Crawlways.inside(d.global_position) != Crawlways.inside(ear)
 	var on := not far and _left[i] > 0.0
 	_loud[i] = move_toward(_loud[i], 1.0 if on else 0.0, dt / DRIP_FADE)
-	d.volume_db = linear_to_db(maxf(_loud[i], 0.0001)) + DRIP
+	d.volume_db = linear_to_db(maxf(_loud[i] * (level if d.bus != Sfx.RAIN else 1.0), 0.0001)) + DRIP + (Sfx.tube.room if Sfx.tube else 0.0)
 	if on or _loud[i] > 0.0:
 		return
 	var fac := game.facility
+	if Crawlways.inside(ear):
+		var near: Array = fac.crawl.bore.keys().filter(func(b: Vector2i) -> bool: return Crawlways.foot(b).distance_to(ear) < DRIP_FAR - 3.0) if fac.crawl else []
+		if near.is_empty() or fac.crawl.flooded():
+			d.stop()
+			return
+		d.bus = Sfx.bus("rain_drip") + "~"
+		d.max_db = BELOW_DRIP # you crawl right past them
+		_start_drip(i, Crawlways.foot(near[_dice.randi_range(0, near.size() - 1)]) + Vector3(_dice.randf_range(-0.5, 0.5), 0.8, _dice.randf_range(-0.5, 0.5)))
+		return
 	var c := fac.cell_of(ear) if ear != Vector3.INF else Vector2i.ZERO
 	c += Vector2i(_dice.randi_range(-2, 2), _dice.randi_range(-2, 2))
 	if ear == Vector3.INF or not fac.room_of.has(c) or fac.tunnels.has(c) or fac.dead_air(fac.cell_pos(c)) or fac.is_catwalk(fac.kind_at(c)):
 		d.stop() # not here: another try in a moment
 		return
-	d.global_position = fac.cell_pos(c) + Vector3(_dice.randf_range(-1.2, 1.2), 0.1, _dice.randf_range(-1.2, 1.2))
+	d.bus = Sfx.RAIN
+	d.max_db = 3.0
+	_start_drip(i, fac.cell_pos(c) + Vector3(_dice.randf_range(-1.2, 1.2), 0.1, _dice.randf_range(-1.2, 1.2)))
+
+func _start_drip(i: int, at: Vector3) -> void:
+	var d := _drips[i]
+	d.global_position = at
 	_left[i] = _dice.randf_range(DRIP_TIME.x, DRIP_TIME.y)
 	d.pitch_scale = _dice.randf_range(0.9, 1.1)
 	d.play(_dice.randf() * 10.0)

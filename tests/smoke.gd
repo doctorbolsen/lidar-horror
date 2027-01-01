@@ -410,11 +410,20 @@ func _maps() -> void:
 			print("  bad map: connected %s, offices %s" % [connected, offices])
 		if i < 12:
 			for n: Node3D in get_tree().get_nodes_in_group("interactable"):
-				if n is BlastDoor or n is CloneLab.Intake: # which has nothing to offer when alone; see part_cloning.gd
+				if n is BlastDoor or n is CloneLab.Intake or n is CrawlHatch: # no use alone (see part_cloning.gd), or underfoot (part_crawlways.gd)
 					continue
 				g.player.global_position = f.cell_pos(f.cell_of(n.global_position))
 				g.player.look_at(Vector3(n.global_position.x, 0, n.global_position.z))
 				await frames(1)
+				if n is CrawlHatch and n.below: # its own floor
+					g.player.global_position = n.global_position
+					g.player.cam.position.y = g.player.eyes()
+				else:
+					g.player.cam.position.y = 1.6
+				if n is CrawlHatch: # anything else in view comes first, but you can turn away from it
+					for turn in 8:
+						if g.player.find_interactable() != n:
+							g.player.rotation.y += TAU / 8
 				if g.player.find_interactable() != n:
 					ok = false
 					print("  cannot reach ", n)

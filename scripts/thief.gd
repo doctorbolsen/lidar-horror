@@ -12,6 +12,7 @@ const SLOUCH: Array[float] = [0.25, 0.10, 0.15, 0.19]
 const LEFT_REST: Array[Vector3] = [Vector3(-0.115, 1.03, -0.165), Vector3(-0.125, 1.30, -0.185), Vector3.ZERO, Vector3(-0.13, 1.27, -0.20)] ## a hand in the pouch, or on a strap
 const ANKLE := 0.085
 const HIP := 0.915
+const CRAWL_REACH := 0.42 ## metres a hand or a knee goes, from where it lifts to where it lands
 
 const EMPTY := 7 ## in place of a tool: nothing in their hands
 # What Player.hands packs together
@@ -21,6 +22,7 @@ const USING := 4
 const BUSY := 8 ## at a panel
 const TOOL := 16 ## times the tool, which is under 8
 const HOLDING := 128 ## their breath
+const CLIMBING := 256 ## through a hatch of the maintenance tunnels
 
 var who: Player
 var number := 0 ## 0 to 3
@@ -33,6 +35,7 @@ var phase := 0.0 ## walking cycles, two steps each
 var velocity := Vector3.ZERO ## smoothed, in metres per second
 var crouch := 0.0
 var run := 0.0
+var crawl := 0.0 ## 1 on hands and knees, in the maintenance tunnels
 var moving := 0.0
 var using := 0.0
 var cranking := 0.0
@@ -119,6 +122,12 @@ func caught() -> void:
 	visible = not who.local # you see your own end from the inside
 	_carry(EMPTY)
 
+## The water has brought them up by a hatch, where they lie as if they had for a while.
+func washed_up() -> void:
+	caught()
+	_let_fall(-who.global_basis.z, 0.55)
+	held_for = 1.0
+
 ## Somebody has picked them up: there is a stain, and nothing else.
 func taken() -> void:
 	hold = Hold.GONE
@@ -178,8 +187,10 @@ func _follow(dt: float) -> void:
 	_was = at
 	_was_yaw = yaw
 	var speed := velocity.length()
-	crouch = move_toward(crouch, 1.0 if who.crouching else 0.0, dt * 4.5)
-	run = lerpf(run, smoothstep(Tuning.WALK_SPEED + 0.4, Tuning.SPRINT_SPEED - 0.4, speed), 1.0 - exp(-8.0 * dt))
+	crawl = 1.0 if who.crawling() else 0.0 # a hatch lies in between: nobody sees them go down on their knees
+	who.body_mesh.position.y = -who.sunk()
+	crouch = move_toward(crouch, 1.0 if who.crouching and crawl == 0.0 else 0.0, dt * 4.5) * (1.0 - crawl)
+	run = lerpf(run, smoothstep(Tuning.WALK_SPEED + 0.4, Tuning.SPRINT_SPEED - 0.4, speed), 1.0 - exp(-8.0 * dt)) * (1.0 - crawl)
 	var shuffle := smoothstep(0.8, 2.5, turning) * (1.0 - smoothstep(0.1, 0.6, speed))
 	moving = lerpf(moving, maxf(smoothstep(0.12, 0.9, speed), shuffle * 0.45), 1.0 - exp(-10.0 * dt))
 	phase = fposmod(phase + (speed / _cycle() + shuffle * 1.1) * dt, 1000.0)
@@ -198,12 +209,16 @@ func _tool_wanted() -> int:
 	var intro := who.game.intro
 	if intro and intro.clock < Intro.LIFT + number * 0.35: # they have not picked theirs up yet
 		return EMPTY
+	if who.crawling() or who.climbing > 0.0: # both hands on the floor, or on the ladder
+		return EMPTY
 	if who.busy or who.tool == Player.Tool.LIDAR and who.has_method("has_lidar") and not who.call("has_lidar"): # it may be in its cradle
 		return EMPTY
 	return who.tool
 
 ## Metres covered in one cycle of both feet.
 func _cycle() -> float:
+	if crawl > 0.0:
+		return who.stride() * 2.0
 	return lerpf(lerpf(1.42, 2.45, run), 0.98, crouch)
 
 # --- The pose ---
@@ -247,6 +262,9 @@ func _pose() -> void:
 	elif lying > 0.0: # face down
 		hips = hips.lerp(Vector3(0, 0.165, 0), lying)
 		hip_turn = Basis(hip_turn.get_rotation_quaternion().slerp(Quaternion.from_euler(Vector3(-1.50, 0.0, 0.10)), lying))
+	elif crawl > 0.0: # level, and swinging from knee to knee
+		hips = Vector3(0.030 * sin(wave) * moving, 0.475 + 0.015 * bob * moving, 0.27)
+		hip_turn = Basis(Vector3.UP, 0.12 * sin(wave) * moving) * Basis(Vector3.BACK, -0.07 * sin(wave) * moving) * Basis(Vector3.RIGHT, -1.30)
 	skel.set_bone_pose_position(bone.hips, hips)
 	_p[bone.hips] = hips
 	_aim("hips", hip_turn)
@@ -258,6 +276,9 @@ func _pose() -> void:
 	elif lying > 0.0:
 		_aim("spine", Basis(Vector3.RIGHT, lerpf(-lean, -1.55, lying)) * Basis(Vector3.BACK, 0.06 * lying))
 		_aim("chest", Basis(Vector3.RIGHT, lerpf(-lean, -1.62, lying)) * Basis(Vector3.BACK, 0.14 * lying))
+	elif crawl > 0.0:
+		_aim("spine", Basis(Vector3.UP, -0.05 * sin(wave) * moving) * Basis(Vector3.RIGHT, -1.52))
+		_aim("chest", Basis(Vector3.UP, -0.10 * sin(wave) * moving) * Basis(Vector3.BACK, 0.06 * sin(wave) * moving) * Basis(Vector3.RIGHT, -1.42 + 0.015 * breath))
 	else:
 		_aim("spine", Basis(Vector3.UP, twist * 0.4) * Basis(Vector3.BACK, side * 0.6 - 0.03 * shift) * Basis(Vector3.RIGHT, -lean * 0.75 + look * 0.10))
 		_aim("chest", Basis(Vector3.UP, twist + gaze * 0.12) * Basis(Vector3.BACK, side - 0.05 * shift) * Basis(Vector3.RIGHT, -lean * 1.15 + look * 0.20 + breath * 0.012))
@@ -271,6 +292,9 @@ func _pose() -> void:
 	elif lying > 0.0:
 		_aim("neck", Basis(Vector3.RIGHT, lerpf(-0.2, -1.50, lying)))
 		_aim("head", Basis(Quaternion.IDENTITY.slerp(Quaternion(Vector3.UP, 1.0) * Quaternion(Vector3.RIGHT, -1.50), lying)))
+	elif crawl > 0.0: # up as far as it goes, to see where they are going
+		_aim("neck", Basis(Vector3.UP, gaze * 0.3) * Basis(Vector3.RIGHT, -0.95 + look * 0.2))
+		_aim("head", Basis(Vector3.UP, gaze * 0.7) * Basis(Vector3.BACK, 0.05 * sin(wave) * moving) * Basis(Vector3.RIGHT, -0.30 + look * 0.6 + 0.02 * breath))
 	else:
 		var poke := -(lean * 0.55 + 0.10)
 		_aim("neck", Basis(Vector3.UP, gaze * 0.45) * Basis(Vector3.RIGHT, poke + look * 0.45))
@@ -316,6 +340,12 @@ func _legs(ahead: Vector3, wave: float, shift: float, lying: float) -> void:
 			foot = foot.lerp(flat, lying)
 			toes = Basis(toes.get_rotation_quaternion().slerp(Quaternion(Vector3.UP, -s * 0.5) * Quaternion(Vector3.RIGHT, -1.45), lying))
 			knee = knee.lerp(Vector3(s * 0.9, -0.35, -0.2), lying)
+		elif crawl > 0.0: # on their knees, the feet dragging after
+			var along_it := CRAWL_REACH * (0.5 - p / 0.6 if p < 0.6 else lerpf(-0.5, 0.5, smoothstep(0.0, 1.0, (p - 0.6) / 0.4))) * moving
+			var up := 0.035 * (sin(PI * (p - 0.6) / 0.4) if p >= 0.6 else 0.0) * moving
+			foot = Vector3(s * 0.13, 0.095 + up, _p[bone.hips].z + 0.37) + ahead * along_it
+			toes = Basis(Vector3.UP, -s * 0.12) * Basis(Vector3.RIGHT, -2.75)
+			knee = Vector3(s * 0.12, -0.75, -0.75)
 		_limb("thigh" + n, "shin" + n, "foot" + n, foot, knee, Vector3.FORWARD)
 		_aim("foot" + n, toes)
 		# Coat tails go back with the leg, but hang when it comes forward
@@ -350,6 +380,17 @@ func _arms(wave: float, look: float, breath: float, lying: float) -> void:
 		hand.L = (hand.L as Vector3).lerp(_p[chest] + _b[chest] * (rest - skel.get_bone_global_rest(chest).origin), share)
 	if tool_shown != EMPTY and hold == Hold.FREE:
 		_tool_hands(middle, facing, ready, wave, hand, turn, firm)
+	elif crawl > 0.0 and hold == Hold.FREE: # flat on the floor, one after the other, each with the other knee
+		var front := Vector3(velocity.x, 0, velocity.z).normalized() if velocity.length() > 0.3 else Vector3.FORWARD
+		for n: String in ["R", "L"]:
+			var s := 1.0 if n == "R" else -1.0
+			var p := fposmod(phase + (0.5 if s > 0.0 else 0.0), 1.0)
+			var along := CRAWL_REACH * (0.5 - p / 0.6 if p < 0.6 else lerpf(-0.5, 0.5, smoothstep(0.0, 1.0, (p - 0.6) / 0.4))) * moving
+			var up := 0.07 * (sin(PI * (p - 0.6) / 0.4) if p >= 0.6 else 0.0) * moving
+			var from: Vector3 = _p[bone["uparm" + n]]
+			hand[n] = Vector3(s * 0.19, 0.045 + up, from.z - 0.06 - s * 0.03 * (1.0 - moving)) + front * along
+			turn[n] = Basis(Vector3.UP, Vector3.LEFT, Vector3.BACK) if s > 0.0 else Basis(Vector3.DOWN, Vector3.RIGHT, Vector3.BACK)
+			firm[n] = 1.0
 	elif working > 0.0 and hold == Hold.FREE:
 		for n: String in ["R", "L"]:
 			var s := 1.0 if n == "R" else -1.0
@@ -481,7 +522,12 @@ func _hang(dt: float) -> void:
 		return
 	if held_for < 0.05:
 		return
-	_let_fall((who.global_position - m.global_position) * Vector3(1, 0, 1), Tuning.KILL_SLAM - 0.05)
+	var away := (who.global_position - m.global_position) * Vector3(1, 0, 1)
+	m.body.kill_lie = KillScene.LIE
+	if Crawlways.inside(who.global_position): # no room but along the tunnel
+		away = KillScene.along(who.game.facility.crawl, who.global_position, m.global_position)
+		m.body.kill_lie = KillScene.lying(who.game.facility.crawl)
+	_let_fall(away, Tuning.KILL_SLAM - 0.05)
 	m.body.seize(_fall_to * Vector3(0, 0, -0.55), who.game.hunted < Tuning.KILL_HUNTED, m.body.kill_side)
 	Sfx.play_at("kill_slam", who.game.world, _fall_to.origin + Vector3.UP * 0.3, 2.0, 45.0)
 	var t := create_tween()
@@ -496,7 +542,7 @@ func _let_fall(away: Vector3, over: float) -> void:
 	limp = 0.0
 	visible = true
 	var space := get_world_3d().direct_space_state
-	var at := who.global_position * Vector3(1, 0, 1)
+	var at := who.game.floor_under(who.global_position)
 	var first := atan2(-away.x, -away.z) # the head end goes first
 	var facing := first
 	var best := -1.0
@@ -506,7 +552,7 @@ func _let_fall(away: Vector3, over: float) -> void:
 		var room := 9.0
 		for end: float in [1.15, -1.0]:
 			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.3, at + Vector3.UP * 0.3 + way * end, 1))
-			room = minf(room, at.distance_to(hit.position * Vector3(1, 0, 1)) - absf(end) if hit else 0.0)
+			room = minf(room, ((hit.position - at) * Vector3(1, 0, 1)).length() - absf(end) if hit else 0.0)
 		if room > best + 0.05 or best < 0.0 and i == 0:
 			best = room
 			facing = yaw

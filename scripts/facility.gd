@@ -89,6 +89,7 @@ var tracker_spot := Vector3.ZERO ## where the tracker lies in the entity's chamb
 var deck_way := Vector2i.ZERO ## from the chamber towards its observation deck
 var windows := {} ## edges with a window in them, instead of a whole wall
 var clone_lab: CloneLab ## the cloning chamber; none on the first tutorial map
+var crawl: Crawlways ## the maintenance tunnels under it all; none on the tutorial maps
 var ranging: Ranging ## the lidar test room; none on the first tutorial map
 var breach := Vector2i.ZERO ## the cell of the chamber whose ceiling was broken through once, and plated over
 var surging := false ## the emergency lighting is being overloaded
@@ -114,6 +115,9 @@ func build() -> void:
 		_choose_blast_doors()
 		_choose_tunnels()
 	_build_astar()
+	if not tutorial:
+		crawl = Crawlways.new()
+		crawl.plan(self)
 	var after := randi() # some engine nodes draw random numbers too, but only with a real screen
 	_build_geometry()
 	seed(after)
@@ -136,6 +140,10 @@ func build() -> void:
 	if rules.sprinklers and not tutorial:
 		Deluge.fit_heads(self)
 	_place_red_lights()
+	if crawl:
+		add_child(crawl)
+		crawl.build(self)
+		crawl.dress()
 	mirror.facility = self
 	add_child(mirror)
 	puddle_mat.set_shader_parameter("mirror_tex", mirror.get_texture())
@@ -255,7 +263,7 @@ func kind_at(c: Vector2i) -> int:
 	return rooms[i].kind if i >= 0 else -1
 
 func on_catwalk(p: Vector3) -> bool:
-	return is_catwalk(kind_at(cell_of(p)))
+	return not Crawlways.inside(p) and is_catwalk(kind_at(cell_of(p)))
 
 func is_catwalk(kind: int) -> bool:
 	return kind == Kind.SHAFT or kind == Kind.GENERATOR
@@ -269,18 +277,22 @@ func is_lit(_p: Vector3) -> bool:
 	return lights_on
 
 func in_office(p: Vector3) -> bool:
+	if Crawlways.inside(p):
+		return false
 	var i: int = room_of.get(cell_of(p), -1)
 	return i >= 0 and rooms[i].kind == Kind.SECURITY
 
 ## The echo test chamber: no sound gets in, out or across it.
 func dead_air(p: Vector3) -> bool:
-	return kind_at(cell_of(p)) == Kind.ANECHOIC
+	return not Crawlways.inside(p) and kind_at(cell_of(p)) == Kind.ANECHOIC
 
 ## Is this point under water, where a lidar beam is lost?
 func swallowed(p: Vector3) -> bool:
 	return p.y < 0.05 and in_puddle(p)
 
 func in_puddle(p: Vector3) -> bool:
+	if Crawlways.inside(p):
+		return false # the water down there is another matter: see Crawlways
 	for d in puddles:
 		if Vector2(p.x - d.x, p.z - d.y).length() < d.z:
 			return true
@@ -896,7 +908,7 @@ func _build_geometry() -> void:
 	add_child(body)
 	# Floor and ceiling in strips, with holes where a room goes deeper or higher.
 	for y in GH:
-		_strips(body, y, -0.1, floor_mat, func(c: Vector2i) -> bool: return is_catwalk(_space(c)))
+		_strips(body, y, -0.1, floor_mat, func(c: Vector2i) -> bool: return is_catwalk(_space(c)) or crawl != null and crawl.mouth(c))
 		_strips(body, y, WALL_H + 0.1, panel_mat, func(c: Vector2i) -> bool: return _space(c) == Kind.GENERATOR or c == breach)
 	var open_air: Array[Vector2i] = []
 	for c: Vector2i in voids:

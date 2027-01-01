@@ -78,7 +78,12 @@ var kill_slow := false ## it takes its time: see KillScene
 var kill_way := KillScene.Way.BACK
 var kill_side := 1.0
 var kill_aim := Vector3.UP ## the way to its face
+var kill_bore := false ## it is in the maintenance tunnels, where there is no room to be thrown
+var kill_away := Vector3.FORWARD ## from it to you
+var kill_last := KillScene.Way.FACE ## how it was in there the last time
 var kill_spot := Vector3() ## the floor where your head ends up
+var drown_clock := -1.0 ## seconds since your lungs gave out in the tunnels; below 0 if they did not
+var drown_from := Transform3D()
 var hunted := 0.0 ## seconds it has been after somebody, fading once it is not
 var held_breath := 0.0 ## 1 while it has you: every other sound is gone
 # Cheats, for testing. Solo or host only.
@@ -349,6 +354,8 @@ func _clear_world() -> void:
 	raining = false
 	rain_age = 0.0
 	hush = 0.0
+	dry = 0.0
+	drown_clock = -1.0
 	remains = {}
 	carried = {}
 	in_tank = 0
@@ -416,6 +423,7 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1)
 	var rain := RainSound.new()
 	rain.game = self
 	world.add_child(rain)
+	world.add_child(CrawlSound.new(self))
 	panels_left = facility.panels.size()
 	cues = Cues.new()
 	cues.game = self
@@ -574,6 +582,8 @@ func _process(dt: float) -> void:
 		_walk_away(dt)
 	if kill_clock >= 0.0:
 		_play_kill(dt)
+	if drown_clock >= 0.0:
+		_play_drown(dt)
 	if state != State.PLAY or still():
 		return
 	run_time += dt
@@ -586,15 +596,24 @@ func _process(dt: float) -> void:
 		rain_age += dt
 		if facility.deluge:
 			facility.deluge.grow(rain_age)
+		if facility.crawl:
+			dry += dt if hush > 0.0 else 0.0
+			facility.crawl.fill(rain_age - dry)
+			if multiplayer.is_server():
+				_float_up()
 	_run_hush(dt)
 	_warn_of_threat()
 	if not player.alive or player.escaped:
 		_spectate(dt)
 		return
 	# Your own heartbeat, once the entity is nearly on top of you.
-	var d := player.global_position.distance_to(monster.global_position)
+	var d := apart(player.global_position)
 	heartbeat -= dt
-	if in_dead_air(): # your own blood, however near or far it is
+	if player.under(): # faster and faster, and then it tires
+		if heartbeat <= 0.0:
+			heartbeat = lerpf(0.42, 1.0, player.air) if player.air > 0.2 else lerpf(1.1, 0.42, player.air / 0.2)
+			Sfx.play("heart", lerpf(-6.0, -15.0, player.air), 0.85)
+	elif in_dead_air(): # your own blood, however near or far it is
 		if not deaf: # the sound goes out of the world, and your ears ring
 			deaf = true
 			Sfx.play("ringing", -16.0)
@@ -625,6 +644,18 @@ func _warn_of_threat() -> void:
 	learned = now
 	cues.worse(now)
 
+## How far off the entity is from here, as far as anybody can feel it. Through nine metres
+## of earth nobody can.
+func apart(p: Vector3) -> float:
+	var it := monster.global_position
+	return p.distance_to(it) if Crawlways.inside(p) == Crawlways.inside(it) else FAR
+
+const FAR := 999.0
+
+## Whoever's eyes you look through.
+func _seeing() -> Player:
+	return watched if watched and is_instance_valid(watched) else player
+
 func in_dead_air() -> bool:
 	return state == State.PLAY and player.alive and not player.escaped and facility.dead_air(player.global_position)
 
@@ -641,8 +672,11 @@ func _spectate(dt: float) -> void:
 		_come_to(dt)
 		return
 	dead_for += dt
-	if dead_for < (1.0 if player.escaped else Tuning.KILL_TIME + 0.6):
+	if dead_for < (1.0 if player.escaped else dying_for()):
 		return
+	if drown_clock >= 0.0:
+		drown_clock = -1.0
+		dread = 0.0
 	if kill_clock >= 0.0: # your own death is over: wash the blood out of your eyes
 		kill_clock = -1.0
 		dread = 0.0
@@ -658,6 +692,8 @@ func _spectate(dt: float) -> void:
 			return # a moment to take in what happened to them
 		watch(left[0])
 	var cam := player.cam
+	if cam.global_position.distance_to(watched.cam.global_position) > 4.0: # they have gone through a hatch
+		cam.global_transform = watched.cam.global_transform
 	cam.global_transform = cam.global_transform.interpolate_with(watched.cam.global_transform, 1.0 - exp(-22.0 * dt))
 
 ## Look through somebody's eyes, and at what their lidar has drawn.
@@ -718,7 +754,7 @@ func _physics_process(_dt: float) -> void:
 	if player.alive and not player.escaped:
 		_player_moved.rpc(player.global_position, player.rotation.y, player.cam.rotation.x, player.hands())
 	if multiplayer.is_server():
-		_monster_moved.rpc(monster.global_position, monster.rotation.y, monster.state, monster.surface, monster.body.wants_up, monster.leap)
+		_monster_moved.rpc(monster.global_position, monster.rotation.y, monster.state, monster.surface, monster.body.wants_up, monster.leap, monster.burrow.stage, monster.burrow.t)
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
 func _player_moved(pos: Vector3, yaw: float, pitch: float, how: int) -> void:
@@ -730,7 +766,7 @@ func _player_moved(pos: Vector3, yaw: float, pitch: float, how: int) -> void:
 		p.set_hands(how)
 
 @rpc("authority", "call_remote", "unreliable_ordered")
-func _monster_moved(pos: Vector3, yaw: float, s: int, surface: int, rears: bool, leap: float) -> void:
+func _monster_moved(pos: Vector3, yaw: float, s: int, surface: int, rears: bool, leap: float, burrowing: int, through: float) -> void:
 	if world:
 		monster.net_pos = pos
 		monster.net_yaw = yaw
@@ -738,6 +774,7 @@ func _monster_moved(pos: Vector3, yaw: float, s: int, surface: int, rears: bool,
 		monster.surface = clampi(surface, 0, 3)
 		monster.body.wants_up = rears
 		monster.leap = leap
+		monster.burrow.sync(burrowing, through)
 
 # --- Sound and noise ---
 
@@ -836,6 +873,8 @@ func _coolant_burst(at: Vector3) -> void:
 
 ## Is there freezing gas where this is?
 func is_cold(p: Vector3) -> bool:
+	if Crawlways.inside(p):
+		return false
 	return cold != null and cold.here(p)
 
 # --- Airlocks ---
@@ -891,7 +930,7 @@ func ping_team() -> void:
 	make_ping_noise()
 	for p in living():
 		if p != player:
-			player.radar.mark(p.global_position + Vector3.UP * 1.2, Tuning.PINGER_DOT_LIFE, Color(0.45, 0.7, 1.0), "Player %d" % p.number)
+			player.radar.mark(p.global_position + Vector3.UP * (0.5 if p.crawling() else 1.2), Tuning.PINGER_DOT_LIFE, Color(0.45, 0.7, 1.0), "Player %d" % p.number)
 	for id: int in remains: # theirs still answers. Whoever is being carried is where the carrier is
 		player.radar.mark(remains[id].global_position, Tuning.PINGER_DOT_LIFE, Color(0.72, 0.68, 0.58), "Player %d, remains" % players[id].number)
 		shared_sound("chirp", remains[id].global_position, -10.0)
@@ -1052,7 +1091,7 @@ func move_door(index: int, closed: bool) -> bool:
 		var near: Array[Node3D] = [monster]
 		near.append_array(living())
 		for n in near:
-			if Vector2(n.global_position.x - d.global_position.x, n.global_position.z - d.global_position.z).length() < 1.3:
+			if not Crawlways.inside(n.global_position) and Vector2(n.global_position.x - d.global_position.x, n.global_position.z - d.global_position.z).length() < 1.3:
 				return false
 	_door_moved.rpc(index, closed)
 	NoiseBus.emit_noise(d.global_position, Tuning.NOISE_DOOR)
@@ -1167,7 +1206,7 @@ func _run_tracker(dt: float) -> void:
 ## Host only: somebody is out of the run, and what they carried is not.
 func _lose_tracker(p: Player) -> void:
 	if state == State.PLAY and tracker_holder == p.peer_id:
-		_tracker_dropped.rpc(p.global_position * Vector3(1, 0, 1))
+		_tracker_dropped.rpc(left_at(p.global_position))
 
 @rpc("authority", "call_local", "reliable")
 func _tracker_dropped(pos: Vector3) -> void:
@@ -1319,7 +1358,7 @@ func _lay_remains(id: int, pos: Vector3, bagged: bool) -> void:
 	r.bagged = bagged
 	remains[id] = r
 	world.add_child(r)
-	r.position = pos * Vector3(1, 0, 1) + Vector3.UP * Remains.UP
+	r.position = floor_under(pos) + Vector3.UP * Remains.UP
 	r.rotation.y = pos.x * 7.0
 
 func request_remains(id: int) -> void:
@@ -1340,15 +1379,16 @@ func take_remains(p: Player, id: int) -> void:
 func _drop_remains(p: Player) -> void:
 	if state != State.PLAY or not carried.has(p.peer_id):
 		return
-	var from := (facility.cell_pos(facility.exit_cell) if p.escaped else p.global_position) * Vector3(1, 0, 1)
-	var pos := from
+	_remains_dropped.rpc(p.peer_id, beside(left_at(facility.cell_pos(facility.exit_cell) if p.escaped else p.global_position), p.global_rotation.y))
+
+## Room on the floor next to this spot.
+func beside(from: Vector3, yaw: float) -> Vector3:
 	var space := get_world_3d().direct_space_state
 	for i in 8: # beside their own body, not under it
-		var way := Vector3.RIGHT.rotated(Vector3.UP, p.global_rotation.y + i * TAU / 8.0)
+		var way := Vector3.RIGHT.rotated(Vector3.UP, yaw + i * TAU / 8.0)
 		if space.intersect_ray(PhysicsRayQueryParameters3D.create(from + Vector3.UP * 0.3, from + Vector3.UP * 0.3 + way * 1.2, 1)).is_empty():
-			pos = from + way * 0.8
-			break
-	_remains_dropped.rpc(p.peer_id, pos)
+			return from + way * 0.8
+	return from
 
 @rpc("authority", "call_local", "reliable")
 func _remains_taken(id: int, by: int) -> void:
@@ -1357,7 +1397,7 @@ func _remains_taken(id: int, by: int) -> void:
 	if r == null or p == null:
 		return
 	if not r.bagged:
-		var at := r.global_position * Vector3(1, 0, 1)
+		var at := floor_under(r.global_position)
 		facility._flat(at + Vector3.UP * 0.006, 0.8, Remains.stain())
 		_forget_dots(AABB(at + Vector3(-1.1, 0.03, -1.1), Vector3(2.2, 0.5, 2.2)))
 		p.thief.taken()
@@ -1461,6 +1501,7 @@ func _own_eyes() -> void:
 	lost_sight = 0.0
 	dead_for = 0.0
 	kill_clock = -1.0
+	drown_clock = -1.0
 	if is_instance_valid(kill_lamp):
 		kill_lamp.queue_free()
 	dread = 0.0
@@ -1524,7 +1565,7 @@ func _lay_old_body() -> void:
 	old.number = player.number
 	old.local = false
 	old.alive = false
-	old.position = player.global_position * Vector3(1, 0, 1)
+	old.position = left_at(player.global_position)
 	old.rotation.y = player.global_rotation.y
 	world.add_child(old)
 	old.remove_from_group("radar_contact")
@@ -1535,7 +1576,7 @@ func _lay_old_body() -> void:
 ## It has lost interest in what it killed. If that was close to the tank it has gone.
 func _lead_away() -> void:
 	var tank := facility.to_global(facility.clone_lab.out_spot)
-	if facility.path_distance(monster.global_position, tank) < Tuning.WAKE_DISTANCE:
+	if Crawlways.inside(monster.global_position) or facility.path_distance(monster.global_position, tank) < Tuning.WAKE_DISTANCE:
 		var best := -1.0
 		for i in 16:
 			var c := facility.cell_pos(facility.random_cell())
@@ -1607,6 +1648,7 @@ func _empty_tank() -> void:
 
 func catch_player(p: Player) -> void:
 	if (god or tutorial) and p == player:
+		p.stop_climbing()
 		_grab() # the whole scene, but you walk away from it
 		return
 	_lose_tracker(p)
@@ -1631,6 +1673,128 @@ func _player_caught(id: int) -> void:
 	dead_for = 0.0
 	_grab()
 
+# --- Drowning ---
+# In the tunnels, once they are full to the roof: see Crawlways and Player._drown. No
+# entity, no scream. The host has the last word, as with everything that ends somebody.
+
+var dry := 0.0 ## seconds of rain_age in which the pipes had run dry, during the hush
+
+## Somebody goes through this hatch, or the entity does, `hard`: its lid moves for everybody.
+## From any computer. Only for the eye: whoever calls it plays the sound.
+func swing_hatch(index: int, hard: bool) -> void:
+	_hatch_swings.rpc(index, hard)
+
+@rpc("any_peer", "call_local", "reliable")
+func _hatch_swings(index: int, hard: bool) -> void:
+	if world and facility.crawl and index >= 0 and index < facility.crawl.hatches.size():
+		facility.crawl.hatches[index].swing(hard)
+
+## The local player has nothing left to breathe.
+func report_drowned() -> void:
+	_drowned_wanted.rpc_id(1)
+
+@rpc("any_peer", "call_local", "reliable")
+func _drowned_wanted() -> void:
+	var p: Player = players.get(multiplayer.get_remote_sender_id())
+	# The guests' water may be a moment ahead of the host's
+	if state == State.PLAY and p in living() and p.crawling() and facility.crawl.level > 0.97:
+		drown_player(p)
+
+## Host only.
+func drown_player(p: Player) -> void:
+	if god and p == player:
+		return
+	_lose_tracker(p)
+	_empty_dock(p)
+	_drop_remains(p)
+	var out := ashore(p.global_position)
+	_player_drowned.rpc(p.peer_id, out)
+	_check_over()
+
+## By the hatch nearest to somebody in the tunnels, up in the building.
+func ashore(p: Vector3) -> Vector3:
+	var ladder := facility.crawl.nearest(p)
+	var lid := ladder.other() if ladder else facility.crawl.hatches[0]
+	return beside(floor_under(lid.global_position), p.x)
+
+## The floor below this point: the building's, or the tunnels'.
+func floor_under(p: Vector3) -> Vector3:
+	return Vector3(p.x, Crawlways.FLOOR if Crawlways.inside(p) else 0.0, p.z)
+
+## And where something dropped there ends up: the water brings up whatever it finds.
+func left_at(p: Vector3) -> Vector3:
+	return ashore(p) if Crawlways.inside(p) and facility.crawl.flooded() else floor_under(p)
+
+@rpc("authority", "call_local", "reliable")
+func _player_drowned(id: int, out: Vector3) -> void:
+	var p: Player = players.get(id)
+	if p == null or not p.alive:
+		return
+	record.gone(p, false, run_time, true)
+	p.alive = false
+	if p == player:
+		drown_clock = 0.0
+		drown_from = p.cam.global_transform
+		dead_for = 0.0
+		Sfx.play("drown", -3.0)
+	else:
+		Sfx.play_at("drown", world, p.global_position, -8.0, 14.0)
+		say("PLAYER %d DOWN" % p.number)
+	if co_op(): # alone, your body comes up if there is a second life: see _lay_old_body
+		p.global_position = out
+		p.net_pos = out
+		p.remove_from_play(true)
+		if facility.clone_lab:
+			_lay_remains(id, out, false)
+	else:
+		p.remove_from_play(true)
+
+## Host only. Once the tunnels are full, what was left in them comes up by the hatches, or
+## nobody could ever fetch it.
+func _float_up() -> void:
+	if not facility.crawl.flooded():
+		return
+	for id: int in remains:
+		if Crawlways.inside(remains[id].global_position) and remains[id].can_go():
+			_remains_afloat.rpc(id, ashore(remains[id].global_position))
+	if tracker and Crawlways.inside(tracker.global_position):
+		_tracker_afloat.rpc(ashore(tracker.global_position))
+
+@rpc("authority", "call_local", "reliable")
+func _remains_afloat(id: int, out: Vector3) -> void:
+	var r: Remains = remains.get(id)
+	var p: Player = players.get(id)
+	if r == null or p == null:
+		return
+	r.position = out + Vector3.UP * Remains.UP
+	if not r.bagged and p.thief:
+		p.global_position = out
+		p.net_pos = out
+		p.thief.washed_up()
+
+@rpc("authority", "call_local", "reliable")
+func _tracker_afloat(out: Vector3) -> void:
+	if tracker:
+		tracker.position = out + Vector3.UP * 0.035
+
+## Seconds your own end takes, before anything else is shown.
+func dying_for() -> float:
+	return Tuning.DROWN_TIME if drown_clock >= 0.0 else Tuning.KILL_TIME + 0.6
+
+## Nothing holds you up any more: down, and over onto your side, and it gets dark.
+func _play_drown(dt: float) -> void:
+	drown_clock = minf(drown_clock + dt, Tuning.DROWN_TIME + 1.0)
+	var k := smoothstep(0.0, 1.0, drown_clock / Tuning.DROWN_TIME)
+	var at := drown_from
+	at.origin.y = lerpf(at.origin.y, Crawlways.FLOOR + 0.16, k)
+	at.origin += at.basis.x * 0.05 * sin(drown_clock * 1.4) * (1.0 - k)
+	at.basis = at.basis * Basis(Vector3.BACK, 0.9 * k) * Basis(Vector3.RIGHT, 0.35 * k + 0.05 * sin(drown_clock * 2.0) * (1.0 - k))
+	player.cam.global_transform = at
+
+## How dark it is by now, 0 to 1.
+func drowned() -> float:
+	return smoothstep(0.25, 0.85, drown_clock / Tuning.DROWN_TIME) if drown_clock >= 0.0 else 0.0
+
 ## The kill scene starts. EntityBody poses the same moments from Monster.S.KILL.
 func _grab() -> void:
 	hack.close()
@@ -1642,6 +1806,10 @@ func _grab() -> void:
 	var to := (player.global_position - monster.global_position) * Vector3(1, 0, 1)
 	if to.length() < 0.05:
 		to = player.global_basis.z
+	kill_bore = facility.crawl != null and player.crawling()
+	if kill_bore:
+		to = KillScene.along(facility.crawl, player.global_position, monster.global_position)
+	kill_away = to.normalized()
 	monster.rotation.y = atan2(-to.x, -to.z)
 	monster.net_yaw = monster.rotation.y
 	monster.net_pos = monster.global_position
@@ -1650,8 +1818,16 @@ func _grab() -> void:
 	kill_slow = hunted < Tuning.KILL_HUNTED
 	kill_way = (kill_way + randi_range(1, 2)) % 3 as KillScene.Way # never the same twice running
 	kill_side = [-1.0, 1.0].pick_random()
-	kill_spot = KillScene.spot(player.get_world_3d().direct_space_state, player.global_position, to, kill_side)
-	monster.body.seize(_lying_at(Tuning.KILL_TIME) * Vector3(1, 0, 1), kill_slow, kill_side)
+	if kill_bore:
+		kill_way = KillScene.way_in_bore(-kill_from.basis.z, kill_away, kill_last)
+		kill_last = kill_way
+		kill_spot = KillScene.spot_in_bore(facility.crawl, player.global_position, kill_away, kill_way)
+		monster.body.kill_lie = KillScene.lying(facility.crawl)
+		monster.body.seize(kill_spot, kill_slow, kill_side)
+	else:
+		kill_spot = KillScene.spot(player.get_world_3d().direct_space_state, player.global_position, to, kill_side)
+		monster.body.kill_lie = KillScene.LIE
+		monster.body.seize(_lying_at(Tuning.KILL_TIME) * Vector3(1, 0, 1), kill_slow, kill_side)
 	kill_lamp = OmniLight3D.new()
 	kill_lamp.light_color = Color(1.0, 0.62, 0.52)
 	kill_lamp.light_energy = 0.0
@@ -1665,6 +1841,8 @@ func _grab() -> void:
 
 ## Where your eyes are, this long after the grab: through the air, onto the floor, and along it.
 func _lying_at(k: float) -> Vector3:
+	if kill_bore:
+		return _lying_in_bore(k)
 	var from := kill_from.origin
 	var flat := kill_spot - from * Vector3(1, 0, 1)
 	var fly := clampf((k - 0.04) / (Tuning.KILL_SLAM - 0.04), 0.0, 1.0)
@@ -1676,6 +1854,21 @@ func _lying_at(k: float) -> Vector3:
 	if after > 0.0: # off it again, and down
 		y = lerpf(KillScene.LOW, KillScene.LIE, smoothstep(0.0, 0.3, after)) + 0.13 * sin(PI * clampf(after / 0.17, 0.0, 1.0))
 	return from * Vector3(1, 0, 1) + flat * along + Vector3.UP * y
+
+## The same in a tunnel: straight down on to the floor of it. Hauled, it lets you lie for a
+## moment first, and then you go back the way it came.
+func _lying_in_bore(k: float) -> Vector3:
+	var flat := Vector3(1, 0, 1)
+	var fly := clampf((k - 0.04) / (Tuning.KILL_SLAM - 0.04), 0.0, 1.0)
+	var after := maxf(0.0, k - Tuning.KILL_SLAM)
+	var on := kill_spot * flat
+	if kill_way == KillScene.Way.HAULED:
+		on += kill_away * KillScene.PULL * (1.0 - smoothstep(KillScene.HAUL.x, KillScene.HAUL.y, after))
+	var lie := monster.body.kill_lie
+	var y := lerpf(kill_from.origin.y - Crawlways.FLOOR, KillScene.LOW, fly * fly)
+	if after > 0.0:
+		y = lerpf(KillScene.LOW, lie, smoothstep(0.0, 0.3, after)) + 0.05 * sin(PI * clampf(after / 0.17, 0.0, 1.0))
+	return (kill_from.origin * flat).lerp(on, smoothstep(0.0, 1.0, fly)) + Vector3.UP * (Crawlways.FLOOR + y)
 
 ## Seized, thrown down, and looked in the face. Then it strikes.
 func _play_kill(dt: float) -> void:
@@ -1695,7 +1888,9 @@ func _play_kill(dt: float) -> void:
 	var now := func(at: float) -> bool: return before < at and k >= at
 	if now.call(slam):
 		Sfx.play("kill_slam", 6.0, randf_range(0.94, 1.04))
-		if facility.in_puddle(kill_spot):
+		if kill_bore: # the whole tunnel rings with it
+			Sfx.play("duct_bang%d" % randi_range(1, 3), 2.0, 0.8)
+		if facility.in_puddle(kill_spot) or kill_bore and facility.crawl.level > 0.05:
 			Sfx.play("splash", 0.0, 0.8)
 	if kill_way != KillScene.Way.BACK and now.call(slam + KillScene.HAUL.x):
 		Sfx.play("kill_haul", -5.0, randf_range(0.92, 1.08))
@@ -1707,7 +1902,7 @@ func _play_kill(dt: float) -> void:
 	var after := maxf(0.0, k - slam)
 	var face := monster.body.face().lerp(monster.body.mouth(), 0.4)
 	var away := (kill_spot - monster.global_position) * Vector3(1, 0, 1)
-	away = away.normalized() if away.length() > 0.1 else -monster.global_basis.z
+	away = kill_away if kill_bore else away.normalized() if away.length() > 0.1 else -monster.global_basis.z
 	var eye := _lying_at(k)
 	var striking := smoothstep(strike, strike + Tuning.KILL_CUT, k)
 	# What you see of it: its face, then the room going over, then its face again
@@ -1729,7 +1924,7 @@ func _play_kill(dt: float) -> void:
 		view = _between(view, up_at_it, smoothstep(0.02, 0.20, after))
 	var rough := 0.02 * (1.0 - smoothstep(0.0, slam, k)) + (0.055 * exp(-after * 10.0) if after > 0.0 else 0.0) + 0.0015 + 0.03 * striking
 	eye += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * rough
-	eye.y = maxf(eye.y, 0.09)
+	eye.y = maxf(eye.y, (Crawlways.FLOOR if kill_bore else 0.0) + 0.09)
 	view = view * Basis.from_euler(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * rough * 1.6)
 	player.cam.global_transform = Transform3D(view.orthonormalized(), eye)
 	# A little light, from nowhere in particular. It goes out once, as your head hits the
@@ -1747,7 +1942,7 @@ func _let_go() -> void:
 	kill_clock = -1.0
 	kill_lamp.queue_free()
 	player.busy = false
-	player.cam.transform = Transform3D(Basis(), Vector3(0, 1.6, 0))
+	player.cam.transform = Transform3D(Basis(), Vector3(0, player.eyes(), 0))
 	if tutorial:
 		lesson.put_back()
 		return
@@ -1760,7 +1955,7 @@ func _let_go() -> void:
 func _feel_fear(dt: float) -> void:
 	var want := 0.0
 	if state == State.PLAY and player and player.alive and not player.escaped and not paused:
-		var d := player.global_position.distance_to(monster.global_position)
+		var d := apart(player.global_position)
 		var near := clampf(1.0 - (d - 1.3) / Tuning.DREAD_RANGE, 0.0, 1.0)
 		if monster.state == Monster.S.CHASE:
 			want = lerpf(0.35, 1.0, near) if d < Tuning.DREAD_RANGE * 1.5 else 0.2
@@ -1777,6 +1972,10 @@ func _feel_fear(dt: float) -> void:
 	var running := state == State.PLAY and escaping and player and player.alive and not player.escaped
 	rush = move_toward(rush, 1.0 if running else 0.0, dt * 0.8)
 	var sight := 1.0 - (1.0 - dread) * (1.0 - Tuning.ADRENALINE_SIGHT * rush) # never past the worst that fear can do
+	if player and player.alive and not player.escaped: # the water, and then the last of your air
+		sight = 1.0 - (1.0 - sight) * (1.0 - 0.38 * player.tight()) * (1.0 - 0.75 * (1.0 - player.air) * float(player.under()))
+	elif drown_clock >= 0.0:
+		sight = 1.0
 	if player and player.alive: # your own lungs, if you are holding your breath
 		sight = 1.0 - (1.0 - sight) * (1.0 - 0.1 * float(player.holding) - 0.45 * player.strain())
 	fear.visible = sight > 0.01 and state in [State.PLAY, State.DEAD]
@@ -1784,16 +1983,18 @@ func _feel_fear(dt: float) -> void:
 	var mat: ShaderMaterial = fear.material
 	mat.set_shader_parameter("dread", sight)
 	mat.set_shader_parameter("blood", 1.0 if kill_clock >= 0.0 and KillScene.black(kill_clock, kill_slow) else 0.0)
-	var loud := dread > 0.08 and state == State.PLAY and kill_clock < 0.0 and not player.holding
+	# Crawling is hard work, and harder the less room there is to breathe in
+	var lungs := maxf(dread, maxf(0.16 * player.effort(), 0.9 * player.tight())) if state == State.PLAY and player.alive else dread
+	var loud := lungs > 0.08 and state == State.PLAY and kill_clock < 0.0 and not player.holding and not player.under() and drown_clock < 0.0
 	if loud != breathing.playing:
 		breathing.playing = loud
-	breathing.volume_db = lerpf(-38.0, -14.0, dread)
-	breathing.pitch_scale = lerpf(0.9, 1.5, dread)
+	breathing.volume_db = lerpf(-38.0, -14.0, lungs)
+	breathing.pitch_scale = lerpf(0.9, 1.5, lungs)
 	if player and kill_clock < 0.0 and player.alive:
 		var shake := dread * dread * 0.013 + jolt * 0.05
 		player.cam.h_offset = randf_range(-1, 1) * shake
 		player.cam.v_offset = randf_range(-1, 1) * shake
-		player.cam.rotation.z = sin(Time.get_ticks_msec() * 0.0031) * 0.022 * dread + randf_range(-1, 1) * shake * 0.35
+		player.cam.rotation.z = sin(Time.get_ticks_msec() * 0.0031) * 0.022 * dread + randf_range(-1, 1) * shake * 0.35 + player.lean
 		player.cam.fov = 75.0 - Tuning.DREAD_ZOOM * dread
 	elif player:
 		player.cam.h_offset = 0.0

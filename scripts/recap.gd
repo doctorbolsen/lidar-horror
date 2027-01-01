@@ -9,6 +9,7 @@ const PLAY_TIME := 16.0 ## seconds the whole run is squeezed into
 const HOLD := 9.0 ## and then it stands complete, before the routes run again
 const AFTER_DEATH := 1.6 ## seconds before it can be asked for: when the last words are up
 const AFTER_WIN := 3.0
+const UNDER := 0.5 ## seconds to a dash of a route through the tunnels
 const ENOUGH := 6 ## dots in a cell before it counts as mapped
 const YOU := Color(0.55, 1.0, 0.92)
 const RED := Color(1.0, 0.22, 0.14)
@@ -188,10 +189,14 @@ func _build_lines(fac: Facility) -> void:
 		var up := Vector3.UP * (0.35 if id == RunLog.IT else 0.45)
 		for i in range(1, pts.size()):
 			var way := pts[i] - pts[i - 1]
+			var below := Crawlways.inside(pts[i])
+			if below and int(when[i] / UNDER) % 2 == 1:
+				continue # a dashed line: under the floor
 			if way.length() > 6.0 or way.length() < 0.01 or i in log.breaks.get(id, []):
 				continue # carried off, standing, or grown again
 			var side := way.cross(Vector3.UP).normalized() * wide
-			quad.call(pts[i - 1] + up, pts[i] + up, side, when[i - 1], when[i], ink * Color(0.6, 0.6, 0.6) if id == RunLog.IT else ink)
+			var shade := ink * Color(0.6, 0.6, 0.6) if id == RunLog.IT else ink
+			quad.call(shown(pts[i - 1]) + up, shown(pts[i]) + up, side, when[i - 1], when[i], shade * Color(0.7, 0.7, 0.7) if below else shade)
 		var ball := SphereMesh.new()
 		ball.radius = 0.75 if id == RunLog.IT else 0.6
 		ball.height = ball.radius * 2.0
@@ -232,7 +237,7 @@ func _write_stats(fac: Facility) -> void:
 	if smashed > 0:
 		stats.append(["", "%d smashed" % smashed])
 	if log.closest < INF:
-		stats.append(["CLOSEST CONTACT", "0 m" if log.ends.any(func(e: Dictionary) -> bool: return e.id == game.player.peer_id and not e.out) else "%.1f m" % log.closest])
+		stats.append(["CLOSEST CONTACT", "0 m" if log.ends.any(func(e: Dictionary) -> bool: return e.id == game.player.peer_id and not e.out and not e.drowned) else "%.1f m" % log.closest])
 
 func _grouped(n: int) -> String:
 	var s := str(n)
@@ -272,8 +277,13 @@ func _process(dt: float) -> void:
 		m.set_shader_parameter("pace", length / PLAY_TIME)
 	mat.set_shader_parameter("tall", float(view.size.y))
 	for id: int in movers:
-		movers[id].position = where(id, t.y) + Vector3.UP * 0.5
+		movers[id].position = shown(where(id, t.y)) + Vector3.UP * 0.5
 	over.queue_redraw()
+
+## Where something is drawn. The tunnels lie right under the floor that hides them, so what
+## went on in there is drawn on top of it, in dashes.
+static func shown(p: Vector3) -> Vector3:
+	return p * Vector3(1, 0, 1) if Crawlways.inside(p) else p
 
 func where(id: int, time: float) -> Vector3:
 	var pts: PackedVector3Array = log.tracks[id][0]
@@ -311,10 +321,10 @@ func _draw_over() -> void:
 	for e in log.ends:
 		if now.x >= e.time and not e.out:
 			if now.x >= e.back: # not the last of them
-				_mark(e.pos + Vector3.UP * 0.5, RED * Color(0.6, 0.6, 0.6), "", true)
+				_mark(shown(e.pos) + Vector3.UP * 0.5, RED * Color(0.6, 0.6, 0.6), "", true)
 				continue
 			var p: Player = game.players.get(e.id)
-			_mark(e.pos + Vector3.UP * 0.5, RED, "LAST POSITION" if e.id == game.player.peer_id else "PLAYER %d" % (p.number if p else 0), true)
+			_mark(shown(e.pos) + Vector3.UP * 0.5, RED, "LAST POSITION" if e.id == game.player.peer_id else "PLAYER %d" % (p.number if p else 0), true)
 	var at := Vector2(Style.MARGIN + Style.PAD, 0)
 	var head := "YOU GOT OUT" if won and game.player.escaped else ("%d OUT" % game.players.values().filter(func(p: Player) -> bool: return p.escaped).size() if won else "NO PULSE" if not game.co_op() else "NO SURVIVORS")
 	var inner := maxf(maxf(258.0, Style.wide_of(game.hud._again(), 15)), Style.wide_of(head, 32, Style.HEAD))

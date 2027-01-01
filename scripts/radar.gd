@@ -117,6 +117,9 @@ func _rake(dt: float) -> void:
 func _look(id: int, p: Vector3, kind: int, lo: float, hi: float, over: bool) -> void:
 	if _done.has(id) or not in_cone(p):
 		return
+	var under := Crawlways.inside(p) # nine metres of concrete: only right below you, and faint
+	if under and Vector2(p.x - player.global_position.x, p.z - player.global_position.z).length() > Tuning.RADAR_UNDER:
+		return
 	var at := bearing(p)
 	if not over and (at < lo or at > hi):
 		return
@@ -138,6 +141,8 @@ func _look(id: int, p: Vector3, kind: int, lo: float, hi: float, over: bool) -> 
 		closing = moved.dot((player.global_position - p).normalized())
 	_met[id] = [p, _clock]
 	var strength := lerpf(Tuning.RADAR_STILL, 1.0, smoothstep(0.15, 1.5, speed))
+	if under:
+		strength = Tuning.RADAR_STILL * 0.7
 	var fuzz := Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4))
 	var e := {"pos": p + fuzz, "age": 0.0, "life": Tuning.RADAR_ECHO_LIFE, "kind": PULSE, "strength": strength, "closing": closing, "id": id}
 	echoes.append(e)
@@ -181,13 +186,13 @@ func shows(p: Vector3, within: float) -> bool:
 func _turn(dt: float) -> void:
 	var step := TAU * dt / Tuning.RADAR_SWEEP_TIME
 	for n: Node3D in get_tree().get_nodes_in_group("radar_contact"):
-		if n is Monster or n == _in:
+		if n is Monster or n == _in or Crawlways.inside(n.global_position): # a stand on the floor feels nothing below it
 			continue
 		if _swept(n.global_position, step):
 			_found(_fuzzy(n.global_position), PULSE)
 	var it := player.game.monster
 	# If it slipped past the beam by moving the other way, the end of the turn gets it.
-	if not _entity_found and (_swept(it.global_position, step) or (angle + step >= TAU and _in_range(it.global_position))):
+	if not _entity_found and not Crawlways.inside(it.global_position) and (_swept(it.global_position, step) or (angle + step >= TAU and _in_range(it.global_position))):
 		_entity_found = true
 		_found(_fuzzy(it.global_position), PULSE)
 	for p in player.game.facility.panels:

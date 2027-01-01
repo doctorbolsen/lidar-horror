@@ -140,6 +140,12 @@ func look() -> void:
 	if cam == null or cam.global_position.distance_to(_from) < MOVED:
 		return
 	_from = cam.global_position
+	var below := Crawlways.inside(_from)
+	if fac.crawl and fac.crawl.look:
+		fac.crawl.look.show_from(_from, below)
+	if below: # nothing of the building. The one is no cell: empty would mean nobody has looked yet
+		_see({-1: true})
+		return
 	var p := fac.to_local(_from) / Facility.CELL
 	var start := Vector2i(floori(p.x), floori(p.z))
 	if _room(start) == -9: # outside, or flying about
@@ -147,8 +153,12 @@ func look() -> void:
 		return
 	if _holes.is_empty():
 		_find_holes()
-	var before := seen
 	_survey(Vector2(p.x, p.z), start)
+
+## This is in view now, and nothing else.
+func _see(now: Dictionary) -> void:
+	var before := seen
+	seen = now
 	for id: int in seen:
 		if not before.has(id):
 			_count(id, 1)
@@ -189,19 +199,22 @@ func _survey(p: Vector2, start: Vector2i) -> void:
 				y += step.y
 				next.y += each.y
 			hit[Vector2i(x, y)] = true
-	seen = {}
+	var out := {}
 	for c: Vector2i in hit: # a step further, for what lies between two rays
-		seen[_id(c)] = true
+		out[_id(c)] = true
 		var holes := _holes[(c.y + 1) * wide + c.x + 1]
 		for i in 4:
 			if holes & (1 << i):
-				seen[_id(c + Facility.DIRS[i])] = true
+				out[_id(c + Facility.DIRS[i])] = true
 		for n: Vector2i in fac.diagonals.get(c, []):
-			seen[_id(n)] = true
+			out[_id(n)] = true
+	_see(out)
 
 ## Whether the shadow of something here could fall on anything in view: light goes
 ## through openings only, and no lamp throws a shadow further than so many cells.
 func shadow_seen(at: Vector3, steps := 4) -> bool:
+	if Crawlways.inside(at) or Crawlways.inside(_from):
+		return Crawlways.inside(at) and Crawlways.inside(_from)
 	var c := fac.cell_of(at)
 	if everything or _holes.is_empty() or _room(c) == -9:
 		return true

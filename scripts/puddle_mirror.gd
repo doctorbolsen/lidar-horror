@@ -20,7 +20,7 @@ func _ready() -> void:
 
 func _process(_dt: float) -> void:
 	var eye := get_parent().get_viewport().get_camera_3d()
-	wanted = Settings.gfx.mirrors and eye != null and facility.lit_near(eye.global_position) and (facility.deluge != null and facility.deluge.in_view(eye, 16.0) or facility.puddles.any(
+	wanted = Settings.gfx.mirrors and eye != null and not Crawlways.inside(eye.global_position) and facility.lit_near(eye.global_position) and (facility.deluge != null and facility.deluge.in_view(eye, 16.0) or facility.puddles.any(
 		func(p: Vector3) -> bool: return Vector2(p.x - eye.global_position.x, p.y - eye.global_position.z).length() < 16.0))
 	facility.puddle_mat.set_shader_parameter("mirror_on", 1.0 if wanted else 0.0)
 	if not wanted:

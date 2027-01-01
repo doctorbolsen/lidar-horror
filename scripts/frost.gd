@@ -85,6 +85,8 @@ func _ready() -> void:
 
 ## Has the gas got this far yet?
 func here(p: Vector3) -> bool:
+	if Crawlways.inside(p):
+		return false # far below it
 	var c := fac.cell_of(p)
 	return zone.has(c) and clock > zone[c] * Tuning.COLD_SPREAD
 
@@ -176,7 +178,7 @@ func _blast() -> void:
 		glare = 1.0 if far < 16.0 and _in_sight() else 0.0
 
 func _in_sight() -> bool:
-	if fac.kind_at(fac.cell_of(game.player.global_position)) == Facility.Kind.COOLANT:
+	if not game.player.crawling() and fac.kind_at(fac.cell_of(game.player.global_position)) == Facility.Kind.COOLANT:
 		return true # it lights up the whole bay, machines in the way or not
 	var q := PhysicsRayQueryParameters3D.create(game.player.cam.global_position, at + Vector3.UP * 2.6, 1)
 	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()

@@ -26,6 +26,7 @@ var speaker: Speaker = null
 var lost_speakers := {} ## speakers it can hear but not pin down (echoes)
 var _was := Vector3.ZERO ## position last frame
 var body := EntityBody.new()
+var burrow: Burrow ## the part of it that knows about the maintenance tunnels
 var chasing := 0.0 ## seconds into the current chase
 var stalk_rest := 30.0
 var scanned := 0.0 ## how much lidar it has felt lately
@@ -107,6 +108,7 @@ func _ready() -> void:
 	add_to_group("radar_contact")
 	add_child(body)
 	body.setup(self)
+	burrow = Burrow.new(self)
 	target = global_position
 	heading = target
 	_was = global_position
@@ -151,7 +153,7 @@ func hear(pos: Vector3, radius: float, by_player: bool) -> void:
 		return
 	if fac.dead_air(pos) or fac.dead_air(global_position):
 		return # the echo test chamber lets no sound in or out
-	if global_position.distance_to(pos) > radius * hearing():
+	if burrow.hears_at(pos) > radius * hearing():
 		return # too far away for a noise this quiet
 	if game.escaping:
 		if by_player and not game.tutorial: # all else is the alarm, or its own doing
@@ -159,11 +161,17 @@ func hear(pos: Vector3, radius: float, by_player: bool) -> void:
 		return
 	aggression = minf(1.0, aggression + (0.02 + radius / 150.0) * _now(Tuning.ANGER))
 	if state == S.STALK:
-		target = pos # it knows where you are now, and stays quiet
+		target = burrow.ground(pos) # it knows where you are now, and stays quiet
 	elif state in IDLE or state in [S.INVESTIGATE, S.SEARCH]:
-		var astray := roundi(_now(Tuning.HEARING_ASTRAY))
-		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(pos), astray)) if astray > 0 else pos
+		target = _where_about(pos)
 		state = S.INVESTIGATE
+
+## Where it goes about a noise: early in a run not quite to where that was.
+func _where_about(pos: Vector3) -> Vector3:
+	if Crawlways.inside(pos):
+		return burrow.noted(pos)
+	var astray := roundi(_now(Tuning.HEARING_ASTRAY))
+	return fac.cell_pos(fac.random_cell_near(fac.cell_of(pos), astray)) if astray > 0 else pos
 
 ## The share of the distances listed under Noise that it hears. Falling water drowns some.
 func hearing() -> float:
@@ -179,8 +187,7 @@ func _dulled() -> float:
 func _go_for(pos: Vector3) -> void:
 	if state not in [S.HAVOC, S.FRENZY, S.SEARCH, S.INVESTIGATE]:
 		return
-	var astray := roundi(_now(Tuning.HEARING_ASTRAY))
-	target = fac.cell_pos(fac.random_cell_near(fac.cell_of(pos), astray)) if astray > 0 else pos
+	target = _where_about(pos)
 	if state == S.INVESTIGATE:
 		return
 	state = S.INVESTIGATE
@@ -212,7 +219,7 @@ func _on_speaker(s: Speaker) -> void:
 		return
 	if docile <= 0.0:
 		aggression = 1.0
-	if fac.path_distance(global_position, s.global_position) > Tuning.LURE_PATH:
+	if burrow.between(global_position, s.global_position) > Tuning.LURE_PATH:
 		lost_speakers[s] = true
 	else:
 		lost_speakers.erase(s)
@@ -229,7 +236,7 @@ func look() -> Player:
 
 ## Light means nothing to it. Being small, still or behind something does.
 func can_see(p: Player) -> bool:
-	if global_position.distance_to(p.global_position) > echo_reach(p) * game.rules.echo:
+	if Crawlways.inside(p.global_position) or global_position.distance_to(p.global_position) > echo_reach(p) * game.rules.echo:
 		return false
 	return _clear_to(p)
 
@@ -265,6 +272,8 @@ func _clear_to(p: Player) -> bool:
 func _sense(dt: float) -> Player:
 	if passive or tired > 0.0:
 		return null
+	if burrow.on():
+		return burrow.sense(dt)
 	click_wait -= dt
 	click_heard -= dt
 	if click_wait <= 0.0:
@@ -307,9 +316,13 @@ func _tell(dt: float) -> void:
 	_look_wait = 0.15
 	nearest = INF
 	for p: Player in _quarry():
-		var by := fac.path_distance(global_position, p.global_position)
+		var by := burrow.between(global_position, p.global_position)
 		nearest = minf(nearest, by)
 		if passive or grace() or tired > 0.0:
+			continue
+		if burrow.on() or Crawlways.inside(p.global_position): # only one of them in the tunnels: nothing to hear, but for a lid
+			if burrow.heard_by(p):
+				_give_away(p)
 			continue
 		if state == S.STALK:
 			if _told.has(p):
@@ -324,7 +337,7 @@ func _give_away(p: Player) -> void:
 		_told[p] = [0.0, 0.0]
 		_tell_wait = minf(_tell_wait, 0.0)
 	_told[p][1] = 0.0
-	if _tell_wait > 0.0 or state in [S.CHASE, S.RAMPAGE, S.SMASH, S.HAVOC, S.STUN] or game.escaping:
+	if _tell_wait > 0.0 or state in [S.CHASE, S.RAMPAGE, S.SMASH, S.HAVOC, S.STUN] or game.escaping or burrow.on():
 		return # loud enough as it is
 	_tell_wait = randf_range(Tuning.TELL_EVERY.x, Tuning.TELL_EVERY.y)
 	if state == S.STALK:
@@ -353,7 +366,7 @@ func _skirt(way: Vector3, dt: float) -> void:
 		return
 	way = way.normalized()
 	for p in game.living():
-		if not p.holding:
+		if not p.holding or Crawlways.inside(p.global_position):
 			continue
 		var off := (global_position - p.global_position) * Vector3(1, 0, 1)
 		if state != S.INVESTIGATE and off.length() < 1.5 and _aside(p): # round them, through the middle
@@ -373,7 +386,7 @@ func _aside(p: Player) -> bool:
 	return ((fac.cell_pos(fac.cell_of(p.global_position)) - p.global_position) * Vector3(1, 0, 1)).length() > 0.9
 
 func _in_hiding(c: Vector2i) -> bool:
-	return game.living().any(func(p: Player) -> bool: return p.holding and fac.cell_of(p.global_position) == c)
+	return game.living().any(func(p: Player) -> bool: return p.holding and not Crawlways.inside(p.global_position) and fac.cell_of(p.global_position) == c)
 
 ## Somebody it has not found holds their breath a few steps away.
 func _held_near() -> bool:
@@ -425,7 +438,7 @@ func drifting() -> bool:
 func _people_by(at: Vector3) -> float:
 	var best := INF
 	for p: Player in _quarry():
-		best = minf(best, fac.path_distance(at, p.global_position))
+		best = minf(best, burrow.between(at, p.global_position))
 	return best
 
 func mouth_pos() -> Vector3:
@@ -585,19 +598,30 @@ func _physics_process(dt: float) -> void:
 				_go_docile()
 		return
 	clock += dt
+	burrow.settle()
+	burrow.since += dt
+	burrow.rest -= dt
+	burrow.hunt_rest -= dt
 	var in_cell := fac.cell_of(global_position)
-	if in_cell != _last_cell:
+	if in_cell != _last_cell and not burrow.on():
 		_last_cell = in_cell
 		trod[in_cell] = clock
 	if state == S.DOCILE:
 		body.wants_up = false
-		_be_docile(dt)
+		if burrow.on(): # it drags itself out first
+			burrow.run(dt)
+			docile = maxf(docile, Tuning.DOCILE_WAKE)
+		else:
+			_be_docile(dt)
 		_choose_surface(dt)
 		_animate(dt)
 		return
 	if state == S.STUN:
 		timer -= dt
-		rotation.y += sin(timer * 5.0) * dt * 1.6
+		if burrow.on():
+			burrow.run(dt)
+		else:
+			rotation.y += sin(timer * 5.0) * dt * 1.6
 		_choose_surface(dt)
 		_animate(dt)
 		if timer <= 0.0:
@@ -653,6 +677,11 @@ func _physics_process(dt: float) -> void:
 		else:
 			_check_speakers()
 
+	if burrow.on():
+		body.wants_up = false
+		burrow.run(dt)
+		_animate(dt)
+		return
 	if leap >= 0.0:
 		_run_leap(dt)
 		_choose_surface(dt)
@@ -728,6 +757,11 @@ func _physics_process(dt: float) -> void:
 			# For a moment after losing sight it still knows which way you went.
 			if unseen < 0.8 and prey in game.living():
 				last_seen = prey.global_position
+			if Crawlways.inside(last_seen): # down a hatch, under its nose
+				state = S.INVESTIGATE
+				target = burrow.noted(last_seen, true)
+				_animate(dt)
+				return
 			var there := move_to(last_seen, chase_speed(), dt)
 			_try_pounce()
 			if chasing > _now(Tuning.CHASE_LIMIT) and not game.escaping:
@@ -766,10 +800,12 @@ func _physics_process(dt: float) -> void:
 
 ## Follow the way it picked. True once it is there, or has to turn back.
 func _roam(speed: float, dt: float) -> bool:
+	if burrow.detour(target, speed, dt):
+		return false
 	var i := trail.find(fac.cell_of(global_position)) if trail_to == target else -1
 	if i < 0 or i + 1 >= trail.size():
-		return move_to(target, speed, dt)
-	if move_to(fac.cell_pos(trail[i + 1]), speed, dt):
+		return _walk_to(target, speed, dt)
+	if _walk_to(fac.cell_pos(trail[i + 1]), speed, dt):
 		trail.clear()
 		return true
 	# If it leaps, then as far as this goes straight on
@@ -956,7 +992,7 @@ func _bite_mark() -> void:
 
 ## Nobody in it, and space enough.
 func _fit_to_wreck(room: Facility.Room) -> bool:
-	return not game.living().any(func(p: Player) -> bool: return room.rect.has_point(fac.cell_of(p.global_position))) and _has_space(room)
+	return not game.living().any(func(p: Player) -> bool: return not Crawlways.inside(p.global_position) and room.rect.has_point(fac.cell_of(p.global_position))) and _has_space(room)
 
 func _has_space(room: Facility.Room) -> bool:
 	if room.rect.get_area() < 4 or fac.dead_air(fac.cell_pos(room.rect.position)):
@@ -1108,7 +1144,7 @@ func _far_off() -> Vector3:
 		var p := fac.cell_pos(fac.random_cell())
 		var d := INF
 		for who in game.living():
-			d = minf(d, fac.path_distance(p, who.global_position))
+			d = minf(d, burrow.between(p, who.global_position))
 		if d > best_d:
 			best = p
 			best_d = d
@@ -1130,7 +1166,7 @@ func _check_speakers() -> void:
 			lost_speakers.erase(s)
 			continue
 		any = true
-		var d := fac.path_distance(global_position, s.global_position)
+		var d := burrow.between(global_position, s.global_position)
 		if s.unbearable(): # no echo can hide it for this long, and nothing matters more
 			if lost_speakers.erase(s):
 				_screech(8.0, 80.0, 0.6, true)
@@ -1167,7 +1203,7 @@ func chase_speed() -> float:
 ## Go quiet and head for somewhere right beside a survivor.
 func _start_stalk() -> bool:
 	stalk_rest = 5.0 # nobody in range: try again soon
-	var near := game.living().filter(func(p: Player) -> bool: return fac.path_distance(global_position, p.global_position) < Tuning.STALK_RANGE)
+	var near := game.living().filter(func(p: Player) -> bool: return not Crawlways.inside(p.global_position) and fac.path_distance(global_position, p.global_position) < Tuning.STALK_RANGE)
 	if near.is_empty() or game.unseen or rage > 0.0 or passive or tired > 0.0 or leaving > 0.0 or grace() or threat() < Tuning.THREAT_STALK:
 		return false
 	var p: Player = near.pick_random()
@@ -1178,9 +1214,10 @@ func _start_stalk() -> bool:
 	stalk_rest = timer + _now(Tuning.STALK_REST) * randf_range(0.7, 1.3)
 	return true
 
-## Somewhere within so many cells of somebody, but not where they are.
+## Somewhere within so many cells of somebody, but not where they are. If they are in the
+## tunnels: of where they would come out.
 func _beside(p: Player, cells: int) -> Vector3:
-	var at := fac.cell_of(p.global_position)
+	var at := fac.cell_of(burrow.ground(p.global_position))
 	for i in 8:
 		var c := fac.random_cell_near(at, cells)
 		if c != at:
@@ -1197,7 +1234,7 @@ func _end_stalk() -> void:
 
 ## Beams on its skin. Glimpse it and it only stirs; keep it lit and it comes.
 func feel_scan(from: Vector3, beams: int) -> void:
-	if (state not in IDLE and state not in [S.INVESTIGATE, S.SEARCH, S.STALK]) or passive or tired > 0.0 or grace():
+	if (state not in IDLE and state not in [S.INVESTIGATE, S.SEARCH, S.STALK]) or passive or tired > 0.0 or grace() or burrow.on():
 		return
 	var limit := _now(Tuning.SCAN_LIMIT)
 	var before := scanned
@@ -1237,7 +1274,7 @@ func _think_where() -> void:
 		return
 	var choices := game.living().filter(func(p: Player) -> bool: return p != game.player or not game.unseen)
 	if game.rules.rounds and not passive and not grace() and not choices.is_empty():
-		inkling = fac.cell_pos(fac.random_cell_near(fac.cell_of(choices.pick_random().global_position), Tuning.INKLING_ASTRAY))
+		inkling = fac.cell_pos(fac.random_cell_near(fac.cell_of(burrow.ground(choices.pick_random().global_position)), Tuning.INKLING_ASTRAY))
 
 ## How many metres further away a place seems for not being near there.
 func _off_the_scent(c: Vector2i) -> float:
@@ -1319,6 +1356,10 @@ func _pick_target() -> void:
 			trot = true
 			target = _beside(who.pick_random(), Tuning.DRIFT_ASTRAY)
 			return
+	if burrow.tour():
+		plan = S.SEARCH if game.rules.rounds else S.WANDER
+		sweep.clear()
+		return
 	if _go_through_room():
 		return
 	if _plan_habit():
@@ -1326,13 +1367,13 @@ func _pick_target() -> void:
 	var choices := game.living().filter(func(p: Player) -> bool: return p != game.player or not game.unseen)
 	if game.rules.rounds:
 		if randf() < _now(Tuning.WANDER_BIAS) and not choices.is_empty():
-			target = fac.cell_pos(fac.random_cell_near(fac.cell_of(choices.pick_random().global_position), 4))
+			target = fac.cell_pos(fac.random_cell_near(fac.cell_of(burrow.ground(choices.pick_random().global_position)), 4))
 		elif not _patrol():
 			target = _somewhere()
 	elif randf() < Tuning.WANDER_OFFICE and not fac.boards.is_empty():
 		target = fac.cell_pos(fac.cell_of(fac.boards.pick_random().global_position))
 	elif randf() < _now(Tuning.WANDER_BIAS) and not choices.is_empty():
-		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(choices.pick_random().global_position), 4))
+		target = fac.cell_pos(fac.random_cell_near(fac.cell_of(burrow.ground(choices.pick_random().global_position)), 4))
 	else:
 		target = _somewhere()
 
@@ -1597,7 +1638,13 @@ func _cling(dt: float) -> void:
 ## Walk towards a point through the maze. Returns true on arrival.
 ## Two connected cells form a clear rectangle, so stepping from cell to cell can
 ## never cut through a wall. Doorways are crossed through their middle.
+## Or through the tunnels, if that is much quicker or where that point is.
 func move_to(p: Vector3, speed: float, dt: float) -> bool:
+	if burrow.detour(p, speed, dt):
+		return false
+	return _walk_to(p, speed, dt)
+
+func _walk_to(p: Vector3, speed: float, dt: float) -> bool:
 	p.y = 0.0
 	heading = p
 	if rage > 0.0:
@@ -1649,7 +1696,7 @@ func move_to(p: Vector3, speed: float, dt: float) -> bool:
 
 ## Soft unless it is after somebody: you hear it when it is all but upon you.
 func _stomp() -> void:
-	if state == S.STALK:
+	if state == S.STALK or burrow.on():
 		return
 	var loud := state in [S.CHASE, S.RAMPAGE, S.HAVOC] or game.escaping
 	if fac.on_catwalk(global_position):
@@ -1678,7 +1725,7 @@ func _leap_sounds() -> void:
 ## What its habits sound like. State and position are enough, so everyone plays their own.
 func _habit_sounds(dt: float) -> void:
 	_noise_wait -= dt
-	if _noise_wait > 0.0:
+	if _noise_wait > 0.0 or burrow.on():
 		return
 	var at := body.global_position
 	match state:
@@ -1722,10 +1769,12 @@ func _habit_sounds(dt: float) -> void:
 
 func _follow_network(dt: float) -> void:
 	var from := global_position
-	global_position = net_pos if from.distance_to(net_pos) > 5.0 else from.lerp(net_pos, minf(1.0, dt * 12.0))
+	# Through a hatch it is on one side of it, and then on the other
+	global_position = net_pos if from.distance_to(net_pos) > 5.0 or Crawlways.inside(from) != Crawlways.inside(net_pos) else from.lerp(net_pos, minf(1.0, dt * 12.0))
 	rotation.y = lerp_angle(rotation.y, net_yaw, minf(1.0, dt * 12.0))
 	if leap >= 0.0:
-		leap += dt * _leap_rate() # carry on smoothly between the host's updates
+		leap += dt * _leap_rate()
+	burrow.t += dt # carry on smoothly between the host's updates
 	_animate(dt)
 
 func _animate(dt: float) -> void:
@@ -1738,17 +1787,29 @@ func _animate(dt: float) -> void:
 	body.hangs = state == S.HANG
 	body.frozen = state == S.DOCILE
 	if multiplayer.is_server():
-		global_position.y = 0.0
+		global_position.y = Crawlways.FLOOR if Crawlways.inside(global_position) else 0.0
 	_leap_sounds()
 	_habit_sounds(dt)
 	_run_tracker(dt)
 	var moved := _was.distance_to(global_position)
 	_was = global_position
 	body.kill = maxf(0.0, body.kill) + dt if state == S.KILL else -1.0
-	_cling(dt)
+	burrow.lie(dt)
+	burrow.sound(dt)
+	if burrow.on():
+		surface = 0
+		body.climb = 0.0
+		body.wall_gap = 0.0
+		body.scrape = 0.0
+		if moved > 1.0: # from one end of a shaft to the other
+			moved = 0.0
+		if burrow.stage in [Burrow.DOWN, Burrow.POUNDING, Burrow.UP]:
+			moved = 1.6 * dt
+	else:
+		_cling(dt)
 	if leap >= Tuning.LEAP_WIND:
 		moved = 0.0 # its feet are off the ground
-	if body.walk(minf(moved, 0.5), dt, state in [S.CHASE, S.RAMPAGE, S.SMASH, S.HAVOC] or (state == S.FRENZY and leap >= 0.0) or (state == S.INVESTIGATE and game.escaping), state == S.STALK):
+	if body.walk(minf(moved, 0.5), dt, state in [S.CHASE, S.RAMPAGE, S.SMASH, S.HAVOC] or (state == S.FRENZY and leap >= 0.0) or (state == S.INVESTIGATE and game.escaping) or (burrow.on() and state not in [S.STUN, S.DOCILE]), state == S.STALK):
 		_stomp()
 	if body.snapped and state == S.CHASE and randf() < 0.4:
 		Sfx.play_at("snap", self, mouth_pos(), -3.0, 14.0, randf_range(0.8, 1.1))

@@ -36,13 +36,15 @@ func _draw() -> void:
 		Game.State.LOBBY:
 			_draw_lobby()
 		Game.State.PLAY:
+			_water()
 			if not game.player.alive or game.player.escaped:
 				_draw_spectator()
 			elif not game.paused or game.kill_clock >= 0.0:
 				_draw_play()
 		Game.State.DEAD:
 			draw_rect(Rect2(Vector2.ZERO, size), _death_black())
-			if end_time > (Tuning.KILL_TIME if _dying() else 1.6):
+			_water()
+			if end_time > (Tuning.KILL_TIME if _dying() else Tuning.DROWN_TIME if game.drown_clock >= 0.0 else 1.6):
 				Style.banner(self, size.y * 0.45, size.x, "NO PULSE" if not game.co_op() else "NO SURVIVORS", 84, Color(0.60, 0.07, 0.05))
 				Style.typed(self, size.y * 0.58, size.x, _again(), 19, MenuRows.PALE)
 		Game.State.WON when game.tutorial:
@@ -145,7 +147,7 @@ func _dying() -> bool:
 
 func _death_black() -> Color:
 	var cut := 1.0 if KillScene.black(game.kill_clock, game.kill_slow) else 0.0
-	return Color(0, 0, 0, cut if _dying() else clampf(end_time - 0.3, 0, 1))
+	return Color(0, 0, 0, cut if _dying() else game.drowned() if game.drown_clock >= 0.0 else clampf(end_time - 0.3, 0, 1))
 
 func _best() -> String:
 	var best := Settings.best_time(game.level, game.together)
@@ -170,11 +172,29 @@ func _draw_waking() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(CloneLab.MURK * Color(0.35, 0.35, 0.35), murk))
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 1.0 - smoothstep(0.3, 1.5, t)))
 
+## In the tunnels: dark between one end of a hatch and the other, and as the last of the air
+## goes, for you or whoever you watch. What the water itself looks like is up to Crawlways.
+func _water() -> void:
+	var who := game._seeing()
+	if who == null:
+		return
+	var murk := 0.45 if game.drown_clock >= 0.0 else 0.0
+	if who.under():
+		murk = 0.45 * (1.0 - who.air)
+	var all := Rect2(Vector2.ZERO, size)
+	if murk > 0.0:
+		draw_rect(all, Color(0.012, 0.028, 0.026, murk))
+	if who.blind() > 0.0:
+		draw_rect(all, Color(0, 0, 0, who.blind()))
+
 func _draw_spectator() -> void:
 	if game.wake_clock >= 0.0:
 		_draw_waking()
 		return
 	var who := game.watching()
+	if game.drown_clock >= 0.0:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, game.drowned()))
+		return
 	if game.dead_for < Tuning.KILL_TIME + 0.6 and not game.player.escaped:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 1.0 if KillScene.black(game.dead_for, game.kill_slow) else 0.0))
 		return

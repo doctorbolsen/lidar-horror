@@ -80,7 +80,8 @@ static func run(t: Node) -> void:
 	t.check(worst.off < 0.01 and g.kill_clock < 0.0 and not p.busy and not is_instance_valid(g.kill_lamp), "and lets you go again, on your feet")
 	m.body.walk(0.0, 1.0 / 60.0, false, false)
 	t.check(m.body.kill < 0.0 and m.body.bloom == 0.0 and m.body.kill_at == Vector3.INF, "and has let go of its pose")
-	await t.until(func() -> bool: return g.held_breath == 0.0, 3.0)
+	p.global_position = f.cell_pos(f.exit_cell) # the last place may have been the echo test chamber
+	await t.until(func() -> bool: return g.held_breath == 0.0 and g.stillness == 0.0, 3.0)
 	t.check(g.held_breath == 0.0 and AudioServer.get_bus_volume_db(AudioServer.get_bus_index("World")) > -1.0, "the world can be heard again")
 	# The light: it goes out once, and no more than that
 	m.set_physics_process(true)

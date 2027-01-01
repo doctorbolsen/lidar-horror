@@ -17,7 +17,7 @@ var times := PackedFloat32Array()
 var kinds := PackedByteArray()
 var beams := 0 ## every reading there was, kept or not
 var tracks := {} ## peer id or IT -> [positions, times]
-var ends: Array[Dictionary] = [] ## {id, pos, time, out, back}: who was caught or got out, where, and when they were seen again (INF: never)
+var ends: Array[Dictionary] = [] ## {id, pos, time, out, back, drowned}: who was caught or got out, where, and when they were seen again (INF: never)
 var breaks := {} ## peer id -> the footprints they did not walk to, but were grown again at
 var closest := INF ## how near it came to you while you lived
 var others := {} ## peer id -> the dots that player has put up, newest last
@@ -79,7 +79,8 @@ func sample(game: Game, dt: float) -> void:
 		step(p.peer_id, p.global_position, game.run_time)
 	step(IT, game.monster.global_position, game.run_time)
 	if game.player.alive and not game.player.escaped:
-		closest = minf(closest, game.player.global_position.distance_to(game.monster.global_position))
+		var by := game.apart(game.player.global_position)
+		closest = minf(closest, by if by < Game.FAR else INF)
 
 func step(id: int, p: Vector3, time: float) -> void:
 	if not tracks.has(id):
@@ -93,9 +94,9 @@ func step(id: int, p: Vector3, time: float) -> void:
 	t[0].append(p)
 	t[1].append(time)
 
-func gone(p: Player, out: bool, time: float) -> void:
+func gone(p: Player, out: bool, time: float, drowned := false) -> void:
 	step(p.peer_id, p.global_position, time)
-	ends.append({"id": p.peer_id, "pos": p.global_position, "time": time, "out": out, "back": INF})
+	ends.append({"id": p.peer_id, "pos": p.global_position, "time": time, "out": out, "back": INF, "drowned": drowned})
 
 ## Somebody who was caught is alive again, somewhere else.
 func back(p: Player, time: float) -> void:
