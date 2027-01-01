@@ -5,6 +5,8 @@ extends SubViewport
 
 var facility: Facility
 var cam := Camera3D.new()
+var wanted := false ## there is something to see
+var _rest := false ## it was drawn last frame, so not in this one
 
 func _ready() -> void:
 	render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -18,14 +20,21 @@ func _ready() -> void:
 
 func _process(_dt: float) -> void:
 	var eye := get_parent().get_viewport().get_camera_3d()
-	var wanted: bool = Settings.gfx.mirrors and eye != null and facility.lit_near(eye.global_position) and (facility.deluge != null and facility.deluge.in_view(eye, 16.0) or facility.puddles.any(
+	wanted = Settings.gfx.mirrors and eye != null and facility.lit_near(eye.global_position) and (facility.deluge != null and facility.deluge.in_view(eye, 16.0) or facility.puddles.any(
 		func(p: Vector3) -> bool: return Vector2(p.x - eye.global_position.x, p.y - eye.global_position.z).length() < 16.0))
-	render_target_update_mode = SubViewport.UPDATE_ALWAYS if wanted else SubViewport.UPDATE_DISABLED
 	facility.puddle_mat.set_shader_parameter("mirror_on", 1.0 if wanted else 0.0)
 	if not wanted:
+		render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_rest = false
 		return
 	# In the rain it hardly ever gets a rest, and the ripples blur it anyway
 	var raining := facility.deluge != null
+	# and every other frame will do. The shader looks things up by where the camera was.
+	_rest = raining and not _rest
+	if raining and not _rest:
+		render_target_update_mode = SubViewport.UPDATE_DISABLED
+		return
+	render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var want := Vector2i(get_window().size) / (3 if raining else 2)
 	cam.far = 20.0 if raining else 4000.0
 	if size != want:
@@ -37,3 +46,4 @@ func _process(_dt: float) -> void:
 	cam.global_transform = Transform3D(Basis(b.x * m, -(b.y * m), b.z * m), eye.global_position * m)
 	cam.fov = eye.fov
 	cam.near = eye.near
+	facility.puddle_mat.set_shader_parameter("mirror_view", cam.get_camera_projection() * Projection(cam.global_transform.affine_inverse()))

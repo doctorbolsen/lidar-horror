@@ -4,6 +4,7 @@ render_mode depth_draw_never;
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap;
 uniform sampler2D mirror_tex : source_color, filter_linear, repeat_disable;
 uniform float mirror_on = 0.0;
+uniform mat4 mirror_view; // what the mirrored camera saw, when that picture was taken
 uniform float rain = 0.0; // 1 while the sprinklers are on
 uniform float rain_age = 0.0; // and for how long they have been
 varying vec3 wpos;
@@ -37,7 +38,9 @@ void fragment() {
 	// Uneven shoreline.
 	float edge = length(UV - 0.5) * 2.0 + (texture(noise_tex, w * 0.3).r - 0.5) * 0.5;
 	float fresnel = mix(0.35, 1.0, pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.0));
-	vec3 mirrored = texture(mirror_tex, clamp(vec2(SCREEN_UV.x, 1.0 - SCREEN_UV.y) + ripple * 0.02, 0.001, 0.999)).rgb;
+	vec4 there = mirror_view * vec4(wpos.x, 0.0, wpos.z, 1.0);
+	vec2 at = vec2(0.5, 0.5) + vec2(0.5, -0.5) * there.xy / max(there.w, 0.001);
+	vec3 mirrored = texture(mirror_tex, clamp(at + ripple * 0.02, 0.001, 0.999)).rgb;
 	ALBEDO = vec3(0.02, 0.024, 0.028);
 	ROUGHNESS = mix(0.06, 0.24, rain); // or every ring would glitter
 	SPECULAR = 0.6;

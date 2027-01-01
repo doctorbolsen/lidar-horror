@@ -99,7 +99,7 @@ static func _cost(t: Node, views: Array, light: Callable) -> Dictionary:
 				await t.get_tree().process_frame
 				sum += RenderingServer.viewport_get_measured_render_time_gpu(all)
 				cpu += RenderingServer.viewport_get_measured_render_time_cpu(all) + Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
-				if g.facility.mirror.render_target_update_mode == SubViewport.UPDATE_ALWAYS:
+				if g.facility.mirror.wanted: # nothing on the frames it rests
 					sum += RenderingServer.viewport_get_measured_render_time_gpu(mirror)
 			out["%s %s gpu" % [v[0], "red" if red else "dark"]] = sum / 60
 			if v[0] == "hall1":

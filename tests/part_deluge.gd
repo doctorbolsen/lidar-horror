@@ -223,3 +223,26 @@ static func _lidar(t: Node) -> void:
 	t.check(gone == f.deluge.puddles.size(), "dots under water are washed away, and no others (%d)" % gone)
 	t.check(l.changes - changes <= 2, "the projector is told %d times" % (l.changes - changes))
 	print("  the slowest frame of that took %.2f ms" % (slowest / 1000.0))
+	# The picture in the puddles is taken every other frame, and looked up by where it was taken
+	var at_wet := f.deluge.puddles[0].at as Vector2
+	var eye := t.get_viewport().get_camera_3d()
+	g.player.set_physics_process(false)
+	g.player.process_mode = Node.PROCESS_MODE_DISABLED
+	eye.top_level = true
+	eye.global_position = Vector3(at_wet.x + 0.5, 1.6, at_wet.y)
+	eye.look_at(Vector3(at_wet.x, 0.0, at_wet.y))
+	g.rain_age = 1000.0 # they have all spread
+	var mirrors: bool = Settings.gfx.mirrors
+	Settings.gfx.mirrors = true
+	f.set_red_lights(true)
+	f.sight.again()
+	await t.frames(3)
+	var drawn := 0
+	for i in 20:
+		await t.get_tree().process_frame
+		drawn += 1 if f.mirror.render_target_update_mode == SubViewport.UPDATE_ALWAYS else 0
+	t.check(f.mirror.wanted and drawn == 10, "the puddles are mirrored on every other frame (%d of 20)" % drawn)
+	var view: Projection = f.puddle_mat.get_shader_parameter("mirror_view")
+	var there := view * Vector4(at_wet.x, 0.0, at_wet.y, 1.0)
+	t.check(Vector2(there.x, there.y).length() / there.w < 0.02, "and show what is above them, where it belongs")
+	Settings.gfx.mirrors = mirrors
