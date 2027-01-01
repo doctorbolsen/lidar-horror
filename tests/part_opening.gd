@@ -50,6 +50,23 @@ static func start(t, map: int) -> Game:
 	g.start()
 	return g
 
+## How much of the hand and the arm is inside the top of the bench: [vertices, metres deep].
+static func in_the_bench(intro: Intro) -> Array:
+	var many := 0
+	var deep := 0.0
+	var bench: Transform3D = (intro.fac.global_transform * intro.fac.cradle * Transform3D(Basis(), -Research.CRADLE)).affine_inverse()
+	for m: MeshInstance3D in intro.hand.find_children("*", "MeshInstance3D", true, false):
+		if not m.is_visible_in_tree():
+			continue
+		var x := bench * m.global_transform
+		for s in m.mesh.get_surface_count():
+			for v: Vector3 in m.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				var p := x * v
+				if absf(p.x) < 0.9 and p.z > 0.0 and p.z < Intro.BENCH_EDGE and p.y < Intro.BENCH_TOP and p.y > Intro.BENCH_TOP - 0.05:
+					many += 1
+					deep = maxf(deep, minf(Intro.BENCH_TOP - p.y, Intro.BENCH_EDGE - p.z))
+	return [many, deep]
+
 static func _scene(t) -> void:
 	for map: int in [3, 4, 5]:
 		var g: Game = await start(t, map)
@@ -66,6 +83,8 @@ static func _scene(t) -> void:
 		var was := Vector3.INF
 		var yaw := 0.0
 		var seen := {}
+		var sunk := 0.0
+		var off := 0.0
 		await t.frames(2)
 		while g.intro and intro.clock < Intro.END - 0.05:
 			var c := intro.clock
@@ -79,6 +98,17 @@ static func _scene(t) -> void:
 			was = g.player.global_position
 			yaw = g.player.rotation.y
 			var here := f.kind_at(f.cell_of(was)) == Facility.Kind.DEVICES
+			if c > Intro.FETCH and c < Intro.CUT and Engine.get_process_frames() % 3 == 0:
+				var into := in_the_bench(intro)
+				if into[1] > maxf(sunk, 0.004):
+					print("  %.2f s: %d points, %.3f m into the bench" % [c, into[0], into[1]])
+				sunk = maxf(sunk, into[1])
+			var beam := g.player.lidar.beam
+			if beam.visible:
+				var ends := [beam.global_position + beam.global_basis.z / 2, beam.global_position - beam.global_basis.z / 2]
+				var glass_at := intro.scanner.global_transform * Vector3(0, 0, -0.19)
+				off = maxf(off, minf(ends[0].distance_to(glass_at), ends[1].distance_to(glass_at)))
+				seen["beams"] = true
 			if c < Intro.CUT:
 				seen["calm"] = seen.get("calm", true) and here and not f.lights_on and not intro.siren.playing and cam.current
 			if c > Intro.BLIP + 0.1 and c < Intro.BLIP + 0.5:
@@ -111,8 +141,10 @@ static func _scene(t) -> void:
 			if c > Intro.SHUT and c < Intro.SHUT + 0.1:
 				seen["hall"] = not here and f.outside.visible
 			await t.frames(1)
-		var all := ["calm", "blip", "lying", "pinched", "worn", "dots", "clear", "untouched", "reach", "sprung", "held", "cut", "alarm", "hall"].filter(func(k: String) -> bool: return not seen.get(k, false))
+		var all := ["calm", "blip", "lying", "pinched", "worn", "dots", "clear", "untouched", "reach", "sprung", "held", "cut", "alarm", "hall", "beams"].filter(func(k: String) -> bool: return not seen.get(k, false))
 		t.check(all.is_empty(), "map %d: radar, eyepiece, lidar, switch, panel, alarms, hall, in that order %s" % [map, all if all else ""])
+		t.check(sunk < 0.004, "map %d: the hand goes over the bench, not through it (%.3f m)" % [map, sunk])
+		t.check(off < 0.03, "map %d: the beams leave the lens (%.3f m off)" % [map, off])
 		t.check(hit.is_empty(), "map %d: never inside a wall or a bench %s" % [map, hit.slice(0, 8) if hit else ""])
 		t.check(jump < 0.13 and turned < 0.12, "map %d: no jumps (%.3f m, %.3f rad a frame at most)" % [map, jump, turned])
 		await t.until(func() -> bool: return g.state == Game.State.PLAY, 2.0)

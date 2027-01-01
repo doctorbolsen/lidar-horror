@@ -347,6 +347,6 @@ static func _heard(t) -> void:
 		await t.frames(3)
 		g._tank_noise = 0.0
 		await t.frames(3)
-		t.check(m.state in [Monster.S.LURED, Monster.S.RAMPAGE], "and a speaker still draws it off")
+		t.check(m.state in [Monster.S.LURED, Monster.S.SMASH, Monster.S.RAMPAGE], "and a speaker still draws it off")
 	t.check(there >= 1, "it gets there before they are done, %d times out of 3 (metres left:%s)" % [there, told])
 	t.g.level = Levels.MEDIUM

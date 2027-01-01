@@ -159,6 +159,7 @@ func _process(dt: float) -> void:
 	if clock > SCAN and fired < SCAN_TIME:
 		var step := minf(dt, SCAN_TIME - fired)
 		fired += step
+		game.player.lidar.lens = scanner.transform * Vector3(0, 0, -0.195)
 		game.player.lidar.show_off(int(2200.0 * step / SCAN_TIME) + 1)
 		if int(fired / 0.05) != int((fired - step) / 0.05):
 			Sfx.play("tick", -18.0)
@@ -190,6 +191,7 @@ func finish() -> void:
 	fac.sight.forget(Array(white_lamps, TYPE_NIL, &"", null))
 	_ambient(0.0)
 	game.player.lidar.beam.visible = false
+	game.player.lidar.lens = Lidar.LENS
 	for n: Node3D in [scanner, hand, radar, visor]:
 		n.queue_free()
 	queue_free()
@@ -345,7 +347,8 @@ func _hold(at: Callable) -> void:
 	var reach := smoothstep(REACH, LIFT - 0.05, clock)
 	hand.visible = scanner.visible and reach > 0.0
 	_grip(false)
-	hand.transform = LOW.interpolate_with(held * GRIP, reach)
+	hand.transform = _over(held * GRIP, reach) if taken <= 0.0 else held * GRIP
+	_bend(Research.WRISTS[0], Research.ELBOWS[0], 0)
 	if at.call(LIFT):
 		Sfx.play("pickup", -6.0, 0.85)
 	if at.call(RAISE):
@@ -357,6 +360,44 @@ const LOW := Transform3D(Basis(Vector3(0.921, 0, -0.389), Vector3(0, 1, 0), Vect
 const PINCH := Transform3D(Basis(), Vector3(0.086, -0.004, 0.0)) ## the eyepiece's right edge
 const LOOK := Transform3D(Basis(Vector3(0.980, 0, 0.199), Vector3(0.028, 0.990, -0.139), Vector3(-0.197, 0.142, 0.970)), Vector3(0.015, -0.055, -0.27)) ## held up for a glance
 const WORN := Transform3D(Basis(), Vector3(0, 0, -0.056))
+
+## The bench, seen from the camera: its top is at y = BENCH_TOP and its edge at z = BENCH_EDGE.
+func _bench() -> Transform3D:
+	return game.player.cam.global_transform.affine_inverse() * fac.global_transform * fac.cradle * Transform3D(Basis(), -Research.CRADLE)
+
+const BENCH_TOP := 0.925
+const BENCH_EDGE := 0.62
+const SHOULDER := Vector3(0.26, -0.34, 0.16) ## seen from the camera
+const SLEEVE := 0.062 ## how thick an arm is
+
+## From out of sight to something on the bench: up in front of it, and then in over the edge.
+func _over(to: Transform3D, share: float) -> Transform3D:
+	var bench := _bench()
+	var goal := bench.affine_inverse() * to.origin
+	var edge := bench * Vector3(goal.x + 0.07, maxf(goal.y, BENCH_TOP) + 0.13, BENCH_EDGE + 0.10)
+	var x := LOW.interpolate_with(to, smoothstep(0.25, 1.0, share))
+	var a := LOW.origin.lerp(edge, share)
+	x.origin = a.lerp(edge.lerp(to.origin, share), share)
+	return x
+
+## An elbow held high enough for the arm to rest on the edge, and not to go through it.
+func _bend(wrist: Vector3, elbow: Vector3, which: int) -> void:
+	var arm: Node3D = hand.get_child(which).get_node("arm")
+	var into := _bench().affine_inverse() * hand.transform
+	var w := into * wrist
+	var e := into * elbow
+	if w.z < BENCH_EDGE and e.z > w.z:
+		var share := clampf((BENCH_EDGE + 0.02 - w.z) / (e.z - w.z), 0.05, 1.0)
+		e.y = maxf(e.y, w.y + (BENCH_TOP + SLEEVE - w.y) / share)
+	var back := into.affine_inverse() * e
+	var turn := Quaternion((elbow - wrist).normalized(), (back - wrist).normalized())
+	arm.transform = Transform3D(Basis(turn), wrist) * Transform3D(Basis(), -wrist)
+	# And on to the shoulder, or there would be an end to it
+	var upper: Node3D = hand.get_child(which).get_node("upper")
+	var joint := hand.transform * (arm.transform * elbow)
+	var along := SHOULDER - joint
+	var up := Vector3.UP if absf(along.normalized().y) < 0.95 else Vector3.RIGHT
+	upper.transform = hand.transform.affine_inverse() * Transform3D(Basis.looking_at(along, up) * Basis.from_scale(Vector3(1, 1, along.length())), joint)
 
 ## Which way the hand is closed: round a grip, or finger and thumb.
 func _grip(pinch: bool) -> void:
@@ -378,7 +419,9 @@ func _wear(at: Callable) -> void:
 		var off := smoothstep(WEAR, WEAR + 0.4, clock)
 		hand.visible = out_to > 0.0 and off < 1.0
 		_grip(true)
-		hand.transform = LOW.interpolate_with(frame.transform * PINCH, out_to).interpolate_with(LOW, off)
+		var from_above := Transform3D(Basis(Vector3.RIGHT, -0.45 * (1.0 - up)), Vector3.ZERO) # clear of what it lies on
+		hand.transform = _over(frame.transform * PINCH * from_above, out_to).interpolate_with(LOW, off)
+		_bend(Research.WRISTS[1], Research.ELBOWS[1], 1)
 	var rim := smoothstep(WEAR - 0.25, WEAR, clock) * (1.0 - smoothstep(REACH - 0.4, REACH + 0.6, clock))
 	view.visible = rim > 0.0
 	var glass: ShaderMaterial = view.material_override
@@ -456,8 +499,10 @@ func _scanner() -> void:
 
 func _radar() -> void:
 	var glove := Research.glove(game.player.number)
-	_part(hand, glove)
-	_part(hand, Research.glove(game.player.number, true))
+	for pinch: bool in [false, true]:
+		var closed := _part(hand, Research.glove(game.player.number, pinch, Research.HAND))
+		_part(closed, Research.glove(game.player.number, pinch, Research.ARM)).name = "arm"
+		_part(closed, Research.upper_arm(game.player.number)).name = "upper"
 	hand.visible = false
 	game.player.cam.add_child(hand)
 	_part(radar, Research.radar())

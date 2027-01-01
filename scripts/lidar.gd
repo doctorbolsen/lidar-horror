@@ -2,6 +2,7 @@ class_name Lidar
 extends Node3D
 ## Fires single beams in a cone. Every hit leaves a white sphere behind.
 
+const LENS := Vector3(0.22, -0.2, -0.3)
 const GONE := -45.0 ## a lost dot is put down here, out of sight
 
 var player: Player
@@ -14,6 +15,7 @@ var charge := 1.0
 var heat := 0.0
 var spread := 0.45
 var glitching := false
+var lens := LENS ## where the beams leave it, seen from the camera
 var changes := 0 ## goes up whenever dots are lost
 var _debt := 0.0
 var _on_entity := 0 ## beams that hit it and have not been reported yet
@@ -122,7 +124,7 @@ func _fire() -> void:
 		add_dot(end)
 		var solid: bool = hit.collider.collision_layer & 17 != 0
 		player.game.log_dot(end, RunLog.ENTITY if it else (RunLog.WALL if solid else RunLog.OTHER))
-	var muzzle := cam.global_position + cam.global_basis * Vector3(0.22, -0.2, -0.3)
+	var muzzle := cam.global_position + cam.global_basis * lens
 	var len := muzzle.distance_to(end)
 	if len > 0.1:
 		beam.visible = true

@@ -374,7 +374,12 @@ const HANDS := [
 ## A fingerless glove closed round a grip that stands at the origin, and the sleeve
 ## behind. `number` is the player's, from 1. With `pinch` it is finger and thumb on
 ## the right edge of something thin instead.
-static func glove(number := 1, pinch := false) -> ArrayMesh:
+## `part` is HAND or ARM if the two have to bend at the wrist.
+enum { WHOLE, HAND, ARM }
+const WRISTS: Array[Vector3] = [Vector3(0.050, -0.055, 0.062), Vector3(0.094, -0.098, 0.052)] ## closed, and pinching
+const ELBOWS: Array[Vector3] = [Vector3(0.150, -0.270, 0.330), Vector3(0.200, -0.290, 0.320)]
+
+static func glove(number := 1, pinch := false, part := WHOLE) -> ArrayMesh:
 	var k := Kit.new()
 	var look: Array = HANDS[posmod(number - 1, 4)]
 	var hide := Looks.paint(look[0], 0.9, 0.0, true)
@@ -386,8 +391,12 @@ static func glove(number := 1, pinch := false) -> ArrayMesh:
 		var y := 0.036 - i * 0.024
 		fingers.append([Vector3(0.046, y, -0.018), Vector3(0.028, y - 0.002, -0.046), Vector3(-0.014, y - 0.004, -0.050), Vector3(-0.035, y - 0.004, -0.024)])
 	var thumb := [Vector3(0.040, 0.012, 0.040), Vector3(0.012, 0.036, 0.048), Vector3(-0.024, 0.044, 0.030)]
-	var wrist := Vector3(0.050, -0.055, 0.062)
-	var elbow := Vector3(0.150, -0.270, 0.330)
+	var wrist := WRISTS[int(pinch)]
+	var elbow := ELBOWS[int(pinch)]
+	if part == ARM:
+		k.ball(wrist, Vector3.ONE * 0.039, worn, 12)
+		_sleeve(k, wrist, elbow, worn, cloth)
+		return k.mesh()
 	if pinch:
 		fingers = [
 			[Vector3(0.066, -0.004, -0.016), Vector3(0.046, 0.016, -0.036), Vector3(0.016, 0.012, -0.030), Vector3(-0.004, 0.004, -0.016)],
@@ -395,8 +404,6 @@ static func glove(number := 1, pinch := false) -> ArrayMesh:
 			[Vector3(0.072, -0.048, -0.014), Vector3(0.046, -0.036, -0.036), Vector3(0.024, -0.042, -0.024), Vector3(0.028, -0.050, -0.004)],
 			[Vector3(0.072, -0.068, -0.006), Vector3(0.050, -0.060, -0.026), Vector3(0.032, -0.064, -0.014), Vector3(0.038, -0.070, 0.004)]]
 		thumb = [Vector3(0.062, -0.040, 0.034), Vector3(0.030, -0.022, 0.030), Vector3(0.0, -0.004, 0.017)]
-		wrist = Vector3(0.094, -0.098, 0.052)
-		elbow = Vector3(0.200, -0.290, 0.320)
 		k.ball(Vector3(0.076, -0.040, 0.008), Vector3(0.024, 0.044, 0.034), hide)
 		k.ball(Vector3(0.076, -0.058, 0.024), Vector3(0.026, 0.036, 0.030), hide)
 	else:
@@ -412,12 +419,24 @@ static func glove(number := 1, pinch := false) -> ArrayMesh:
 		k.pipe(thumb[j], thumb[j + 1], 0.0135 - j * 0.0018, hide if j == 0 else skin)
 		k.ball(thumb[j + 1], Vector3.ONE * (0.0130 - j * 0.0014), hide if j == 0 else skin, 8)
 	k.pipe(Vector3(0.040, -0.025, 0.032) if not pinch else Vector3(0.078, -0.056, 0.022), wrist, 0.031, hide)
+	if part == WHOLE:
+		_sleeve(k, wrist, elbow, worn, cloth)
+	return k.mesh()
+
+## From an elbow up to the shoulder: a metre of it along -z, to be made as long as it is.
+static func upper_arm(number := 1) -> ArrayMesh:
+	var k := Kit.new()
+	var cloth := Looks.paint(HANDS[posmod(number - 1, 4)][2], 0.95 if number != 4 else 0.5, 0.0, true)
+	for i in 6:
+		k.pipe(Vector3(0, 0, -i / 6.0), Vector3(0, 0, -(i + 1) / 6.0), 0.050 + i * 0.002, cloth)
+	return k.mesh()
+
+static func _sleeve(k: Kit, wrist: Vector3, elbow: Vector3, worn: Material, cloth: Material) -> void:
 	k.pipe(wrist, wrist.lerp(elbow, 0.16), 0.040, worn) # the cuff
 	for i in 7: # a sleeve too long for them, pushed up in folds
 		var at := wrist.lerp(elbow, 0.12 + 0.145 * i)
 		k.pipe(at, wrist.lerp(elbow, 0.12 + 0.145 * (i + 1)), 0.045, cloth)
 		k.ball(at + Vector3(0.004 * (i % 2), 0, 0), Vector3(0.053, 0.053, 0.053) * (1.0 + 0.05 * (i % 3)), cloth, 12)
-	return k.mesh()
 
 # --- What locks, somewhere else, when you take it ---
 
