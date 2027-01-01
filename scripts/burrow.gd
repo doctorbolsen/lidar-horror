@@ -24,7 +24,7 @@ const CLIMB := 0.5 ## seconds from the ladder's foot to the lid
 const BLOWS: Array[float] = [0.1, 0.55, 1.0] ## when it hits the lid
 
 var m: Monster
-var ways: Crawlways ## null on the tutorial maps, and then none of this ever happens
+var ways: Crawlways ## null on the first tutorial map, and then none of this ever happens
 var stage := ABOVE
 var t := 0.0 ## seconds into that
 # On the host

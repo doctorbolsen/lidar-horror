@@ -25,7 +25,7 @@ const STEPS := [
 	["office", "Go to the security office.", "The red mark was the occupant. It is in your way."],
 	["board", "Use the security board with {interact}.", ""],
 	["speaker", "Press [1] to switch on the far speaker.", "It goes to loud speakers."],
-	["wait", "Wait.", ""],
+	["wait", "Wait, and watch the plan.", "The red stain is where it last moved, a moment ago. What keeps still does not show."],
 	["pen", "Press [2] to shut the door behind it.", "Doors hold it for a while, not for good."],
 	["panel", "Step away with {interact} and find the lockdown panel.", "{interact} at the panel to start."],
 	["hack", "Break the lock.", "Out of time, and the panel sounds an alarm."],
@@ -33,7 +33,8 @@ const STEPS := [
 	["stun", "Press {use_tool} when it comes.", "Every lamp and siren in the building. It is stunned wherever it is."],
 	["clear", "Leave. The way on is open.", "It wakes angry."],
 	["last", "Break the last panel.", "The exit opens when the last one is down."],
-	["run", "RUN. Hold {sprint}. Follow the EXIT mark.", "It is going there too."],
+	["hush", "Get out of this room, and ready to run.", "Dark and quiet, for a few seconds. Then the alarm."],
+	["run", "RUN. Hold {sprint}. Follow the EXIT mark.", "It is going there too, and it hears you."],
 ]
 
 var game: Game
@@ -157,7 +158,8 @@ func _done() -> bool:
 		"bypass": return p.tool == Player.Tool.FLASH and p.swap_left <= 0.0
 		"stun": return game.overload_left > 0.0
 		"clear": return f.cell_of(p.global_position).y >= TutorialMap.LAST and _shut_behind()
-		"last": return game.escaping
+		"last": return game.lifted()
+		"hush": return game.escaping
 	return false
 
 func _physics_process(dt: float) -> void:
@@ -249,7 +251,7 @@ func _lead() -> void:
 	m.scanned = 0.0
 	m.state = Monster.S.WANDER
 	var here: Vector2i = TutorialMap.LURK
-	if step > STEPS.size() - 3:
+	if now() in ["last", "hush", "run"]:
 		here = TutorialMap.BEHIND
 	elif now() == "clear":
 		here = game.facility.cell_of(m.global_position)

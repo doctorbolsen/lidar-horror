@@ -173,4 +173,6 @@ static func _with_others(t) -> void:
 	g.start_tutorial(true)
 	g.player.set_physics_process(false)
 	await leave(t)
-	t.check(g.sample == Game.Sample.NONE and g.clone_prompt() == "", "nor in the tutorials")
+	t.check(g.sample == Game.Sample.GROWING and g.tank_left <= Tuning.SAMPLE_LESSON, "the advanced tutorial shows it, and takes less time over it")
+	g.start_tutorial()
+	t.check(g.clone_prompt() == "", "the first tutorial knows nothing of it")

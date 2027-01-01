@@ -1525,7 +1525,7 @@ var sample := Sample.NONE
 var wake_clock := -1.0 ## seconds since you came to in the tank; below 0 if you are not in it
 
 func can_sample(p: Player) -> bool:
-	return state == State.PLAY and not together and not tutorial and not lifted() and sample == Sample.NONE and facility.clone_lab != null and p in living()
+	return state == State.PLAY and not together and (not tutorial or advanced) and not lifted() and sample == Sample.NONE and facility.clone_lab != null and p in living()
 
 ## Caught, but not for good. Whoever got out has no use for it: the run is over.
 func second_life() -> bool:
@@ -1534,12 +1534,13 @@ func second_life() -> bool:
 func _leave_sample(p: Player) -> void:
 	sample = Sample.GROWING
 	in_tank = p.peer_id
-	tank_left = Tuning.SAMPLE_TIME
-	tank_whole = Tuning.SAMPLE_TIME
+	var secs := Tuning.SAMPLE_LESSON if tutorial else Tuning.SAMPLE_TIME
+	tank_left = secs
+	tank_whole = secs
 	_tank_noise = 0.0
 	monster.woken = true # no quiet start for anybody who makes this much noise
 	jolt = maxf(jolt, 0.12)
-	facility.clone_lab.begin(p.number, Tuning.SAMPLE_TIME, true)
+	facility.clone_lab.begin(p.number, secs, true)
 
 ## A heart beats twice, and it is not the one in your chest.
 func _sample_ready() -> void:

@@ -41,7 +41,7 @@ static func foot(c: Vector2i) -> Vector3:
 ## Where they go. Before anything is built, so that the floor can leave room for the hatches.
 func plan(f: Facility) -> void:
 	fac = f
-	_dig(_choose())
+	_dig(_choose() if f.hatch_cells.is_empty() else f.hatch_cells)
 
 ## Once the building is finished. Whoever wants to see it as well calls dress() after this.
 func build(f: Facility) -> void:

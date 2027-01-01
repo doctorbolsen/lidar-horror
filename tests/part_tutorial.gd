@@ -128,6 +128,7 @@ static func run(t: Node) -> void:
 	t.check(await at(t, "speaker"), "the board")
 	t.press(KEY_1)
 	t.check(await at(t, "wait") and f.speakers[0].on, "the speaker")
+	t.check(await t.until(func() -> bool: return not g.board.reports().is_empty(), 15.0) and g.lesson.now() == "wait", "the plan shows where it moves")
 	t.check(await at(t, "pen", 25.0), "the entity goes to it")
 	t.press(KEY_2)
 	t.check(await at(t, "panel") and f.blast_doors[TutorialMap.Door.PEN].closed, "and is shut in")
@@ -176,6 +177,7 @@ static func run(t: Node) -> void:
 			Input.action_release("use_tool")
 		await t.frames(1)
 	Input.action_release("use_tool")
+	t.check(await at(t, "hush", 2.0) and not g.escaping, "the last panel, and the quiet after it")
 	t.check(await at(t, "run", Tuning.HUSH_TIME + 2.0) and await t.until(func() -> bool: return not g.unseen, 0.1) and g.escaping and not g.unseen, "the last panel lifts the lockdown")
 	# Dawdle, and be caught again
 	t.check(await t.until(func() -> bool: return g.kill_clock >= 0.0, 60.0), "now it hunts in earnest")

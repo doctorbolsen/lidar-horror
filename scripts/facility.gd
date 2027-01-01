@@ -89,7 +89,7 @@ var tracker_spot := Vector3.ZERO ## where the tracker lies in the entity's chamb
 var deck_way := Vector2i.ZERO ## from the chamber towards its observation deck
 var windows := {} ## edges with a window in them, instead of a whole wall
 var clone_lab: CloneLab ## the cloning chamber; none on the first tutorial map
-var crawl: Crawlways ## the maintenance tunnels under it all; none on the tutorial maps
+var crawl: Crawlways ## the maintenance tunnels under it all; none on the first tutorial map
 var ranging: Ranging ## the lidar test room; none on the first tutorial map
 var breach := Vector2i.ZERO ## the cell of the chamber whose ceiling was broken through once, and plated over
 var surging := false ## the emergency lighting is being overloaded
@@ -102,6 +102,7 @@ var rules: Dictionary = Levels.ALL[Levels.MEDIUM]
 var plot := Rect2i(0, 0, GW, GH) ## the part of the grid this building may use
 var tutorial := false ## build the fixed tutorial map instead (see TutorialMap)
 var advanced := false ## the second of them (see AdvancedMap)
+var hatch_cells: Array[Vector2i] = [] ## where the tunnels come up, if the map has its own idea of that
 
 func build() -> void:
 	if tutorial and advanced:
@@ -115,7 +116,7 @@ func build() -> void:
 		_choose_blast_doors()
 		_choose_tunnels()
 	_build_astar()
-	if not tutorial:
+	if not tutorial or advanced:
 		crawl = Crawlways.new()
 		crawl.plan(self)
 	var after := randi() # some engine nodes draw random numbers too, but only with a real screen
@@ -137,7 +138,7 @@ func build() -> void:
 	Ranging.furnish(self)
 	CloneLab.furnish(self)
 	_dress_halls()
-	if rules.sprinklers and not tutorial:
+	if rules.sprinklers and (not tutorial or advanced):
 		Deluge.fit_heads(self)
 	_place_red_lights()
 	if crawl:

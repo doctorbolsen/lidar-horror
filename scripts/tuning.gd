@@ -119,6 +119,7 @@ const CLONE_CHARGE := 0.15
 ## Alone you can leave a sample of yourself there instead, once in a run. Seconds the tank
 ## is at it, as loud as ever, before a body waits in it in case you are caught.
 const SAMPLE_TIME := 60.0
+const SAMPLE_LESSON := 12.0 ## the same in the tutorial, which has other things to show
 ## Coming to in there: seconds until the glass opens, and until you stand in front of it.
 const WAKE_OPEN := 2.6
 const WAKE_TIME := 5.2
