@@ -34,7 +34,18 @@ static func run(t: Node) -> void:
 	await t.frames(4)
 	t.check(dials.shown == Player.Tool.LIDAR, "the old plate goes away first")
 	await t.frames(int(Tuning.TOOL_SWAP_TIME * 60) + 4)
-	t.check(dials.shown == Player.Tool.RADAR and is_equal_approx(dials.tool_plate.position.y, dials.size.y - Gauges.EDGE - Gauges.tool_size(Player.Tool.RADAR).y), "and the new one is up when the tool is ready")
+	t.check(dials.shown == Player.Tool.RADAR and is_equal_approx(dials.tool_plate.position.y, dials.size.y - Gauges.EDGE - Gauges.TOOL_SIZE.y), "and the new one is up when the tool is ready")
+	# One plate for all of them: the same size, in the same place, steel and light and frost as well
+	var same := true
+	var place := Rect2(Vector2(Gauges.EDGE, dials.size.y - Gauges.EDGE - Gauges.TOOL_SIZE.y), Gauges.TOOL_SIZE)
+	for tool: int in Player.Tool.values():
+		p.select(tool as Player.Tool)
+		await t.frames(int(Tuning.TOOL_SWAP_TIME * 60) + 4)
+		same = same and dials.shown == tool and dials.tool_plate.get_rect().is_equal_approx(place)
+		for part: Control in [dials.tool_plate.get_node("Steel"), dials.tool_plate.get_node("Light"), dials.rime]:
+			same = same and part.position == Vector2.ZERO and part.size.is_equal_approx(Gauges.TOOL_SIZE)
+	t.check(same, "every tool has the same plate in the same place")
+	t.check(is_equal_approx(dials.body_plate.size.y, Gauges.TOOL_SIZE.y) and is_equal_approx(dials.body_plate.get_rect().end.y, place.end.y), "and yours is as tall, at the other side")
 	for tool: int in Player.Tool.values(): # draw each of them, in every state that has its own look
 		dials.shown = tool as Player.Tool
 		p.tool = tool as Player.Tool
@@ -52,7 +63,6 @@ static func run(t: Node) -> void:
 	dials.shown = Player.Tool.FLASH
 	p.tool = Player.Tool.FLASH
 	dials._process(0.016)
-	t.check(dials.tool_plate.size.is_equal_approx(Gauges.TOOL_SIZE) and dials.tool_plate.get_node("Steel").size.is_equal_approx(Gauges.TOOL_SIZE), "only the radar gets the large plate")
 	var began := Time.get_ticks_usec()
 	for i in 500:
 		dials._process(1.0 / 60.0)

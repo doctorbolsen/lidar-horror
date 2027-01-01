@@ -163,10 +163,11 @@ When the last panel goes, everything stops: the water, the hum and every light. 
 seconds there is nothing but the dark. Then the lamps come on one after another towards the
 way out, the hatch opens, and the sirens, the red light and the sprinklers start all at
 once. Until then the entity is down with the rest, and the alarm stuns it for four seconds
-more. Then it goes berserk all over the building,
-tearing up one room after another. Adrenaline keeps you going: you can sprint without
-tiring until you are out. But it is now a little faster than you, on every difficulty, so
-listen where it is and stay out of its way.
+more. Then it makes for the rooms around the way out and tears up one after another.
+Adrenaline keeps you going: you can sprint without tiring until you are out. But it is now
+a little faster than you, on every difficulty, and it still hears you run: it rears up,
+screams, and comes to where the noise was. So listen where it is. While it throws itself
+about in a room it notices less, and it finds nobody where you no longer are.
 
 A speaker lures it if it is close enough to place the sound; further off it
 rampages instead. Leave one on for two minutes and it goes straight there from
@@ -313,6 +314,7 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/clone_lab.gd`, `shaders/vat_*.gdshader`: the cloning chamber, its machine and the failures; who may use it is up to `scripts/game.gd`
 - `tools/make_clones.py`: sculpts what is in its tanks into `models/` (needs numpy)
 - `scripts/frost.gd`, `shaders/frost_view.gdshader`: the burst coolant bay, its gas and its ice
+- `tools/make_skin.py`: draws the entity's scars, pores and dirt in `textures/`, on the head from `tools/make_entity.py` (needs numpy, scipy and pillow)
 - `tools/make_frost.py`: grows the frost in `textures/` (needs numpy, scipy and pillow)
 - `scripts/ambience.gd`: background noises, only for show
 - `shaders/dread.gdshader`: tunnel vision
@@ -333,4 +335,5 @@ A finished build can be tried with `Detection.x86_64 -- --start`, which skips th
 Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.
 `tests/danger.py run FILE --seeds 40`, then `show FILE`, measures how dangerous the entity is on each difficulty.
+`tests/escape.py FILE` does the same for the run to the exit.
 `tests/sheet.tscn` makes contact sheets of the entity in every pose, by light and by lidar.

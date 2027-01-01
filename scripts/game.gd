@@ -1486,9 +1486,9 @@ var wake_clock := -1.0 ## seconds since you came to in the tank; below 0 if you 
 func can_sample(p: Player) -> bool:
 	return state == State.PLAY and not together and not tutorial and not lifted() and sample == Sample.NONE and facility.clone_lab != null and p in living()
 
-## Caught, but not for good.
+## Caught, but not for good. Whoever got out has no use for it: the run is over.
 func second_life() -> bool:
-	return not together and sample == Sample.WAITING
+	return not together and sample == Sample.WAITING and not player.escaped
 
 func _leave_sample(p: Player) -> void:
 	sample = Sample.GROWING
@@ -1703,6 +1703,7 @@ func _play_kill(dt: float) -> void:
 		Sfx.play("kill_breath", -9.0, randf_range(0.95, 1.05))
 	if now.call(strike):
 		Sfx.play("kill_strike", 6.0, randf_range(0.95, 1.03))
+		Sfx.play("kill_screech", 4.0, randf_range(0.94, 1.05)) # and goes on in the dark
 	var after := maxf(0.0, k - slam)
 	var face := monster.body.face().lerp(monster.body.mouth(), 0.4)
 	var away := (kill_spot - monster.global_position) * Vector3(1, 0, 1)

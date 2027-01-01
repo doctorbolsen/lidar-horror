@@ -201,8 +201,11 @@ const ECHO_STILL := 0.75
 ## Once it is chasing you it is harder to shake off.
 const ECHO_CHASE := Vector2(4.6, 6.0)
 const ECHO_CHASE_CROUCHED := Vector2(2.8, 4.0)
-## With the exit open.
-const ECHO_ESCAPE := 11.0
+## With the exit open: while it looks for you, the share of that if you crouch, and once
+## it is after you. It hears you run from further off (see ESCAPE_HEARING).
+const ECHO_ESCAPE := 8.0
+const ECHO_ESCAPE_CROUCHED := 0.55
+const ECHO_ESCAPE_CHASE := 11.0
 ## Between clicks, and while stalking (when it does not click at all).
 const CLOSE_TOUCH := 1.9
 const CLOSE_STALK := 3.2
@@ -463,6 +466,22 @@ const FILM_GRAIN := 0.075
 ## another, for so many seconds each if there is space to throw itself about in.
 const ESCAPE_STUN := 4.0
 const HAVOC_TIME := Vector2(1.2, 3.2)
+## It keeps to so many rooms, the nearest to the way out by corridor. The last cells before
+## the exit are not for it: it goes there after somebody, and never stays.
+const HAUNT_ROOMS := 5
+const DOORSTEP := 4
+## What it hears of you then, as a share of what it would without the sirens. And what is
+## left of that while it throws itself about in a room, or is after a noise already. In a
+## room its echo suffers as much.
+const ESCAPE_HEARING := 1.1
+const HAVOC_DULLED := 0.6
+## At a noise it rears up and lets you know for so many seconds (times `warning` in Levels,
+## and half as long if it finds you by its echo), then runs to where that was, and sniffs
+## about there for so many.
+const ESCAPE_WARNING := 1.5
+const ESCAPE_SEARCH := 1.6
+## It has to have been near for this long before it finds you: compare TELL_REACT.
+const ESCAPE_REACT := 0.6
 ## Between the last panel and the alarm: everything stops, the water as well, and for so
 ## many seconds there is nothing to see. It calls, somewhere. Then the lamps come on, one
 ## after another from that panel to the way out, the hatch opens, and at HUSH_TIME all of

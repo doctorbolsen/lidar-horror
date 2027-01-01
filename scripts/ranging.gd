@@ -698,7 +698,7 @@ func _physics_process(dt: float) -> void:
 	if _noise_in <= 0.0 and multiplayer.is_server():
 		_noise_in = Tuning.PROJECTOR_NOISE_EVERY
 		if not game.unseen:
-			NoiseBus.emit_noise(global_position, Tuning.NOISE_PROJECTOR, true)
+			NoiseBus.emit_noise(global_position, Tuning.NOISE_PROJECTOR, not game.escaping) # by then only one more machine
 
 func _process(dt: float) -> void:
 	if on and game.state != Game.State.PLAY:

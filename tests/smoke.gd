@@ -352,6 +352,7 @@ func _kill() -> void:
 	m.state = Monster.S.WANDER
 	m.leap = -1.0
 	m.stalk_rest = 1e9 # or it may choose to stand there and wait
+	m._told[g.player] = [9.0, 0.0] # or walk off while it gives its warning
 	check(await until(func() -> bool: return g.state == Game.State.DEAD, 5.0), "then it is real")
 	check(g.kill_clock < 0.5 and m.state == Monster.S.KILL, "the kill plays out after the run ends")
 	check(_playing("kill_seize") and not _playing("kill_slam") and g.held_breath == 1.0, "every other sound stops as it seizes you")
@@ -359,7 +360,7 @@ func _kill() -> void:
 	check(await until(func() -> bool: return g.kill_clock >= KillScene.strike(g.kill_slow) - 0.05, 3.0) and not _playing("kill_strike"), "looks at you")
 	var mouth_at := m.body.mouth()
 	check(g.player.cam.global_position.distance_to(mouth_at) < 0.8 and (-g.player.cam.global_basis.z).dot(g.player.cam.global_position.direction_to(mouth_at)) > 0.85, "right in your face")
-	check(await until(func() -> bool: return KillScene.black(g.kill_clock, g.kill_slow), 2.0) and _playing("kill_strike"), "and strikes")
+	check(await until(func() -> bool: return KillScene.black(g.kill_clock, g.kill_slow), 2.0) and _playing("kill_strike") and _playing("kill_screech"), "and strikes, screeching")
 	check(await until(func() -> bool: return g.kill_clock > Tuning.KILL_TIME, 4.0), "to the end")
 	g.start()
 	await frames(5)
@@ -888,7 +889,7 @@ func _finish() -> void:
 		longest = maxi(longest, stood)
 		last = g.monster.global_position
 	print("  %d rooms in 45 s, %.0f s of it throwing itself about, still for %.1f s at most" % [been.size(), spree / 60.0, longest / 60.0])
-	check(been.size() >= 6 and spree > 120 and longest < 60 * 6, "the entity wrecks one room after another, and does not sit by the exit")
+	check(been.size() >= 3 and spree > 60 and longest < 60 * 3, "the entity wrecks one room after another, and does not sit by the exit") # which rooms: part_haunt.gd
 	g.unseen = false
 	g.monster.set_physics_process(false)
 	g.monster.global_position = f.cell_pos(f.cells[-1])

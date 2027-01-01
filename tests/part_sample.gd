@@ -31,6 +31,7 @@ static func run(t) -> void:
 	await _without(t)
 	await _second(t)
 	await _way_out(t)
+	await _got_out(t)
 	await _with_others(t)
 	t.g.to_menu()
 
@@ -140,6 +141,21 @@ static func _way_out(t) -> void:
 	t.check(g.escaping and g.state == Game.State.PLAY and g.player.safe > 5.0, "with the alarm still going")
 	await t.frames(60 * 10)
 	t.check(g.monster.state != Monster.S.WANDER, "and the entity still tearing the place down (%s)" % Monster.S.keys()[g.monster.state])
+
+## Getting out with one still waiting: that is the end, and nobody wakes up in there.
+static func _got_out(t) -> void:
+	var g := begin(t)
+	await leave(t)
+	await ready(t)
+	t.check(g.second_life(), "one waits")
+	for i in g.facility.panels.size():
+		g._panel_down(i, false)
+	await t.until(func() -> bool: return g.escaping, 15.0)
+	g.player.global_position = Vector3(g.facility.cell_pos(g.facility.exit_cell).x, 0, Facility.GH * Facility.CELL + Tuning.WAY_OUT + 0.5)
+	t.check(await t.until(func() -> bool: return g.player.escaped, 1.0), "out through the hatch")
+	t.check(g.state == Game.State.WON, "which wins the run, unused sample or not")
+	await t.frames(60 * 6)
+	t.check(g.state == Game.State.WON and g.wake_clock < 0.0 and g.sample == Game.Sample.WAITING and g.player.escaped, "and nobody comes to in the tank after that")
 
 static func _with_others(t) -> void:
 	var g: Game = t.g

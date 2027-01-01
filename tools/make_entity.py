@@ -7,6 +7,7 @@ Y is up, it faces -Z, and 1 unit is 1 metre.
 
 Vertex data for shaders/flesh.gdshader:
   UV = rest position x, y     UV2 = rest position z, 0
+  TEXCOORD_2 (CUSTOM0) = which way the skin faced at rest, x and y without their signs
   COLOR = (openness of the surface, rot, bare bone, 1 on the skin and 0 inside the head)
 
 It is a person, or the parts of several: grown in a tank, half as big again, and never
@@ -605,19 +606,23 @@ def main():
 def write_glb(path, v, normal, tris, colour, joints, weights):
     blob, views, accessors = b"", [], []
 
-    def add(a, kind, comp, target=None, bounds=False):
+    def add(a, kind, comp, target=None, bounds=False, stride=None):
         nonlocal blob
         blob += b"\0" * (-len(blob) % 4)
-        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes, **({"target": target} if target else {})})
-        accessors.append({"bufferView": len(views) - 1, "componentType": comp, "count": len(a), "type": kind,
+        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": a.nbytes, **({"target": target} if target else {}),
+                      **({"byteStride": stride} if stride else {})})
+        accessors.append({"bufferView": len(views) - 1, "componentType": comp, "count": len(a), "type": kind, **({"normalized": True} if stride else {}),
                           **({"min": a.min(0).tolist(), "max": a.max(0).tolist()} if bounds else {})})
         blob += a.tobytes()
         return len(accessors) - 1
 
     f = lambda a: np.ascontiguousarray(a, np.float32)
+    faces = np.zeros((len(v), 4), np.uint8)  # two bytes, and two to fill up
+    faces[:, :2] = np.abs(normal[:, :2]).clip(0, 1) * 255 + .5
     attrs = {
         "POSITION": add(f(v), "VEC3", 5126, 34962, True), "NORMAL": add(f(normal), "VEC3", 5126, 34962),
         "TEXCOORD_0": add(f(v[:, :2]), "VEC2", 5126, 34962), "TEXCOORD_1": add(f(np.stack([v[:, 2], v[:, 2] * 0], 1)), "VEC2", 5126, 34962),
+        "TEXCOORD_2": add(faces, "VEC2", 5121, 34962, stride=4),
         "COLOR_0": add(f(colour), "VEC4", 5126, 34962),
         "JOINTS_0": add(np.ascontiguousarray(joints, np.uint16), "VEC4", 5123, 34962), "WEIGHTS_0": add(f(weights), "VEC4", 5126, 34962),
     }

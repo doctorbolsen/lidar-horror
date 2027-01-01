@@ -2,8 +2,9 @@ extends Node3D
 ## Its face, close to: shut and coming apart, in white light and in red, and a lidar view.
 ## Run: godot --path . res://tests/face.tscn -- /output/folder
 func _ready() -> void:
+	seed(3) # it holds its head the same way every time
 	var out := OS.get_cmdline_user_args()[0]
-	get_window().size = Vector2i(1000, 700)
+	get_window().size = Vector2i(1500, 1050)
 	var env := WorldEnvironment.new()
 	env.environment = Looks.environment()
 	env.environment.volumetric_fog_enabled = false
@@ -54,6 +55,9 @@ func _ready() -> void:
 		img.convert(Image.FORMAT_RGB8)
 		img.resize(1000, 700)
 		sheet.blit_rect(img, Rect2i(0, 0, 1000, 700), Vector2i(n % 3 * 1000, n / 3 * 700))
+		if n in [0, 1, 4]:
+			img = get_viewport().get_texture().get_image()
+			img.save_png(out.path_join("face_%d.png" % n))
 		n += 1
 	sheet.resize(1800, 1260)
 	sheet.save_png(out.path_join("face.png"))

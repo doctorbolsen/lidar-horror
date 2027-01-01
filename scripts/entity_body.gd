@@ -71,6 +71,8 @@ func setup(shapes_on: Node3D) -> void:
 		bone[skel.get_bone_name(i)] = i
 	flesh.shader = load("res://shaders/flesh.gdshader")
 	flesh.set_shader_parameter("noise_tex", Looks.noise())
+	flesh.set_shader_parameter("scar_tex", load("res://textures/skin_scars.png"))
+	flesh.set_shader_parameter("grain_tex", load("res://textures/skin_grain.png"))
 	var mesh: MeshInstance3D = model.find_children("*", "MeshInstance3D", true, false)[0]
 	mesh.material_override = flesh
 	mesh.extra_cull_margin = 1.0

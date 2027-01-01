@@ -247,6 +247,7 @@ func _draw() -> void:
 			r.position.y -= 10.0 * (1.0 - minf(1.0, drop))
 			MenuRows.row(self, r, items()[i], i == choice, "" if game.address.visible else notes()[i], -1.0, 21)
 	MenuRows.words(self, Vector2(left, size.y - Style.MARGIN - 4), "Arrows or mouse to choose     [Enter] select" + ("" if sheet == Sheet.MAIN or game.address.visible else "     [Esc] back"), Style.SMALL, MenuRows.PALE)
+	draw_string(Style.DIAL, Vector2(size.x - Style.MARGIN - 200, size.y - Style.MARGIN - 4), "v" + Reach.VERSION, HORIZONTAL_ALIGNMENT_RIGHT, 200, Style.SMALL, MenuRows.PALE)
 	if game.menu_note != "":
 		Style.tape(self, Vector2(left + ROW.x + Style.ASIDE, _row(items().size() - 1).position.y + 3), game.menu_note, 16)
 	if game.address.visible:

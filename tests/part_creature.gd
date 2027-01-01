@@ -112,7 +112,7 @@ static func run(t: Node) -> void:
 	t.check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE or g.state == Game.State.DEAD, "and that is the end of you")
 	# No sound of its is cut off flat: that is what makes a voice sound like a machine
 	var clean := true
-	for id: String in ["jumpscare", "grab", "screech", "bite", "clicks", "click", "kill_strike", "kill_breath"]:
+	for id: String in ["jumpscare", "grab", "screech", "bite", "clicks", "click", "kill_strike", "kill_screech", "kill_breath"]:
 		var data := FileAccess.get_file_as_bytes("res://audio/%s.wav" % id).slice(44)
 		var peak := 0
 		var flat := 0

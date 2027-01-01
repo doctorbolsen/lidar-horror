@@ -895,3 +895,19 @@ x = t(1.9); save("gasp", air(x, 450, 4200, ((0, .7), (.04, 1), (.16, .3), (.2, 0
 # A shoulder against the wall, slowly
 x = t(.35); save("thud", np.sin(2 * np.pi * 70 * x) * np.exp(-x * 24) + 1.6 * band(lungs.normal(0, 1, len(x)), 60, 420) * np.exp(-x * 26) + .25 * band(lungs.normal(0, 1, len(x)), 500, 2500) * np.exp(-x * 14), .7)
 rng = before20
+
+# --- Version 21: what it does while it strikes. Its own dice ---
+# The strike itself is over in a tenth of a second and nearly all bass. This is its voice:
+# a snarl tearing open into a screech, in the range where ears are keenest, on into the
+# dark, where it breaks and runs out in its chest
+before21 = rng
+rng = np.random.default_rng(2121)
+x = t(1.5); hold = swell(x, .010, .62, 5.5) * (1 - .30 * np.exp(-((x - .36) / .035) ** 2))
+shape = ((0, *ROAR), (.06, *TORN), (.5, *TORN), (.75, *ROAR), (1.5, *SHUT))
+high = glide(x, (0, 310), (.07, 690), (.30, 820), (.37, 600), (.52, 900), (.72, 520), (1.5, 170))
+low = glide(x, (0, 96), (.10, 142), (.5, 118), (.8, 82), (1.5, 44))
+y = 1.25 * voice(x, high, shape, 1.3, 47, .75, jitter=.06, shimmer=.45, double=.45, edge=.09)
+y += .8 * voice(x, high * 1.19 * drift(x, 4, .07), shape, 1.7, 61, .85, jitter=.085, shimmer=.5, double=.35)
+y += 1.0 * voice(x, low, shape, .7, 29, .65, jitter=.06, shimmer=.4, double=.55, edge=.08)
+save("kill_screech", press(hall(band(np.tanh(.6 * hold * (y + .3 * spittle(x, 90))), 60, 8500), .6, .12)[:int(1.7 * SR)], 8), .95)
+rng = before21
