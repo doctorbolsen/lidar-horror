@@ -12,7 +12,9 @@ for name in Linux Windows; do
 	echo "$log" | grep -E 'ERROR' && exit 1
 done
 for os in linux windows; do
-	mkdir -p build/$os/licences && cp fonts/*.txt build/$os/licences/ || exit 1 # the fonts ask for it
+	mkdir -p build/$os/licences && cp fonts/*.txt build/$os/licences/ || exit 1 # the fonts ask for it, and so does Godot
+	godot --headless --path . -s tools/licences.gd -- "$PWD/build/$os/licences" >/dev/null || exit 1
+	[ -s build/$os/licences/Godot-LICENSE.txt ] && [ -s build/$os/licences/Godot-third-party.txt ] || exit 1
 	(cd build/$os && zip -q -9 -r "../Detection-$version-$os.zip" .) || exit 1
 done
 ls -la build/*.zip

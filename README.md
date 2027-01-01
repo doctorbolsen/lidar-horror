@@ -358,3 +358,12 @@ Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing e
 `tests/danger.py run FILE --seeds 40`, then `show FILE`, measures how dangerous the entity is on each difficulty.
 `tests/escape.py FILE` does the same for the run to the exit.
 `tests/sheet.tscn` makes contact sheets of the entity in every pose, by light and by lidar.
+
+## Licence
+
+Copyright (c) 2026-2027 doctorbolsen. All rights reserved: see `LICENSE`. You are welcome to
+download the game and play it.
+
+Made with [Godot Engine](https://godotengine.org), under the MIT licence. The fonts are Saira Stencil One
+and Share Tech Mono (SIL Open Font License 1.1) and Special Elite (Apache License 2.0), with their licences in
+`fonts/`. Every build has all of these in its `licences` folder; `tools/licences.gd` writes the ones for Godot.

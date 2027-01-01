@@ -1,0 +1,10 @@
+Copyright (c) 2026-2027 doctorbolsen. All rights reserved.
+
+You may download the released builds of Detection and play them. Nothing else in this
+repository (code, models, sounds, textures and text) may be copied, changed, distributed
+or sold without written permission, beyond what GitHub's Terms of Service allow.
+
+This does not cover the work of others, which stays under its own licence:
+
+- The fonts in fonts/: see the licence files beside them.
+- Godot Engine and what it contains, in the released builds: see the licences folder there.
