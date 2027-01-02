@@ -57,6 +57,7 @@ func tick(dt: float, on: bool) -> void:
 	active = (on or _in != null) and battery > 0.0
 	if active:
 		Feats.used("radar")
+		player.game.job.tell("radar")
 	if _in and _flat == active:
 		_flat = not active
 		player.game.radar_flat(_flat)

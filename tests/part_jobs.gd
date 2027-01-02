@@ -1,0 +1,433 @@
+extends RefCounted
+## Contracts and challenges: what is drawn for which building, and every one of them met and
+## not met, on all four levels.
+
+const OPEN := Job.State.OPEN
+const DONE := Job.State.DONE
+const FAILED := Job.State.FAILED
+
+static func run(t: Node) -> void:
+	await t.fresh()
+	_draw(t)
+	_strange(t)
+	for level in Levels.ALL.size():
+		await _contracts(t, level)
+		await _challenges(t, level)
+	await _fits(t)
+	await _scan(t)
+	await _ends(t)
+	await _screen(t)
+	_plain(t)
+
+## A run with these goals. Nothing moves in it but what we move.
+static func go(t: Node, level: int, contract := {}, challenge := {}, ids := [1]) -> void:
+	var g: Game = t.g
+	g.mode = Game.Mode.CONTRACTED
+	g._begin(40 + level, PackedInt32Array(ids), false, level, {mode = Game.Mode.CONTRACTED, goals = {valuables = {}, contract = contract, challenge = challenge}})
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	g.monster.set_physics_process(false)
+	g.events.timer = 1e9
+	g.player.set_physics_process(false)
+	await t.frames(3)
+
+static func look(t: Node) -> void:
+	await t.frames(16) # it looks five times a second
+
+static func stand(t: Node, c: Vector2i, below := false) -> void:
+	t.g.player.global_position = t.g.facility.cell_pos(c) + Vector3.UP * (Crawlways.FLOOR if below else 0.0)
+
+static func room(f: Facility, kind: int) -> Rect2i:
+	return f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == kind)[0].rect
+
+# --- Drawing them ---
+
+static func _fine(job: Job, rules: Dictionary, got: Dictionary, people: int) -> String:
+	if got.offers.size() != 3:
+		return "%d offers" % got.offers.size()
+	if got.challenge.is_empty():
+		return "no challenge"
+	var ids := {}
+	var panels: int = rules.panels
+	for c: Dictionary in got.offers:
+		ids[c.id] = true
+		if Job.clash(c, got.challenge):
+			return "%s with %s" % [c.id, got.challenge.id]
+		if Job.checked("contract", c) != c or job.words("contract", c) == "" or "%" in job.words("contract", c).replace("%d", "").trim_prefix("Scan ").trim_prefix("Map ").substr(3):
+			return "nonsense: %s" % [c]
+		if c.id == "smash" and (c.count > panels - (panels + 1) / 3 or rules.offices == 0) or c.id == "hack" and c.count != panels \
+				or c.id == "crawl" and rules.hatches < 2 or c.id == "offices" and c.count != rules.offices or c.id == "dock" and rules.tests == 0 \
+				or c.id == "scan" and (c.room == Facility.Kind.SECURITY and rules.offices == 0 or c.room in [Facility.Kind.ANECHOIC, Facility.Kind.RANGING] and rules.tests == 0):
+			return "impossible: %s" % [c]
+	if ids.size() != 3:
+		return "twice the same"
+	var rule: Dictionary = got.challenge
+	if Job.checked("challenge", rule) != rule or job.words("challenge", rule) == "" or rule.id == "alive" and rule.alone != (people == 1) \
+			or rule.id in ["boards", "speakers"] and rules.offices == 0 or rule.id == "tunnels" and rules.hatches == 0 or rule.id == "batteries" and rules.batteries == 0:
+		return "moot: %s" % [rule]
+	return ""
+
+static func _draw(t: Node) -> void:
+	var job: Job = t.g.job
+	var wrong := {}
+	var seen := {}
+	var odd: Array[Dictionary] = []
+	for change: Dictionary in [{panels = 1}, {panels = 1, offices = 0, hatches = 0, tests = 0, batteries = 0}, {panels = 2, offices = 0}, {panels = 12, offices = 5, tests = 4, hatches = 1},
+			{hatches = 0}, {tests = 0}, {batteries = 0, speakers = 0}]:
+		var r: Dictionary = Levels.ALL[1].duplicate()
+		r.merge(change, true)
+		odd.append(r)
+	for i in 6000:
+		var rules: Dictionary = (Levels.ALL + odd)[i % (Levels.ALL.size() + odd.size())]
+		var people := 1 + i / 11 % 3
+		var got := job.draw(rules, Game.WANTS, people)
+		var bad := _fine(job, rules, got, people)
+		if bad:
+			wrong[bad] = true
+		seen[got.challenge.id] = true
+		for c: Dictionary in got.offers:
+			seen[c.id] = true
+	t.check(wrong.is_empty(), "6000 draws: three different contracts each time, possible there, and none against the challenge %s" % [wrong.keys()])
+	t.check((Job.CONTRACTS + Job.CHALLENGES).all(func(id: String) -> bool: return seen.has(id)), "and each of the %d comes up" % seen.size())
+	var some := job.draw(Levels.ALL[0], {valuables = false, contract = false, challenge = true}, 1)
+	t.check(some.offers.is_empty() and not some.challenge.is_empty(), "only what is switched on is drawn")
+	some = job.draw(Levels.ALL[0], {contract = true}, 1)
+	t.check(some.offers.size() == 3 and some.challenge.is_empty(), "a contract without a challenge")
+
+## Whatever comes over the network.
+static func _strange(t: Node) -> void:
+	var ok := true
+	for bad: Variant in [null, 3, "scan", {}, {id = 4}, {id = "fly"}, {id = "scan"}, {id = "scan", room = 999, share = 50}, {id = "scan", room = "x", share = 50}, {id = "smash"}, {id = "smash", count = "a"}, {id = "alive"}]:
+		ok = ok and Job.checked("contract", bad).is_empty()
+	t.check(ok and Job.checked("contract", {id = "map", share = 5000, more = 1}) == {id = "map", share = 99}, "nonsense is no contract")
+
+# --- Contracts ---
+
+static func _is(t: Node, state: int, far := -1) -> bool:
+	await look(t)
+	var ok: bool = t.g.job.contract == state and (far < 0 or t.g.job.now == far)
+	if not ok:
+		print("  contract is ", Job.State.keys()[t.g.job.contract], " at ", t.g.job.now, " of ", t.g.job.how_many())
+	return ok
+
+static func _contracts(t: Node, level: int) -> void:
+	var g: Game = t.g
+	var name: String = Levels.NAMES[level]
+	var all := Levels.ALL[level]
+	var soft: int = Job.smashable(all)
+	# Panels
+	await go(t, level, {id = "hack", count = all.panels})
+	var f := g.facility
+	t.check(f.panels.filter(func(p: Panel3D) -> bool: return not p.lone).size() == soft, "%s: %d panels can be smashed, as the rules say" % [name, soft])
+	g.report_hack(0, true)
+	var ok := await _is(t, OPEN, 1)
+	for i in f.panels.size():
+		g.report_hack(i, true)
+	t.check(ok and await _is(t, DONE), "%s: hack them all" % name)
+	await go(t, level, {id = "hack", count = all.panels})
+	g.entity_broke_panel(0)
+	t.check(await _is(t, FAILED), "but not if it smashes one")
+	await go(t, level, {id = "smash", count = soft})
+	for i in soft:
+		ok = await _is(t, OPEN, i)
+		g.entity_broke_panel(i)
+	t.check(ok and await _is(t, DONE), "%s: have it smash %d" % [name, soft])
+	await go(t, level, {id = "smash", count = soft})
+	g.report_hack(soft, true) # one of the lone ones
+	ok = await _is(t, OPEN)
+	g.report_hack(0, true)
+	t.check(ok and await _is(t, FAILED), "impossible once too few are left")
+	# The entity
+	await go(t, level, {id = "entity"})
+	g.report_scan(g.player.global_position, 20)
+	ok = await _is(t, OPEN, 13)
+	g.report_scan(g.player.global_position, 999999)
+	ok = ok and await _is(t, OPEN)
+	for i in 5:
+		g.report_scan(g.player.global_position, 22)
+	t.check(ok and await _is(t, DONE), "%s: scan the entity" % name)
+	await go(t, level, {id = "collar"})
+	g.request_tracker()
+	ok = g.tracker_holder == 1 and await _is(t, OPEN)
+	g.press_tracker()
+	t.check(ok and await _is(t, DONE), "%s: set off its collar" % name)
+	await go(t, level, {id = "flash"})
+	g.monster.global_position = g.player.global_position + Vector3(0, 0, -Job.NEAR_IT - 1.0)
+	g.use_flash()
+	ok = await _is(t, OPEN)
+	g.overload_left = 0.0
+	g.monster.global_position = g.player.global_position + Vector3(0, Crawlways.FLOOR, -1.0)
+	g.use_flash()
+	ok = ok and await _is(t, OPEN)
+	g.overload_left = 0.0
+	g.monster.global_position = g.player.global_position + Vector3(0, 0, -Job.NEAR_IT + 1.0)
+	g.use_flash()
+	t.check(ok and await _is(t, DONE), "%s: the bypass, close to it and on the same floor" % name)
+	for id: String in ["collar", "flash", "smash"]:
+		await go(t, level, {id = id, count = 1})
+		for i in g.facility.panels.size():
+			g.report_hack(i, true)
+		t.check(await _is(t, FAILED), "%s is impossible once the lockdown is off" % id)
+	# Places
+	await go(t, level, {id = "crawl"})
+	var hatch := func(i: int) -> Vector2i: return g.facility.cell_of(g.facility.crawl.hatches[i].global_position)
+	stand(t, hatch.call(0), true)
+	await look(t)
+	stand(t, hatch.call(0))
+	ok = await _is(t, OPEN)
+	stand(t, hatch.call(0), true)
+	await look(t)
+	stand(t, hatch.call(1), true)
+	ok = ok and await _is(t, OPEN)
+	stand(t, hatch.call(1))
+	t.check(ok and await _is(t, DONE), "%s: crawl, but to another hatch" % name)
+	await go(t, level, {id = "crawl"})
+	stand(t, hatch.call(0), true)
+	await look(t)
+	g.facility.crawl.level = 1.0
+	ok = await _is(t, OPEN)
+	stand(t, hatch.call(0))
+	t.check(ok and await _is(t, FAILED), "impossible in full tunnels, but not for somebody who is in them")
+	if all.offices > 1:
+		await go(t, level, {id = "offices", count = all.offices})
+		var offices := g.facility.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SECURITY)
+		for i in offices.size():
+			ok = await _is(t, OPEN, i)
+			stand(t, offices[i].rect.position)
+		t.check(ok and await _is(t, DONE), "%s: %d offices" % [name, offices.size()])
+	await go(t, level, {id = "dock"})
+	var r := g.facility.rangings[-1]
+	for i in 60:
+		g.player.lidar._fire()
+	g.player.global_position = r.to_global(Vector3(0, 0, 2.2)) * Vector3(1, 0, 1)
+	ok = await _is(t, OPEN, 0)
+	g.request_dock(true)
+	t.check(ok and g.docked(r.index) == 1 and await t.until(func() -> bool: return g.job.contract == DONE, Job.WATCH + 8.0), "%s: watch the picture" % name)
+	# Mapping, as the map at the end has it
+	await go(t, level, {id = "map", share = 20})
+	for i in g.facility.cells.size() / 4:
+		for k in Recap.ENOUGH:
+			g.log_dot(g.facility.cell_pos(g.facility.cells[i]) + Vector3(k * 0.3 - 0.8, 1.0, 0.1), RunLog.WALL)
+	ok = await _is(t, DONE)
+	g.recap.log = g.record
+	g.recap._survey(g.facility)
+	t.check(ok and g.job.now == roundi(g.recap.share * 100.0), "%s: map a part of it, counted as at the end (%d%%)" % [name, g.job.now])
+	g.recap.log = null
+
+## All the rooms it can ask for are there, whatever level.
+static func _scan(t: Node) -> void:
+	var g: Game = t.g
+	for level in Levels.ALL.size():
+		await go(t, level)
+		var there := true
+		var sure := Job.sure_rooms(Levels.ALL[level])
+		for kind: int in sure:
+			var count := g.facility.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == kind).size()
+			there = there and count >= sure[kind] and (sure[kind] > 1) == (count > 1)
+		t.check(there, "%s has every room it can ask for, as many as the words say" % Levels.NAMES[level])
+	# Somebody walks round a room, looking about, with an honest lidar
+	for kind: int in Job.ROOMS:
+		var span: Vector2i = Job.ROOMS[kind][1]
+		await go(t, Levels.EASY, {id = "scan", room = kind, share = span.y})
+		var found: bool = await t.until(func() -> bool: return g.job._rays < 0, 20.0)
+		var rect := room(g.facility, kind)
+		g.player.lidar.spread = 0.6
+		var secs := 0
+		while found and secs < 150 and g.job.contract == OPEN:
+			stand(t, rect.position + Vector2i(secs / 8 % rect.size.x, secs / 8 / rect.size.x % rect.size.y))
+			for k in 10:
+				g.player.rotation.y = (secs + k / 10.0) * 0.75
+				g.player.cam.rotation.x = 0.75 * sin((secs + k / 10.0) * 2.1)
+				await t.frames(1)
+				for b in 11:
+					g.player.lidar._fire()
+			secs += 1
+		await look(t)
+		t.check(g.job.contract == DONE and secs > 10 and secs < 100, "%s, %d%% of it: %d seconds of scanning" % [Job.ROOMS[kind][0], span.y, secs])
+	# What is scanned elsewhere does not count
+	await go(t, Levels.EASY, {id = "scan", room = Facility.Kind.CLONING, share = 50})
+	await t.until(func() -> bool: return g.job._rays < 0, 20.0)
+	for i in 500:
+		g.player.lidar._fire()
+	t.check(await _is(t, OPEN, 0), "a scan of the hall is none of the room")
+
+# --- Challenges ---
+
+static func _rule(t: Node, state: int) -> bool:
+	await look(t)
+	return t.g.job.challenge == state
+
+static func _challenges(t: Node, level: int) -> void:
+	var g: Game = t.g
+	var name: String = Levels.NAMES[level]
+	var broken := {
+		"alive": func() -> void: g.catch_player(g.players[7]),
+		"tunnels": func() -> void: stand(t, g.facility.cell_of(g.facility.crawl.hatches[0].global_position), true),
+		"bypass": func() -> void: g.use_flash(),
+		"boards": func() -> void: g.open_board(g.facility.boards[0]),
+		"frozen": _freeze.bind(t),
+		"radar": func() -> void: g.player.radar.tick(0.1, true),
+		"hacks": func() -> void: g.report_hack(0, false),
+		"speakers": func() -> void: g.request_speaker(0, true),
+		"batteries": func() -> void: g.request_battery(0),
+		"chamber": func() -> void: stand(t, g.facility.lair),
+	}
+	var open := true
+	var all := true
+	for id: String in Job.CHALLENGES:
+		await go(t, level, {}, {id = id}, [1, 7] if id == "alive" else [1])
+		var before := await _rule(t, OPEN)
+		for other: String in broken:
+			if other != id and other not in ["alive", "boards"] and not (id == "frozen" and other == "chamber"):
+				broken[other].call()
+				await t.frames(14)
+				g.player.global_position = g.facility.cell_pos(g.facility.exit_cell)
+		if not before or not await _rule(t, OPEN):
+			print("  broken by something else: ", id)
+			open = false
+		broken[id].call()
+		if not await _rule(t, FAILED):
+			print("  not broken: ", id)
+			all = false
+		g.board.close()
+	t.check(open, "%s: no challenge is broken by what it does not forbid" % name)
+	t.check(all, "%s: and each by what it does" % name)
+
+static func _freeze(t: Node) -> void:
+	var g: Game = t.g
+	g._coolant_burst(Frost.vats(g.facility)[0].position)
+	g.cold.clock = 60.0
+	stand(t, room(g.facility, Facility.Kind.COOLANT).position)
+	for i in 30:
+		g.player._tend_ice(0.1, false)
+
+# --- A building that is not as expected ---
+
+static func _fits(t: Node) -> void:
+	await go(t, Levels.EASY)
+	var f: Facility = t.g.facility
+	t.check(Job.fit({id = "smash", count = 9}, f).count == 2 and Job.fit({id = "offices", count = 3}, f).count == 1, "counts go by the building")
+	var rooms := f.rooms
+	var crawl := f.crawl
+	var rangings := f.rangings
+	var boards := f.boards
+	f.rooms = []
+	f.crawl = null
+	f.rangings = []
+	f.boards = []
+	var ok := true
+	for job: Dictionary in [{id = "scan", room = Facility.Kind.COOLANT, share = 50}, {id = "crawl"}, {id = "dock"}, {id = "offices", count = 2}, {id = "smash", count = 1}]:
+		ok = ok and Job.fit(job, f) == {id = "hack", count = 3}
+	t.check(ok, "and what it cannot do becomes something that it can")
+	f.rooms = rooms
+	f.crawl = crawl
+	f.rangings = rangings
+	f.boards = boards
+
+# --- The end ---
+
+static func _states(g: Game) -> Array:
+	return g.job.results().map(func(r: Dictionary) -> int: return r.state)
+
+static func _ends(t: Node) -> void:
+	var g: Game = t.g
+	await go(t, Levels.EASY, {id = "hack", count = 3}, {id = "radar"})
+	t.check(_states(g) == [OPEN, OPEN], "nothing is decided while somebody is in there")
+	for i in 3:
+		g.report_hack(i, true)
+	g.end_hush()
+	g._player_out.rpc()
+	t.check(g.state == Game.State.WON and _states(g) == [DONE, DONE], "both met, with the last of it on the way out")
+	t.check(g.fair and g.new_best, "and the best time counts")
+	await go(t, Levels.EASY, {id = "entity"}, {id = "hacks"})
+	g.report_hack(0, false)
+	g._player_out.rpc()
+	t.check(_states(g) == [FAILED, FAILED], "one not done, one broken")
+	# With a friend
+	await go(t, Levels.EASY, {}, {id = "alive"}, [1, 7])
+	g._on_peer_left(7)
+	await look(t)
+	t.check(g.players.size() == 1 and g.job.challenge == OPEN, "leaving the game is not dying")
+	await go(t, Levels.EASY, {}, {id = "alive"}, [1, 7])
+	g._player_out.rpc()
+	t.check(g.state == Game.State.PLAY and g.job.challenge == OPEN, "one is out, one still in")
+	g.catch_player(g.players[7])
+	t.check(g.state == Game.State.WON and _states(g) == [FAILED], "and who dies after that still counts")
+	# A second life, alone
+	await go(t, Levels.EASY, {}, {id = "alive", alone = true})
+	g.sample = Game.Sample.WAITING
+	g.catch_player(g.player)
+	t.check(g.state == Game.State.PLAY and g.job.challenge == FAILED, "a second life is one too many")
+	await go(t, Levels.EASY, {id = "entity"}, {})
+	g.catch_player(g.player)
+	t.check(g.state == Game.State.DEAD and not g.job_ui.visible, "nobody got out: no stars")
+
+# --- On the screen ---
+
+static func _screen(t: Node) -> void:
+	var g: Game = t.g
+	await go(t, Levels.EASY, {id = "smash", count = 2}, {id = "hacks"})
+	await t.frames(5)
+	var ui := g.job_ui
+	t.check(ui.visible and ui.lines().size() == 2, "the list is there as it begins")
+	await t.frames(int(JobUI.AT_FIRST * 60) + 10)
+	t.check(not ui.visible, "and goes")
+	var heard := []
+	var ear := func(_p: Vector3, _r: float, _b: bool) -> void: heard.append(1)
+	NoiseBus.noise_made.connect(ear)
+	g.entity_broke_panel(0)
+	heard.clear()
+	await look(t)
+	t.check(ui.lines().size() == 1 and ui.lines()[0].progress == "1 / 2", "what has changed is shown by itself")
+	t.check(await t.until(func() -> bool: return not ui.visible, 5.0), "for a moment")
+	g.job.note("slip")
+	await t.frames(3)
+	t.check(ui.lines().size() == 1 and ui.lines()[0].state == FAILED and heard.is_empty(), "a broken one too, and the entity hears nothing")
+	NoiseBus.noise_made.disconnect(ear)
+	await t.until(func() -> bool: return not ui.visible, 5.0)
+	var tab := InputEventKey.new()
+	tab.physical_keycode = KEY_TAB
+	tab.keycode = KEY_TAB
+	tab.pressed = true
+	Input.parse_input_event(tab)
+	await t.frames(3)
+	t.check(ui.visible and ui.lines().size() == 2, "Tab shows all of it")
+	tab = tab.duplicate()
+	tab.pressed = false
+	Input.parse_input_event(tab)
+	await t.frames(3)
+	t.check(not ui.visible, "for as long as it is held")
+	g.set_paused(true)
+	await t.frames(3)
+	t.check(ui.visible and ui.lines().size() == 2, "the pause menu has it as well")
+	g.set_paused(false)
+	# A controller: the same button is the pinger's
+	var view := func(down: bool) -> void:
+		var e := InputEventJoypadButton.new()
+		e.button_index = JOY_BUTTON_BACK
+		e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+	await go(t, Levels.EASY, {id = "smash", count = 2}, {}, [1, 7])
+	ui.first = 0.0
+	view.call(true)
+	await t.frames(3)
+	t.check(Pad.active and ui.looking() and g.player.tool == Player.Tool.LIDAR, "held, the button shows the list")
+	Pad._peeked -= 1000
+	view.call(false)
+	t.check(g.player.tool == Player.Tool.LIDAR and not ui.looking(), "and does nothing else")
+	view.call(true)
+	view.call(false)
+	t.check(g.player.tool == Player.Tool.PINGER, "tapped, it is still the pinger")
+	Pad._use(false)
+
+## Not in the other modes, nor in the tutorials.
+static func _plain(t: Node) -> void:
+	var g: Game = t.g
+	var goals := {contract = {id = "entity"}, challenge = {id = "radar"}}
+	g._begin(5, PackedInt32Array([1]), false, 0, {mode = Game.Mode.ESCAPE, goals = goals})
+	var none := g.job.results().is_empty() and not g.job.any()
+	g.tutorial = true
+	g._begin(4, PackedInt32Array([1]), false, 0, {mode = Game.Mode.CONTRACTED, goals = goals})
+	t.check(none and g.job.results().is_empty(), "nothing of it in the other modes or the tutorials")
+	g.tutorial = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

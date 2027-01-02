@@ -14,6 +14,7 @@ const FLICK := Vector2(0.60, 0.40) ## pushed this far it is an arrow key, and le
 const PULL := 0.45 ## the same for a trigger
 const REPEAT := Vector2(0.40, 0.12) ## seconds before an arrow repeats, and then between them
 const TURN := Vector2(3.3, 2.1) ## radians a second at full tilt, across and up
+const PEEK := 0.25 ## seconds: shorter is a tap
 const ARROWS := {JOY_BUTTON_DPAD_UP: KEY_UP, JOY_BUTTON_DPAD_DOWN: KEY_DOWN, JOY_BUTTON_DPAD_LEFT: KEY_LEFT, JOY_BUTTON_DPAD_RIGHT: KEY_RIGHT}
 const MENU_KEYS := {JOY_BUTTON_A: KEY_ENTER, JOY_BUTTON_B: KEY_ESCAPE, JOY_BUTTON_BACK: KEY_TAB}
 
@@ -38,6 +39,7 @@ var _pulled := {} ## trigger -> whether it is in
 var _way := Vector2i.ZERO ## where the left stick points, as an arrow
 var _arrow := KEY_NONE ## the one being held
 var _again := 0.0
+var _peeked := 0 ## when the one that shows the objectives went down
 var _talking := false ## what comes in now are our own keys
 
 func _ready() -> void:
@@ -113,6 +115,9 @@ func _button(b: JoyButton, down: bool) -> bool:
 			var away: bool = now in [Mode.PLAY, Mode.HACK] or game and game.state == Game.State.PLAY and not game.tips.holding()
 			press(KEY_ESCAPE if away else KEY_ENTER)
 		return true
+	if now == Mode.PLAY and b == JOY_BUTTON_BACK and game.job.any():
+		_peek(down)
+		return true
 	if now == Mode.PLAY:
 		if down:
 			_tapped(Settings.pad_button(b))
@@ -127,6 +132,22 @@ func _button(b: JoyButton, down: bool) -> bool:
 		elif MENU_KEYS.has(b):
 			press(MENU_KEYS[b])
 	return true
+
+## Held, this button shows the objectives of the run (see JobUI), so that what it is there
+## for otherwise has to wait until it is let go.
+func _peek(down: bool) -> void:
+	if down:
+		_peeked = Time.get_ticks_msec()
+		return
+	var action := Settings.pad_button(JOY_BUTTON_BACK)
+	if action == "" or Time.get_ticks_msec() - _peeked > PEEK * 1000.0:
+		return
+	_tapped(action)
+	for on: bool in [true, false]:
+		var tell := InputEventAction.new()
+		tell.action = action
+		tell.pressed = on
+		_say(tell)
 
 ## Copy and the friend's code in the lobby; skipping the cards about the tools.
 func _extra(b: JoyButton) -> void:
