@@ -2,8 +2,8 @@ class_name PauseUI
 extends Control
 ## The pause menu. Solo, the world waits behind it; in co-op it does not.
 
-const ITEMS := ["RESUME", "OPTIONS", "CONTROLS", "LEAVE TO MENU", "QUIT GAME"]
-const NOTES := ["", "", "", "Ends the run", "Ends the run"]
+const ITEMS := ["RESUME", "OPTIONS", "CONTROLS", "LEAVE TO MENU"]
+const NOTES := ["", "", "", "Ends the run"]
 
 const ROW := Vector2(260, 36)
 const TOP := MenuRows.HEAD_TALL + 40.0 ## the heading and the line under it
@@ -76,7 +76,6 @@ func choose() -> void:
 		"OPTIONS": game.options.open(OptionsUI.Page.OPTIONS)
 		"CONTROLS": game.options.open(OptionsUI.Page.CONTROLS)
 		"LEAVE TO MENU": game.to_menu()
-		"QUIT GAME": get_tree().quit()
 
 func _draw() -> void:
 	var on := _sheet()
