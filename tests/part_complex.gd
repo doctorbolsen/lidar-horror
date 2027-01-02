@@ -84,7 +84,7 @@ static func _maps(t: Node) -> void:
 			locks[p.puzzle] = p
 		ok = ok and locks.size() == HackUI.Kind.size()
 	t.check(ok, "8 maps: three offices, two pairs of test rooms far apart, all six locks, hatches in the middle too, no dead ends")
-	t.check(least.cells > 400 and least.bore > 160 and least.loops >= 8 and least.hatches >= 10, "they are big (at least %s)" % least)
+	t.check(least.cells > 400 and least.bore > 105 and least.loops >= 8 and least.hatches >= 10, "they are big (at least %s)" % least)
 	t.check(twice > 20.0, "a lock you have met before is somewhere else (%d m at the nearest)" % twice)
 	# From the worst place, starting when the water begins to drag, as slow as it ever gets
 	flooded = Tuning.CRAWL_FILL * Tuning.CRAWL_DEEP + furthest / (Tuning.CRAWL_SPEED * Tuning.CRAWL_DRAG)

@@ -19,6 +19,7 @@ const HEIGHT := 1.1
 const NICHE := 0.85 ## how deep the recesses in its walls are
 const MARGIN := 4 ## cells from the edge of the building in which a hatch may be, at first
 const CORNERS := 4 ## hatches that are near an edge
+const VAST := 180 ## cells of bore there should be where there are more hatches than that
 const CLEAR := 7 ## cells of corridor between a hatch and the way out, at least
 const CELL := Facility.CELL
 
@@ -213,7 +214,11 @@ func _dig(mouths: Array[Vector2i]) -> void:
 				least = fresh
 				best = run
 		_open(best)
-	if mouths.size() > CORNERS: # and then round by the other corner as well, where there is rock enough between
+	# And then round by the other corner as well, where there is rock enough between. If that
+	# does not come to much, with less of it
+	for near: int in [2, 4, 6] if mouths.size() > CORNERS else []:
+		if near > 2 and bore.size() >= VAST:
+			break
 		for p in pairs:
 			for corner: Vector2i in [Vector2i(p[1].x, p[2].y), Vector2i(p[2].x, p[1].y)]:
 				var run := _round(p[1], corner, p[2])
@@ -222,7 +227,7 @@ func _dig(mouths: Array[Vector2i]) -> void:
 					var side := Vector2i(run[i].y - run[i - 1].y, run[i].x - run[i - 1].x)
 					if not bore.has(run[i]) and (bore.has(run[i] + side) or bore.has(run[i] - side)):
 						beside += 1
-				if beside <= 2:
+				if beside <= near:
 					_open(run)
 	for c: Vector2i in bore:
 		astar.add_point(fac.cid(c), Vector2(c))
