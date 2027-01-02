@@ -125,6 +125,8 @@ func _list() -> Array[Array]:
 
 func _chosen() -> int:
 	var id: String = Profiles.mine().hue if part == Part.HUE else Profiles.mine().trail
+	if id == "" and part == Part.HUE:
+		id = Profiles.HUE
 	for i in _list().size():
 		if _list()[i][0] == id:
 			return i

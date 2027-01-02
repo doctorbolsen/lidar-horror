@@ -44,7 +44,7 @@ static func _names(t: Node) -> void:
 	t.check(ok, "every letter that is let in can be shown in every face, as a capital too")
 	for bad: Variant in [null, 7, [], ["a"], [1, 2, 3], ["a", "b", 4], {}]:
 		t.check(Profiles.checked(bad) == Profiles.NOBODY, "%s is nobody" % [bad])
-	t.check(Profiles.checked(["Bo", "ultraviolet", "sparks"]) == {called = "Bo", hue = "white", trail = ""}, "a colour and a trail that do not exist are left out")
+	t.check(Profiles.checked(["Bo", "ultraviolet", "sparks"]) == {called = "Bo", hue = "", trail = ""}, "a colour and a trail that do not exist are left out")
 
 static func _file(t: Node) -> void:
 	var p: Profiles = t.g.profiles

@@ -25,10 +25,12 @@ static var trails: Array[Array] = [
 	["", "NONE", ""],
 ]
 
-const HUE := "white" ## for whoever chose nothing, or nothing that we know
+const HUE := "white" ## for whoever chose nothing, if nobody asks which player they are
+## And for each of those by their number, so that friends who chose nothing can be told apart.
+const UNCHOSEN: Array[String] = ["white", "blue", "yellow", "green", "pink", "orange", "cyan", "red"]
 const LONGEST := 16 ## letters in a name
 const PAUSE := 0.5 ## seconds before somebody's next change is passed on
-const NOBODY := {called = "", hue = HUE, trail = ""}
+const NOBODY := {called = "", hue = "", trail = ""}
 
 var game: Game
 var _who := {} ## peer id -> {called, hue, trail}, as they said
@@ -56,7 +58,8 @@ func name_of(peer: int) -> String:
 	return called if called else "Player %d" % number_of(peer)
 
 func colour_of(peer: int) -> Color:
-	return hue(_of(peer).hue)
+	var id: String = _of(peer).hue
+	return hue(id if id else UNCHOSEN[(number_of(peer) - 1) % UNCHOSEN.size()])
 
 ## One of the trail effects, or "" for none.
 func trail_of(peer: int) -> String:
@@ -124,8 +127,8 @@ static func checked(said: Variant) -> Dictionary:
 ## check that, so it is done here.
 static func mine() -> Dictionary:
 	var out := checked([Settings.called, Settings.hue, Settings.trail])
-	if not open_to_me(_find(hues, out.hue)):
-		out.hue = HUE
+	if out.hue and not open_to_me(_find(hues, out.hue)):
+		out.hue = ""
 	if not open_to_me(_find(trails, out.trail)):
 		out.trail = ""
 	return out

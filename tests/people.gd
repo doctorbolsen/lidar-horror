@@ -69,7 +69,7 @@ func _ready() -> void:
 	var other := find(ODD)
 	var plain := nameless()
 	check(g.players.is_empty() and plain > 1 and g.profiles.number_of(plain) in [2, 3] and g.profiles.number_of(1) == 1, "the third is called by number: %s" % g.profiles.name_of(plain))
-	check(g.profiles.colour_of(1) == Profiles.hue("red") and g.profiles.colour_of(other) == Profiles.hue("pink") and g.profiles.colour_of(plain) == Profiles.hue("white"), "each in their colour")
+	check(g.profiles.colour_of(1) == Profiles.hue("red") and g.profiles.colour_of(other) == Profiles.hue("pink") and g.profiles.colour_of(plain) == Profiles.hue(Profiles.UNCHOSEN[g.profiles.number_of(plain) - 1]), "each in their colour")
 	if who == "host":
 		await _host(other, plain)
 	else:
