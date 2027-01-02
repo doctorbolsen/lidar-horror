@@ -61,6 +61,8 @@ func bits() -> int:
 	return out
 
 func take(lit: int) -> void:
+	if lit:
+		Feats.cheated()
 	var on := func(i: Switch) -> bool: return lit & (1 << i) != 0
 	game.god = on.call(Switch.INVINCIBLE)
 	game.unseen = on.call(Switch.UNSEEN)

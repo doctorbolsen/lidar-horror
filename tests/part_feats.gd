@@ -3,7 +3,8 @@ extends RefCounted
 ## the note, and the file. What guests see of it is in tests/feats.gd.
 
 const IDS := ["certified", "zero", "mawson", "progress", "alone", "overstimulated", "smell", "address", "cooling", "ratman", "love", "plan", "blueprints",
-	"back", "cecil", "keep", "radaro", "tundra", "undetected", "echolocation", "ethical", "o2"]
+	"back", "cecil", "keep", "radaro", "tundra", "undetected", "echolocation", "ethical", "o2",
+	"hired", "contractor", "spyware", "collector", "unaided", "itsme", "nobody", "forbidden"]
 
 static func run(t) -> void:
 	_table(t)
@@ -14,20 +15,28 @@ static func run(t) -> void:
 	await _together(t)
 	await _map(t)
 	await _tank(t)
+	_stars(t)
+	await _unaided(t)
+	await _aloof(t)
+	_ice(t)
+	_items(t)
 	await _lessons(t)
 	_file(t)
+	await _name(t)
+	_opens(t)
 	await _note(t)
 	await _list(t)
 	Feats.done = {}
 	Feats.lessons = {}
+	Feats.found = {}
 	Feats.waiting.clear()
 
-static func begin(t, level := Levels.MEDIUM, ids := [1]) -> Game:
+static func begin(t, level := Levels.MEDIUM, ids := [1], goals := {}) -> Game:
 	var g: Game = t.g
 	Feats.done = {}
 	Feats.waiting.clear()
 	g.tutorial = false
-	g._begin(21, PackedInt32Array(ids), false, level)
+	g._begin(21, PackedInt32Array(ids), false, level, {goals = goals})
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	g.tips.close()
 	g.events.timer = 1e9
@@ -45,7 +54,7 @@ static func none(ids: Array) -> bool:
 
 static func _table(t) -> void:
 	var ids := Achievements.ALL.map(func(a: Array) -> String: return a[0])
-	t.check(ids == IDS, "all 22 of them, in their order")
+	t.check(ids == IDS, "all 30 of them, in their order")
 	var icons: GDScript = load("res://scripts/feat_icons.gd")
 	var drawn := icons.get_script_method_list().map(func(m: Dictionary) -> String: return m.name)
 	t.check(ids.all(func(id: String) -> bool: return id in drawn), "each has a picture")
@@ -115,7 +124,7 @@ static func _out(t) -> void:
 	g = begin(t)
 	g._player_out.rpc()
 	g.mode = Game.Mode.ESCAPE
-	t.check(Feats.done.is_empty(), "practice earns nothing, even with nothing switched on")
+	t.check(Feats.done.keys() == ["unaided"], "practice earns nothing but what is there for it")
 	# The cradle
 	for lv: int in [Levels.EASY, Levels.MEDIUM]:
 		g = begin(t, lv)
@@ -297,6 +306,198 @@ static func _tank(t) -> void:
 	t.check(await t.until(func() -> bool: return g.wake_clock >= 0.0, 12.0) and none(["back"]), "alone, you come to in the tank")
 	t.check(await t.until(func() -> bool: return g.player.alive, 12.0) and has(["back"]), "and step out")
 
+## The objectives as they stand at the end, for whoever got out.
+static func _stars(t) -> void:
+	var all := {valuables = {any = 1}, contract = {id = "collar"}, challenge = {id = "bypass"}}
+	# Level, which goals are kept, and what that is worth
+	for a: Array in [[Levels.EASY, 3, []], [Levels.MEDIUM, 0, []], [Levels.MEDIUM, 1, ["hired"]], [Levels.MEDIUM, 3, ["hired"]], [Levels.HARD, 1, ["hired"]],
+			[Levels.HARD, 2, ["hired", "contractor"]], [Levels.HARD, 3, ["hired", "contractor"]], [Levels.COMPLEX, 2, ["hired", "contractor"]], [Levels.COMPLEX, 3, ["hired", "contractor", "spyware"]]]:
+		t.g.mode = Game.Mode.CONTRACTED
+		var g := begin(t, a[0], [1], all)
+		_keep_goals(g, a[1])
+		t.check(none(["hired", "contractor", "spyware"]), "no star before the end")
+		g._player_out.rpc()
+		var got := ["hired", "contractor", "spyware"].filter(func(id: String) -> bool: return Feats.has(id))
+		t.check(g.state == Game.State.WON and got == a[2], "%s with %d stars: %s" % [Levels.NAMES[a[0]], a[1], got])
+	# All there were, but there were only two
+	var g := begin(t, Levels.COMPLEX, [1], {valuables = {any = 1}, challenge = {id = "bypass"}})
+	_keep_goals(g, 2)
+	g._player_out.rpc()
+	t.check(has(["contractor"]) and none(["spyware"]), "two out of two are not three")
+	# Out with a star that a friend loses afterwards
+	g = begin(t, Levels.MEDIUM, [1, 2], {challenge = {id = "alive"}})
+	g._player_out.rpc()
+	t.check(g.state == Game.State.PLAY and none(["hired"]), "out first, and nothing is decided yet")
+	g.catch_player(g.players[2])
+	t.check(g.state == Game.State.WON and none(["hired"]), "a friend dies, and the star is gone")
+	# And one that a friend brings
+	g = begin(t, Levels.MEDIUM, [1, 2], {valuables = {any = 1}})
+	g._player_out.rpc()
+	var id: String = g.loot.lying.keys()[0]
+	g.loot._taken(id, 2)
+	g.players[2].escaped = true
+	g.loot.got_out(g.players[2])
+	g._check_over()
+	t.check(g.state == Game.State.WON and has(["hired"]), "a friend brings it out after you, and it counts for both")
+	g = begin(t, Levels.MEDIUM, [1, 2], {challenge = {id = "bypass"}})
+	g.players[2].escaped = true
+	g.catch_player(g.player)
+	t.check(g.state == Game.State.WON and g.job.results()[0].state == Job.State.DONE and none(["hired"]), "a star, but not for the one who stayed behind")
+	g.mode = Game.Mode.ESCAPE
+	g = begin(t, Levels.COMPLEX, [1], all)
+	g._player_out.rpc()
+	t.check(none(["hired"]), "no objectives, no stars")
+
+## So that this many of collar, bypass and a valuable are done.
+static func _keep_goals(g: Game, many: int) -> void:
+	if many < 1:
+		g.job.note("bypass")
+	if many >= 2:
+		g.loot._taken(g.loot.lying.keys()[0], 1)
+	if many >= 3:
+		g.job.note("collar")
+
+static func _unaided(t) -> void:
+	var g: Game = t.g
+	for lv in 4:
+		g.mode = Game.Mode.PRACTICE
+		begin(t, lv)
+		g._player_out.rpc()
+		t.check(Feats.done.keys() == ["unaided"], "practice without cheats, %s" % Levels.NAMES[lv])
+	for i in Practice.KEYS.size():
+		begin(t)
+		t.press(Practice.KEYS[i])
+		t.press(Practice.KEYS[i])
+		g._player_out.rpc()
+		t.check(g.practice.bits() == 0 and Feats.done.is_empty(), "not if F%d was on for a moment" % (i + 1))
+	begin(t)
+	t.press(Practice.FOLD)
+	g._player_out.rpc()
+	t.check(has(["unaided"]), "putting the strip away is no cheat")
+	t.press(Practice.FOLD)
+	g.practice.folded = false
+	begin(t)
+	g.set_paused(true)
+	g.practice.flip(KEY_F2)
+	g.practice.flip(KEY_F2)
+	g.set_paused(false)
+	g._player_out.rpc()
+	t.check(none(["unaided"]), "nor from the page in the pause menu")
+	begin(t, Levels.MEDIUM, [1, 2])
+	g.state = Game.State.INTRO
+	g.practice._told(1) # the host was there first
+	g.practice._told(0)
+	g.state = Game.State.PLAY
+	g._player_out.rpc()
+	g.players[2].escaped = true
+	g._check_over()
+	t.check(g.state == Game.State.WON and none(["unaided"]), "nor the host's, during your opening scene")
+	begin(t)
+	g.catch_player(g.player)
+	t.check(Feats.done.is_empty(), "nor for dying")
+	begin(t, Levels.CUSTOM)
+	g._player_out.rpc()
+	t.check(Feats.done.is_empty(), "nor in a custom building")
+	g.start_tutorial() # with PRACTICE still chosen
+	g._player_out.rpc()
+	t.check(none(["unaided"]), "nor in a tutorial")
+	g.mode = Game.Mode.ESCAPE
+	begin(t)
+	g._player_out.rpc()
+	t.check(has(["mawson"]) and none(["unaided"]), "nor in an ordinary run")
+	await t.frames(1)
+
+static func _aloof(t) -> void:
+	var g := begin(t)
+	var p := g.player
+	var m := g.monster
+	p.global_position = g.facility.cell_pos(g.facility.exit_cell)
+	var near := func(d: float) -> void: m.global_position = p.global_position + Vector3(0, 0, -d)
+	near.call(16.5)
+	await t.frames(20)
+	t.check(m.grace() and Feats.aloof == 0.0, "the quiet start does not count")
+	m.woken = true
+	await t.frames(20)
+	t.check(Feats.aloof > 0.2, "then it does, at 16.5 m (%.2f s)" % Feats.aloof)
+	near.call(15.5)
+	await t.frames(3)
+	t.check(Feats.aloof == 0.0, "nearer, and it starts again")
+	p.global_position.y = Crawlways.FLOOR
+	m.global_position = Vector3(p.global_position.x + 12.0, 0, p.global_position.z)
+	await t.frames(10)
+	t.check(g.apart(p.global_position) == Game.FAR and Feats.aloof == 0.0, "under its feet is near")
+	m.global_position.x += 4.0
+	await t.frames(10)
+	t.check(Feats.aloof > 0.0, "and far enough under them is not")
+	for s: Monster.S in [Monster.S.STUN, Monster.S.DOCILE]:
+		m.state = s
+		var was := Feats.aloof
+		await t.frames(10)
+		t.check(Feats.aloof == was, "the clock stands still while it does")
+	m.state = Monster.S.WANDER
+	Feats.aloof = Feats.UNSEEN_FOR - 0.2
+	await t.frames(5)
+	t.check(none(["nobody"]), "not quite five minutes")
+	await t.frames(15)
+	t.check(has(["nobody"]), "five minutes")
+	g = begin(t, Levels.MEDIUM, [1, 2])
+	g.monster.woken = true
+	g.monster.global_position = g.player.global_position + Vector3(0, 0, -40)
+	Feats.aloof = Feats.UNSEEN_FOR - 0.1
+	g.catch_player(g.player)
+	await t.frames(20)
+	t.check(none(["nobody"]) and Feats.aloof == 0.0, "the dead keep away from nobody")
+	g.mode = Game.Mode.PRACTICE
+	g = begin(t)
+	g.monster.woken = true
+	g.monster.global_position = g.player.global_position + Vector3(0, 0, -40)
+	Feats.aloof = Feats.UNSEEN_FOR
+	await t.frames(5)
+	g.mode = Game.Mode.ESCAPE
+	t.check(none(["nobody"]), "nor in practice")
+
+static func _ice(t) -> void:
+	var L := Player.Tool.LIDAR
+	# Level, what is frozen and how much, and is it enough?
+	for a: Array in [[Levels.EASY, L, 1.0, false], [Levels.MEDIUM, L, 1.0, true], [Levels.MEDIUM, L, 0.9, false], [Levels.COMPLEX, Player.Tool.FLASH, 1.0, true], [Levels.MEDIUM, Player.Tool.TRACKER, 1.0, false]]:
+		var g := begin(t, a[0])
+		g.player._ice[a[1]] = a[2]
+		g._player_out.rpc()
+		t.check(Feats.has("forbidden") == a[3], "%s, %s frozen to %d%%" % [Levels.NAMES[a[0]], Player.Tool.keys()[a[1]], a[2] * 100])
+	var g := begin(t)
+	g.tracker_holder = 1
+	g.player._ice[Player.Tool.TRACKER] = 1.0
+	g._player_out.rpc()
+	t.check(has(["forbidden"]), "the tracker, if you have it")
+	g = begin(t)
+	g.player.global_position = g.facility.ranging.cradle.global_position
+	g.request_dock(true)
+	g.player._ice[L] = 1.0
+	g._player_out.rpc()
+	t.check(has(["keep"]) and none(["forbidden"]), "but no lidar that stays in its cradle")
+	g = begin(t)
+	g.player._ice[L] = 1.0
+	g.catch_player(g.player)
+	t.check(none(["forbidden"]), "nor for freezing to death")
+
+static func _items(t) -> void:
+	var g := begin(t, Levels.EASY)
+	Feats.found = {}
+	var ids := Loot.ITEMS.keys()
+	for id: String in ids.slice(1):
+		Feats.find(id)
+	Feats.find(ids[1])
+	t.check(Feats.found.size() == ids.size() - 1 and none(["collector"]), "one item is missing")
+	g.mode = Game.Mode.PRACTICE
+	g.fair = false
+	Feats.find(ids[0])
+	t.check(none(["collector"]) and not Feats.knows(ids[0]), "and practice does not find it")
+	g.mode = Game.Mode.ESCAPE
+	g.fair = true
+	Feats.find(ids[0])
+	t.check(has(["collector"]), "all of them")
+	Feats.found = {}
+
 static func _lessons(t) -> void:
 	var g: Game = t.g
 	Feats.done = {}
@@ -366,6 +567,73 @@ static func _file(t) -> void:
 	Feats.award("zero")
 	Feats.award("no such thing")
 	t.check(Feats.waiting.is_empty() and Feats.count() == 1, "nothing is earned twice")
+
+## Called like somebody we know.
+static func _name(t) -> void:
+	var g: Game = t.g
+	g.to_menu()
+	await t.frames(2)
+	Feats.done = {}
+	Feats.waiting.clear()
+	g.feat_note.id = ""
+	var had := Settings.called
+	var light := Profiles._find(Profiles.hues, "light_electric_blue")
+	g.customise.open()
+	g.customise._write()
+	g.customise.line.text = "DrBolsen"
+	Settings.changed.emit() # something else is saved meanwhile
+	t.check(none(["itsme"]) and not Profiles.open_to_me(light), "not while it is being typed")
+	g.customise._done(true)
+	t.check(has(["itsme"]) and Profiles.open_to_me(light), "the name, and its colour is there at once")
+	await t.frames(5)
+	t.check(g.feat_note.visible and g.feat_note.id == "itsme" and g.customise.visible, "the note comes over the page")
+	g.customise.close()
+	g.feat_note.id = ""
+	for a: Array in [["drbolsen2", false], ["", false], [" DRBOLSEN ", true]]:
+		Feats.done = {}
+		Settings.called = a[0]
+		Settings.save()
+		t.check(Feats.has("itsme") == a[1], "\"%s\"" % a[0])
+	Feats.done = {}
+	Feats.waiting.clear()
+	var again: Node = load("res://scripts/feats.gd").new() # the game starts with that name
+	t.add_child(again)
+	t.check(again.has("itsme"), "who was called that before has it from the start")
+	again.queue_free()
+	await t.frames(2)
+	Settings.called = had
+	Settings.save()
+	Feats.done = {}
+	Feats.waiting.clear()
+
+## What older versions earned opens what there is now; and the note says what.
+static func _opens(t) -> void:
+	var path := OS.get_temp_dir().path_join("detection-opens-%d.cfg" % OS.get_process_id())
+	var old := ConfigFile.new() # as v0.27 wrote it: no "found"
+	for id in ["alone", "overstimulated", "tundra", "undetected", "plan", "radaro"]:
+		old.set_value("done", id, 1798800000)
+	old.set_value("lessons", "basic", true)
+	old.save(path)
+	Feats.done = {}
+	Feats.found = {}
+	Feats.load_file(path)
+	DirAccess.remove_absolute(path)
+	t.check(Feats.count() == 6 and Feats.found.is_empty() and Feats.waiting.is_empty(), "a file without items loads, and nothing is announced again")
+	var shut := []
+	for list: Array in [Profiles.hues, Profiles.guises, Profiles.trails]:
+		shut += list.filter(func(a: Array) -> bool: return not Profiles.open_to_me(a)).map(func(a: Array) -> String: return a[0])
+	t.check(shut == ["light_electric_blue", "fade", "fade"], "all they open is open %s" % [shut])
+	Feats.done = {}
+	t.check(FeatNote.unlocks("overstimulated") == "Unlocks ELECTRIC BLUE" and FeatNote.unlocks("tundra") == "Unlocks FROST name" and FeatNote.unlocks("alone") == "Unlocks GLOW name and trail" and FeatNote.unlocks("zero") == "", "the note says what is new")
+	var n: FeatNote = t.g.feat_note
+	var was := n.id
+	var fits := true
+	for a in Achievements.ALL:
+		n.id = a[0]
+		var room := n.plate().size.x - FeatNote.TALL - 6.0
+		fits = fits and MenuRows.width(FeatNote.unlocks(a[0]), Style.SMALL) < room and MenuRows.width(a[1], 18, Style.HEAD) < room and n.plate().size.x < 640
+	n.id = was
+	t.check(fits, "and has room for it")
 
 static func _note(t) -> void:
 	var g := begin(t, Levels.MEDIUM, [1, 2])

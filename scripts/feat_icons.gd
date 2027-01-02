@@ -9,7 +9,8 @@ const AMBER := Color(0.92, 0.62, 0.20)
 const TEAL := Color(0.40, 0.82, 0.78)
 const GREEN := Color(0.45, 0.85, 0.50)
 const HOT := {"certified": GREEN, "mawson": TEAL, "overstimulated": AMBER, "smell": GREEN, "cooling": TEAL, "progress": AMBER, "plan": TEAL, "blueprints": TEAL,
-	"back": GREEN, "keep": AMBER, "tundra": TEAL, "undetected": TEAL, "echolocation": TEAL, "ethical": AMBER, "o2": TEAL} ## the rest are red
+	"back": GREEN, "keep": AMBER, "tundra": TEAL, "undetected": TEAL, "echolocation": TEAL, "ethical": AMBER, "o2": TEAL,
+	"hired": AMBER, "contractor": AMBER, "spyware": GREEN, "collector": AMBER, "unaided": TEAL, "itsme": TEAL, "forbidden": TEAL} ## the rest are red
 
 ## A dark recess with the picture in it.
 static func well(on: CanvasItem, r: Rect2, id: String, earned: bool) -> void:
@@ -247,36 +248,85 @@ static func o2(c: CanvasItem, i: Color, h: Color) -> void:
 	for s: float in [-1.0, 1.0]:
 		_fill(c, [[s * 4, -6], [s * 10, -11], [s * 16, -2], [s * 18, 10], [s * 15, 17], [s * 5, 12], [s * 4, 4]], h)
 
-# --- To be drawn ---
+static func _star(c: CanvasItem, x: float, y: float, r: float, col: Color) -> void:
+	c.draw_colored_polygon(PackedVector2Array(range(10).map(func(k: int) -> Vector2: return Vector2(x, y) + Vector2.UP.rotated(TAU * k / 10.0) * (r if k % 2 == 0 else r * 0.45))), col)
 
+## Somebody from the chest up, their chin at (x, y).
+static func _bust(c: CanvasItem, x: float, y: float, s: float, col: Color) -> void:
+	_dot(c, x, y - 4.5 * s, 4.5 * s, col)
+	_fill(c, [[x - 8 * s, y + 9 * s], [x - 7 * s, y + 4 * s], [x - 3.5 * s, y + 1.5 * s], [x + 3.5 * s, y + 1.5 * s], [x + 7 * s, y + 4 * s], [x + 8 * s, y + 9 * s]], col)
+
+## A pass on its clip. The next one is the same, a grade up
+static func _pass(c: CanvasItem, i: Color) -> void:
+	_line(c, [[-13, -13], [13, -13], [13, 18], [-13, 18], [-13, -13], [-12, -13]], i)
+	_box(c, -4, -19, 8, 8, i)
+	_box(c, -1.5, -17, 3, 2, Color(0.022, 0.024, 0.023))
+
+## A pass with one star
 static func hired(c: CanvasItem, i: Color, h: Color) -> void:
-	_box(c, -14, -14, 28, 28, i, 2.5)
-	_dot(c, 0, 0, 5, h)
+	_pass(c, i)
+	_bust(c, 0, -1, 0.72, i)
+	_star(c, 0, 11.8, 4.6, h)
 
+## And with two, for somebody who keeps their helmet on
 static func contractor(c: CanvasItem, i: Color, h: Color) -> void:
-	_box(c, -14, -14, 28, 28, i, 2.5)
-	_dot(c, 0, 0, 5, h)
+	_pass(c, i)
+	_bust(c, 0, -1, 0.72, i)
+	_box(c, -4.4, -8.6, 8.8, 3.4, Color(0.022, 0.024, 0.023))
+	_box(c, -3.6, -8.0, 7.2, 2.2, h)
+	_star(c, -5.6, 11.8, 4.6, h)
+	_star(c, 5.6, 11.8, 4.6, h)
 
+## A screen that looks back
 static func spyware(c: CanvasItem, i: Color, h: Color) -> void:
-	_box(c, -14, -14, 28, 28, i, 2.5)
-	_dot(c, 0, 0, 5, h)
+	_box(c, -18, -16, 36, 26, i, 2.5)
+	_box(c, -3, 11, 6, 4, i)
+	_box(c, -9, 15, 18, 3, i)
+	for s: float in [-1.0, 1.0]:
+		c.draw_polyline(PackedVector2Array(range(15).map(func(k: int) -> Vector2: return Vector2(-13 + k * 26.0 / 14, -3 + s * 8.5 * sin(PI * k / 14.0)))), i, 2.0, true)
+	_dot(c, 0, -3, 5.2, h)
+	_dot(c, 0, -3, 2.0, Color(0.022, 0.024, 0.023))
 
+## A box of things that belong to somebody else
 static func collector(c: CanvasItem, i: Color, h: Color) -> void:
-	_box(c, -14, -14, 28, 28, i, 2.5)
-	_dot(c, 0, 0, 5, h)
+	_fill(c, [[-13, -16], [-3, -18], [-1, 3], [-11, 3]], i) # papers
+	for k in 3:
+		_line(c, [[-10.5 + k * 0.4, -11.5 + k * 4], [-4.5 + k * 0.4, -12.7 + k * 4]], Color(0.022, 0.024, 0.023), 1.5)
+	_box(c, 3, -9, 9, 12, h) # a key, for a computer
+	_box(c, 4.8, -15, 5.4, 6, h, 2.0)
+	_fill(c, [[-18, 3], [18, 3], [15, 18], [-15, 18]], i)
+	_box(c, -5, 8, 10, 3, Color(0.022, 0.024, 0.023))
 
+## Two questions, one of them nearly out of sight
 static func unaided(c: CanvasItem, i: Color, h: Color) -> void:
-	_box(c, -14, -14, 28, 28, i, 2.5)
-	_dot(c, 0, 0, 5, h)
+	_question(c, 7, -2, 0.85, i * Color(1, 1, 1, 0.45))
+	_question(c, -5, 0, 1.15, h)
 
+static func _question(c: CanvasItem, x: float, y: float, s: float, col: Color) -> void:
+	var hook := PackedVector2Array(range(19).map(func(k: int) -> Vector2: return Vector2(x, y - 7 * s) + Vector2.from_angle(deg_to_rad(190 + k * 13.5)) * 6.5 * s))
+	hook.append(Vector2(x, y + 2.5 * s))
+	hook.append(Vector2(x, y + 6 * s))
+	c.draw_polyline(hook, col, 4.0 * s, true)
+	_dot(c, x, y + 12.5 * s, 2.7 * s, col)
+
+## Two of the same, and only one of them is right
 static func itsme(c: CanvasItem, i: Color, h: Color) -> void:
-	_box(c, -14, -14, 28, 28, i, 2.5)
-	_dot(c, 0, 0, 5, h)
+	_bust(c, 8, 2, 1.25, i)
+	_bust(c, -6, 5, 1.55, Color(0.022, 0.024, 0.023))
+	_bust(c, -6, 5, 1.3, h)
 
+## You, a wide circle around you, and the marks of what is not in it
 static func nobody(c: CanvasItem, i: Color, h: Color) -> void:
-	_box(c, -14, -14, 28, 28, i, 2.5)
-	_dot(c, 0, 0, 5, h)
+	for k in 12:
+		if k != 10: # where it is
+			_arc(c, -4, 4, 13.5, k * 30 + 5, k * 30 + 23, i, 2.0)
+	_bust(c, -4, 4, 0.75, i)
+	for k in 3:
+		_fill(c, [[6 + k * 5, -19], [8.6 + k * 5, -19.5], [8 + k * 5, -12], [4 + k * 5, -5]], h)
 
+## The lidar, with ice on it
 static func forbidden(c: CanvasItem, i: Color, h: Color) -> void:
-	_box(c, -14, -14, 28, 28, i, 2.5)
-	_dot(c, 0, 0, 5, h)
+	_scanner(c, 3, -2, i)
+	_fill(c, [[-12, -11], [-10, -14], [-4, -14], [-3, -16.5], [7, -16.5], [9, -14], [14, -13], [15, -10], [-12, -9]], h)
+	for k: Array in [[-13, 8], [-8, 14], [-3, 7], [13, 12]]:
+		_fill(c, [[k[0] - 2.0, -3], [k[0] + 2.0, -3], [k[0], -3 + k[1]]], h)
