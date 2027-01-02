@@ -772,8 +772,7 @@ func _physics_process(dt: float) -> void:
 			if game.escaping and not game.tutorial:
 				_chase_noise(dt)
 			elif move_to(target, lerpf(_now(Tuning.ENTITY_SLOW), _now(Tuning.ENTITY_FAST), aggression), dt):
-				if not wits.go_round(global_position):
-					_start_search()
+				_start_search()
 		S.SEARCH:
 			if _held_near():
 				timer -= dt * game.rules.bored
@@ -820,7 +819,7 @@ func _physics_process(dt: float) -> void:
 				if game.escaping:
 					_next_room()
 				else:
-					wits.lost(prey)
+					wits.lost(prey if is_instance_valid(prey) else null)
 					if not wits.feint() and not wits.go_round(last_seen):
 						_start_search()
 			else:

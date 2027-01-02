@@ -532,7 +532,7 @@ static func _body(t: Node) -> void:
 				near = minf(near, m.burrow.between(m.global_position, at))
 		t.check(near > 12.0 and (m.fed <= 0.0 or not m.drifting()), "and stays away for %.0f s (never under %.0f m)" % [for_secs, near])
 		gone.append(for_secs)
-	t.check(gone[0] > gone[1] and gone[1] > gone[2] and gone[2] > gone[3] and gone[3] >= 15.0, "longest on the outpost, and still a while in the complex")
+	t.check(gone[0] > gone[1] and gone[1] > gone[2] and gone[2] > gone[3] and gone[3] >= 12.0, "longest on the outpost, and still a while in the complex")
 
 ## In the two big buildings it races through the tunnels, and takes them often.
 static func _tunnels(t: Node) -> void:

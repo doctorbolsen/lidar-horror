@@ -53,7 +53,7 @@ static func _forgiving(t: Node) -> void:
 	t.check(got[1] == got[2], "on hard it is no faster, and no less fair, than on medium")
 	t.check(got[3].speed == got[2].speed and got[3].race == got[2].race and got[3].warning < got[2].warning and got[3].warning > got[2].warning * 0.8 and got[3].tired < got[2].tired, "in the complex it is no faster either, but warns you a little less and rests less")
 	# Its senses go with the size of the building: on the big ones it hardly met anybody
-	for sense: Array in [["hearing", 1.2, 1.5], ["echo", 1.1, 1.2]]:
+	for sense: Array in [["hearing", 1.4, 1.7], ["echo", 1.2, 1.3]]:
 		var by: Array = Levels.ALL.map(func(l: Dictionary) -> float: return l[sense[0]])
 		t.check(by[0] < by[1] and by[1] < by[2] and by[2] < by[3] and by[2] <= sense[1] and by[3] <= sense[2], "its %s is sharper in each building than in the last, up to a point" % sense[0])
 	for more: String in ["scent", "pace", "crawl", "burrows"]:

@@ -295,7 +295,7 @@ func _look_for_prints() -> void:
 
 ## From one print to the next, for as long as there are any.
 func follow(dt: float) -> void:
-	var next: Dictionary = m.game.tracks.after(_after, _seen) if m.game.tracks else {}
+	var next: Dictionary = m.game.tracks.after(_after, _seen) if m.game.tracks and is_instance_valid(_after) else {}
 	if next.is_empty() or next.at.distance_to(m.global_position) > Facility.CELL * 2 or m.timer <= 0.0:
 		_end_trail()
 		return
