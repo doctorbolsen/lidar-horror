@@ -47,6 +47,7 @@ func _ready() -> void:
 		print("SUMS level %s seed %d: %s" % [a[0], s, _sum(g.facility)])
 		if a.size() > 3:
 			_draw(g.facility)
+		await get_tree().process_frame # the one before it is only gone after a frame
 	if a[0] == "0":
 		for second: bool in [false, true]:
 			g.start_tutorial(second)

@@ -163,7 +163,7 @@ func _choose() -> Array[Vector2i]:
 		spots.clear()
 		var middle := box.grow(-margin)
 		for c in fac.cells:
-			if _fits(c) and not middle.has_point(c) and fac.path_distance(way_out, fac.cell_pos(c)) >= CLEAR * CELL:
+			if _fits(c) and not (middle.has_area() and middle.has_point(c)) and fac.path_distance(way_out, fac.cell_pos(c)) >= CLEAR * CELL:
 				spots.append(c)
 		margin += 1
 	var out: Array[Vector2i] = []

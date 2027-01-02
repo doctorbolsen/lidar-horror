@@ -161,10 +161,11 @@ static func _built(t: Node) -> void:
 	print("  the slowest took %d ms; %d speakers nearer to a lone panel than they should be" % [slowest, near])
 	t.check(bad.is_empty(), "14 whole buildings: everything asked for is there, apart and within reach, and a storm, a burst and a door fault pass off")
 
-## From the first step to the way out, in the emptiest and the fullest.
+## From the first step to the way out, in the emptiest and the fullest, and where the worst
+## entity there can be has no tunnels, no office, no bay and no water to make use of.
 static func _played(t: Node) -> void:
 	var g: Game = t.g
-	for what: String in ["least", "most"]:
+	for what: String in ["least", "most", "most,size=1,offices=0,bays=0,crawl=0,rain=0"]:
 		var had := Settings.best.duplicate()
 		Feats.done = {}
 		var f := _begin(t, Stat._choices(what, 9), 9)
@@ -174,9 +175,11 @@ static func _played(t: Node) -> void:
 		m.threat_set = 1.0
 		var from := m.global_position
 		var far := [0.0]
-		for i in 12:
+		g.player.alive = false # it would find them, standing there
+		for i in (12 if what != "most,size=1,offices=0,bays=0,crawl=0,rain=0" else 90):
 			await t.frames(60)
 			far[0] = maxf(far[0], m.global_position.distance_to(from))
+		g.player.alive = true
 		t.check(g.state == Game.State.PLAY and far[0] > 3.0, "%s: the entity gets about (%d m)" % [what, far[0]])
 		m.set_physics_process(false)
 		for p in f.panels:
@@ -265,6 +268,15 @@ static func _page(t: Node) -> void:
 	await Style_.point(t, u._row(u.rows() - 1).get_center())
 	Style_.click(t)
 	t.check(not u.visible, "so does BACK")
+	# With a controller
+	u.open()
+	var pad := preload("res://tests/part_pad.gd")
+	pad.tap(t, JOY_BUTTON_DPAD_DOWN)
+	pad.tap(t, JOY_BUTTON_DPAD_LEFT)
+	t.check(Pad.active and u.choice == 1 and g.custom.size == 3, "the D-pad chooses and changes too")
+	pad.tap(t, JOY_BUTTON_B)
+	t.check(not u.visible and g.state == Game.State.MENU, "and B leaves")
+	t.press(KEY_F5)
 	# In the lobby
 	g.title.back()
 	g.state = Game.State.LOBBY
