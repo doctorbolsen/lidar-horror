@@ -5,6 +5,7 @@ extends Control
 var game: Game
 var board: SecurityBoard
 var note := ""
+var picked := 0 ## the switch that a controller is on
 var opened := 0.0
 ## What this run has added to the log: [when, words]. The rest of it only depends on the
 ## time, so every office says the same, and opening one changes nothing.
@@ -58,6 +59,7 @@ func _ready() -> void:
 
 func open(b: SecurityBoard) -> void:
 	board = b
+	picked = 0
 	note = ""
 	opened = 0.0
 	Sfx.play("flicker", -20.0, 1.6)
@@ -198,7 +200,14 @@ func toggle(i: int) -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if not visible or (game.state != Game.State.PLAY or game.paused):
 		return
-	if e.is_action_pressed("pause") or e.is_action_pressed("interact"):
+	if Pad.active and MenuRows.way(e).y != 0:
+		get_viewport().set_input_as_handled()
+		picked = posmod(picked + MenuRows.way(e).y, board.speakers.size() + board.doors.size())
+		MenuRows.tick(self)
+	elif Pad.active and MenuRows.enter(e):
+		get_viewport().set_input_as_handled()
+		toggle(picked)
+	elif e.is_action_pressed("pause") or e.is_action_pressed("interact"):
 		get_viewport().set_input_as_handled()
 		close()
 	elif e is InputEventKey and e.pressed and not e.echo and e.physical_keycode >= KEY_1 and e.physical_keycode <= KEY_9:
@@ -243,7 +252,7 @@ func _draw() -> void:
 	_draw_status(o + Vector2(FULL.x - IN - RIGHT, TOP))
 	var term := Rect2(o + Vector2(IN, TOP + TALL + BETWEEN), Vector2(FULL.x - IN * 2, LOG))
 	_draw_log(term, blink)
-	_write(o + Vector2(IN, FULL.y - 13), "[1]-[9]  SWITCH.  CAUTION: AUDIBLE SWITCHGEAR     {interact} / [Esc]  STEP AWAY".format(Settings.names()), 14, TEAL * 0.8)
+	_write(o + Vector2(IN, FULL.y - 13), Pad.says("D-pad  CHOOSE   [Enter]  SWITCH.  CAUTION: AUDIBLE SWITCHGEAR     [Esc]  STEP AWAY" if Pad.active else "[1]-[9]  SWITCH.  CAUTION: AUDIBLE SWITCHGEAR     {interact} / [Esc]  STEP AWAY".format(Settings.names())), 14, TEAL * 0.8)
 	if note != "":
 		_write_right(o + Vector2(FULL.x - IN, FULL.y - 13), note, 14, RED)
 	# Scan lines, and a band rolling down the glass
@@ -287,6 +296,7 @@ func _draw_controls(o: Vector2) -> void:
 		var s := board.speakers[i]
 		var col := GREY if s.dead else (RED if s.on else TEAL)
 		var y := (42.0 if step > 40.0 else 38.0) + i * step
+		_pick(o + Vector2(6, y), i)
 		_write(o + Vector2(12, y), "[%d]  %s" % [i + 1, s.label], 18, col)
 		_write(o + Vector2(160, y), "DESTROYED" if s.dead else ("BROADCASTING" if s.on else "STANDBY"), 15, col)
 		if s.near_panel:
@@ -299,8 +309,15 @@ func _draw_controls(o: Vector2) -> void:
 	for i in board.doors.size():
 		var d := board.doors[i]
 		var col := GREY if d.broken else (RED if d.closed else AMBER)
+		_pick(o + Vector2(6, 44 + i * 27), board.speakers.size() + i)
 		_write(o + Vector2(12, 44 + i * 27), "[%d]  DOOR %s" % [board.speakers.size() + i + 1, LETTERS[d.index % 10]], 18, col)
 		_write(o + Vector2(160, 44 + i * 27), "WRECKED" if d.broken else ("CLOSED" if d.closed else "OPEN"), 15, col)
+
+## The switch that a controller is on.
+func _pick(at: Vector2, i: int) -> void:
+	if Pad.active and i == picked:
+		draw_rect(Rect2(at - Vector2(0, 17), Vector2(LEFT - 12, 23)), TEAL * Color(1, 1, 1, 0.22))
+		draw_rect(Rect2(at - Vector2(0, 17), Vector2(3, 23)), AMBER)
 
 func _draw_status(o: Vector2) -> void:
 	var list := systems()

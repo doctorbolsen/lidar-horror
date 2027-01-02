@@ -1,5 +1,5 @@
 shader_type spatial;
-// The thieves' clothes. One material does all four: the mesh carries its rest position
+// The thieves' clothes. One material does all eight: the mesh carries its rest position
 // in the UVs, so that the weave stays put as they move, what each part is made of in
 // UV2.y, and its colour in COLOR. See tools/make_thieves.py.
 uniform sampler2D noise_tex : repeat_enable, filter_linear_mipmap_anisotropic;

@@ -54,7 +54,7 @@ static func _without(t) -> void:
 	t.check(g.sample == Game.Sample.GROWING and g.clone_prompt() == "" and is_equal_approx(g.facility.clone_lab.whole, Tuning.SAMPLE_TIME), "a sample goes in, for %d s, and only one" % Tuning.SAMPLE_TIME)
 	t.check(not g.monster.grace(), "which ends the quiet start")
 	await t.until(func() -> bool: return g.run_time > 20.0, 25.0)
-	t.check(heard.size() == 3, "as loud and as often as with a teammate (%d in 20 s)" % heard.size())
+	t.check(heard.size() == ceili(20.0 / Tuning.CLONE_NOISE_EVERY), "as loud and as often as with a teammate (%d in 20 s)" % heard.size())
 	NoiseBus.noise_made.disconnect(listen)
 	caught(t)
 	t.check(g.state == Game.State.DEAD and g.in_tank == 0 and g.facility.clone_lab.number == 0, "caught before it is done: over")

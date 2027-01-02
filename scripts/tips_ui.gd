@@ -112,4 +112,6 @@ func _draw() -> void:
 		draw_multiline_string(font, p + Vector2(0, font.get_ascent(px)), words[i], HORIZONTAL_ALIGNMENT_LEFT, wide - pad * 2, px, -1, Color(0.88, 0.86, 0.79) if i == 0 else MenuRows.PALE)
 		p.y += tall[i] + 12
 	var last := at + 1 >= count()
-	MenuRows.words(self, Vector2(box.position.x + pad, box.end.y - (18 if small else 26)), ("[Enter] %s   [Backspace] skip all   [N] never again" if small else "[Enter] %s     [Backspace] skip all     [N] never again") % ("done" if last else "next"), 12 if small else Style.SMALL, MenuRows.NOTE)
+	if small and Pad.active: # its buttons are needed for other things, and the cards turn themselves
+		return
+	MenuRows.words(self, Vector2(box.position.x + pad, box.end.y - (18 if small else 26)), Pad.says("[Enter] %s   [Backspace] skip all   [N] never again" if small else "[Enter] %s     [Backspace] skip all     [N] never again") % ("done" if last else "next"), 12 if small else Style.SMALL, MenuRows.NOTE)

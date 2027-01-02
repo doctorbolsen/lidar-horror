@@ -1,15 +1,16 @@
 class_name Thief
 extends Node3D
-## What a player looks like to the others: one of four young thieves with more on
+## What a player looks like to the others: one of eight young thieves with more on
 ## their backs than they came with. The models come from tools/make_thieves.py and
 ## are posed here, out of nothing but where the player is, where they look, whether
 ## they crouch, and what is in their hands (see Player.hands).
 
 enum Hold { FREE, CAUGHT, FALLING, LYING, OUTSIDE, GONE }
 
-const SCALES: Array[float] = [0.985, 0.955, 1.03, 0.94] ## they are not all the same height
-const SLOUCH: Array[float] = [0.25, 0.10, 0.15, 0.19]
-const LEFT_REST: Array[Vector3] = [Vector3(-0.115, 1.03, -0.165), Vector3(-0.125, 1.30, -0.185), Vector3.ZERO, Vector3(-0.13, 1.27, -0.20)] ## a hand in the pouch, or on a strap
+const SCALES: Array[float] = [0.985, 0.955, 1.03, 0.94, 1.01, 0.965, 1.02, 0.95] ## they are not all the same height
+const SLOUCH: Array[float] = [0.25, 0.10, 0.15, 0.19, 0.13, 0.22, 0.17, 0.11]
+const LEFT_REST: Array[Vector3] = [Vector3(-0.115, 1.03, -0.165), Vector3(-0.125, 1.30, -0.185), Vector3.ZERO, Vector3(-0.13, 1.27, -0.20),
+	Vector3(-0.115, 1.03, -0.165), Vector3.ZERO, Vector3(-0.125, 1.30, -0.185), Vector3(-0.13, 1.27, -0.20)] ## a hand in the pouch, or on a strap
 const ANKLE := 0.085
 const HIP := 0.915
 const CRAWL_REACH := 0.42 ## metres a hand or a knee goes, from where it lifts to where it lands
@@ -25,7 +26,7 @@ const HOLDING := 128 ## their breath
 const CLIMBING := 256 ## through a hatch of the maintenance tunnels
 
 var who: Player
-var number := 0 ## 0 to 3
+var number := 0 ## 0 to 7
 var hold := Hold.FREE
 var skel: Skeleton3D
 var bone := {} ## name -> index
@@ -62,11 +63,11 @@ static var _shapes: Array = []
 static var _cloth: ShaderMaterial
 static var _tools := {}
 
-## Loads all four, so that nothing stutters later.
+## Loads all of them, so that nothing stutters later.
 static func prepare() -> void:
 	if not _models.is_empty():
 		return
-	for i in 4:
+	for i in SCALES.size():
 		_models.append(load("res://models/thief%d.glb" % (i + 1)))
 	_shapes = load("res://models/thieves.json").data
 	_cloth = ShaderMaterial.new()
@@ -76,7 +77,7 @@ static func prepare() -> void:
 func setup(player: Player) -> void:
 	prepare()
 	who = player
-	number = posmod(player.number - 1, 4)
+	number = posmod(player.number - 1, SCALES.size())
 	clock = number * 7.3
 	var model: Node3D = _models[number].instantiate()
 	add_child(model)
@@ -148,10 +149,10 @@ func out() -> void:
 	run = 0.0
 	crouch = 0.0
 	velocity = Vector3.ZERO
-	var x: float = [-1.7, 1.55, -1.25, 2.2][number]
-	var z: float = Outside.TUNNEL + [8.6, 7.4, 11.5, 12.4][number]
+	var x: float = [-1.7, 1.55, -1.25, 2.2, -2.9, 3.3, -2.3, 0.5][number]
+	var z: float = Outside.TUNNEL + [8.6, 7.4, 11.5, 12.4, 10.1, 9.7, 13.6, 14.3][number]
 	var home := who.game.facility.outside.global_transform
-	global_transform = home * Transform3D(Basis(Vector3.UP, [0.5, -0.75, 2.6, -2.9][number]), Vector3(x, Outside.height(x, z) - 0.05, z))
+	global_transform = home * Transform3D(Basis(Vector3.UP, [0.5, -0.75, 2.6, -2.9, 1.1, -1.3, 2.9, 3.1][number]), Vector3(x, Outside.height(x, z) - 0.05, z))
 	for m: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
 		m.layers |= Outside.LAYER # so the moon finds them
 

@@ -25,7 +25,7 @@ func _process(dt: float) -> void:
 		queue_redraw()
 
 func _input(e: InputEvent) -> void:
-	if not visible or not (e is InputEventKey or e is InputEventMouseButton):
+	if not visible or not (e is InputEventKey or e is InputEventMouseButton or e is InputEventJoypadButton):
 		return
 	if e is InputEventKey and e.keycode == KEY_F11:
 		return
@@ -43,5 +43,5 @@ func _draw() -> void:
 	for i in LINES.size():
 		MenuRows.words(self, r.position + Vector2(Style.PAD + 4, 112 + i * 26 + (8 if i == 2 else 0)), LINES[i], 20, Style.BONE)
 	if age > SETTLE:
-		MenuRows.words(self, Vector2(r.position.x + Style.PAD + 4, r.end.y - Style.PAD), "Press any key", 17, Color(0.88, 0.36, 0.25))
+		MenuRows.words(self, Vector2(r.position.x + Style.PAD + 4, r.end.y - Style.PAD), Pad.says("Press any key"), 17, Color(0.88, 0.36, 0.25))
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, clampf(1.0 - age / 0.4, 0.0, 1.0)))

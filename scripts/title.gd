@@ -224,6 +224,11 @@ func choose() -> void:
 		"CONTROLS": game.options.open(OptionsUI.Page.CONTROLS)
 		"QUIT": get_tree().quit()
 
+func _keys() -> String:
+	if game.address.visible and Pad.active:
+		return Pad.says("D-pad up, down: letter     right: next     left: delete     [C] paste     [Enter] join     [Esc] back")
+	return Pad.says("Arrows or mouse to choose     [Enter] select" + ("" if sheet == Sheet.MAIN or game.address.visible else "     [Esc] back"))
+
 func _draw() -> void:
 	# Darker on the left, where the words are
 	var ink := Color(0.0, 0.005, 0.015)
@@ -246,7 +251,7 @@ func _draw() -> void:
 			var r := _row(i)
 			r.position.y -= 10.0 * (1.0 - minf(1.0, drop))
 			MenuRows.row(self, r, items()[i], i == choice, "" if game.address.visible else notes()[i], -1.0, 21)
-	MenuRows.words(self, Vector2(left, size.y - Style.MARGIN - 4), "Arrows or mouse to choose     [Enter] select" + ("" if sheet == Sheet.MAIN or game.address.visible else "     [Esc] back"), Style.SMALL, MenuRows.PALE)
+	MenuRows.words(self, Vector2(left, size.y - Style.MARGIN - 4), _keys(), Style.SMALL, MenuRows.PALE)
 	draw_string(Style.DIAL, Vector2(size.x - Style.MARGIN - 200, size.y - Style.MARGIN - 4), "v" + Reach.VERSION, HORIZONTAL_ALIGNMENT_RIGHT, 200, Style.SMALL, MenuRows.PALE)
 	if game.menu_note != "":
 		Style.tape(self, Vector2(left + ROW.x + Style.ASIDE, _row(items().size() - 1).position.y + 3), game.menu_note, 16)

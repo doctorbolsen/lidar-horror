@@ -78,7 +78,7 @@ static func door(on: CanvasItem, size: Vector2, r: Rect2, title: String, dark :=
 ## Small print along the bottom of a sheet, one string for each line of it.
 static func foot(on: CanvasItem, r: Rect2, lines: Array[String]) -> void:
 	for i in lines.size():
-		words(on, Vector2(r.position.x + Style.PAD, r.end.y - Style.PAD + 4 - (lines.size() - 1 - i) * Style.LINE), lines[i], Style.SMALL, NOTE)
+		words(on, Vector2(r.position.x + Style.PAD, r.end.y - Style.PAD + 4 - (lines.size() - 1 - i) * Style.LINE), Pad.says(lines[i]), Style.SMALL, NOTE)
 
 ## Which way a key press moves through a menu: the arrows, or whatever you walk with.
 static func way(e: InputEvent) -> Vector2i:

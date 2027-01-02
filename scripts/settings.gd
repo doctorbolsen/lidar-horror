@@ -7,7 +7,7 @@ extends Node
 signal changed
 
 const FILE := "user://settings.cfg"
-const KEPT := ["fullscreen", "volumes", "mouse", "tips", "keys", "level", "gfx", "vsync", "best"]
+const KEPT := ["fullscreen", "volumes", "mouse", "stick", "tips", "keys", "pads", "level", "gfx", "vsync", "best"]
 ## The volume controls, in the order to show them. Which sound is on which: Sfx.CHANNEL.
 const CHANNELS := [["master", "Master"], ["ambience", "Ambience"], ["entity", "Entity"], ["tools", "Tools and player"], ["facility", "Facility"], ["interface", "Interface"], ["music", "Music"]]
 const MOUSE_RANGE := Vector2(0.2, 3.0)
@@ -19,6 +19,16 @@ const DEFAULTS := {
 	"tool_lidar": [KEY_1], "tool_radar": [KEY_2], "tool_flash": [KEY_3], "tool_tracker": [KEY_4], "tool_pinger": [KEY_0], "tool_swap": [KEY_Q],
 	"use_tool": [-MOUSE_BUTTON_LEFT], "crank": [KEY_R], "smack": [KEY_F], "spread_up": [-MOUSE_BUTTON_WHEEL_UP], "spread_down": [-MOUSE_BUTTON_WHEEL_DOWN],
 }
+## The same for a controller: buttons and triggers, as button() and trigger() number them.
+## You always walk with the left stick and look with the right one.
+const PADS := {
+	"sprint": -100 - JOY_BUTTON_LEFT_STICK, "crouch": -100 - JOY_BUTTON_B, "breath": -100 - JOY_BUTTON_LEFT_SHOULDER, "interact": -100 - JOY_BUTTON_A,
+	"tool_lidar": -100 - JOY_BUTTON_DPAD_LEFT, "tool_radar": -100 - JOY_BUTTON_DPAD_RIGHT, "tool_flash": -100 - JOY_BUTTON_Y, "tool_tracker": -100 - JOY_BUTTON_RIGHT_STICK,
+	"tool_pinger": -100 - JOY_BUTTON_BACK, "tool_swap": -100 - JOY_BUTTON_RIGHT_SHOULDER,
+	"use_tool": -200 - JOY_AXIS_TRIGGER_RIGHT, "crank": -200 - JOY_AXIS_TRIGGER_LEFT, "smack": -100 - JOY_BUTTON_X,
+	"spread_up": -100 - JOY_BUTTON_DPAD_UP, "spread_down": -100 - JOY_BUTTON_DPAD_DOWN,
+}
+const WALK := {"forward": [JOY_AXIS_LEFT_Y, -1.0], "back": [JOY_AXIS_LEFT_Y, 1.0], "left": [JOY_AXIS_LEFT_X, -1.0], "right": [JOY_AXIS_LEFT_X, 1.0]}
 ## These always do the same thing.
 const RESERVED := [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_F1, KEY_F2, KEY_F3, KEY_F11]
 const BUTTONS := {MOUSE_BUTTON_LEFT: "Left mouse", MOUSE_BUTTON_RIGHT: "Right mouse", MOUSE_BUTTON_MIDDLE: "Middle mouse", MOUSE_BUTTON_WHEEL_UP: "Wheel up", MOUSE_BUTTON_WHEEL_DOWN: "Wheel down", MOUSE_BUTTON_XBUTTON1: "Mouse 4", MOUSE_BUTTON_XBUTTON2: "Mouse 5"}
@@ -26,12 +36,14 @@ const BUTTONS := {MOUSE_BUTTON_LEFT: "Left mouse", MOUSE_BUTTON_RIGHT: "Right mo
 var fullscreen := false
 var volumes := {} ## channel -> 0 to 1; every one of CHANNELS is always in it
 var mouse := 1.0 ## times Tuning.MOUSE_SENS
+var stick := 1.0 ## times Pad.TURN
 var level: int = Levels.MEDIUM ## the difficulty last played
 var gfx := Graphics.HIGH.duplicate() ## what the graphics card has to do: see Graphics
 var vsync := true
 var best := {} ## the quickest way out, in seconds: see best_time
 var tips := true ## explain the tools at the start of a run
 var keys := {} ## action -> its key, as in DEFAULTS, only where it differs from the default
+var pads := {} ## the same for the controller, as in PADS
 var persist := true ## the tests turn this off
 
 func _ready() -> void:
@@ -58,6 +70,7 @@ func load_file(path := FILE) -> void:
 		volumes = {"master": f.get_value("settings", "volume", 1.0)}
 	_check_volumes()
 	mouse = clampf(mouse, MOUSE_RANGE.x, MOUSE_RANGE.y)
+	stick = clampf(stick, MOUSE_RANGE.x, MOUSE_RANGE.y)
 	level = clampi(level, 0, Levels.ALL.size() - 1)
 	gfx = Graphics.checked(gfx)
 	for id: Variant in best.keys():
@@ -66,6 +79,9 @@ func load_file(path := FILE) -> void:
 	for action: Variant in keys.keys():
 		if not DEFAULTS.has(action) or not keys[action] is int or not bindable(keys[action]):
 			keys.erase(action)
+	for action: Variant in pads.keys():
+		if not PADS.has(action) or not pads[action] is int or not pad_bindable(pads[action]):
+			pads.erase(action)
 
 ## Every channel, and nothing else, with a sensible number in it.
 func _check_volumes() -> void:
@@ -100,6 +116,15 @@ func apply() -> void:
 			InputMap.add_action(action)
 		for code in codes(action):
 			InputMap.action_add_event(action, _event(code))
+		InputMap.action_set_deadzone(action, Pad.DEAD if WALK.has(action) else Pad.PULL)
+		if WALK.has(action):
+			var push := InputEventJoypadMotion.new()
+			push.device = -1 # whichever is in your hands
+			push.axis = WALK[action][0]
+			push.axis_value = WALK[action][1]
+			InputMap.action_add_event(action, push)
+		else:
+			InputMap.action_add_event(action, _event(pad_code(action)))
 	if not InputMap.has_action("pause"):
 		InputMap.add_action("pause")
 		InputMap.action_add_event("pause", _event(KEY_ESCAPE))
@@ -136,6 +161,17 @@ func got_out(how_hard: int, together: bool, secs: float) -> bool:
 # --- Keys ---
 
 func _event(code: int) -> InputEvent:
+	if code <= -200:
+		var t := InputEventJoypadMotion.new()
+		t.device = -1
+		t.axis = (-code - 200) as JoyAxis
+		t.axis_value = 1.0
+		return t
+	if code <= -100:
+		var j := InputEventJoypadButton.new()
+		j.device = -1
+		j.button_index = (-code - 100) as JoyButton
+		return j
 	if code < 0:
 		var b := InputEventMouseButton.new()
 		b.button_index = -code as MouseButton
@@ -173,6 +209,51 @@ func bind(action: String, code: int) -> String:
 	save()
 	return other
 
+# --- The controller's buttons ---
+
+static func button(b: JoyButton) -> int:
+	return -100 - b
+
+static func trigger(a: JoyAxis) -> int:
+	return -200 - a
+
+func pad_code(action: String) -> int:
+	return pads.get(action, PADS[action])
+
+## What this button is for, or "".
+func pad_button(code: int) -> String:
+	if code >= 0: # a JoyButton as it is
+		code = button(code as JoyButton)
+	for action: String in PADS:
+		if pad_code(action) == code:
+			return action
+	return ""
+
+func pad_bindable(code: int) -> bool:
+	return Pad.TRIGGERS.has(-code - 200) if code <= -200 else Pad.NAMES.has(-code - 100) and -code - 100 not in [JOY_BUTTON_START, JOY_BUTTON_GUIDE]
+
+## Like bind(). There is a button for everything, so they always swap.
+func bind_pad(action: String, code: int) -> String:
+	var old := pad_code(action)
+	var other := pad_button(code)
+	if other == action:
+		other = ""
+	for change: Array in [[action, code], [other, old]]:
+		if change[0] == "":
+			continue
+		if PADS[change[0]] == change[1]:
+			pads.erase(change[0])
+		else:
+			pads[change[0]] = change[1]
+	save()
+	return other
+
+func pad_name(action: String) -> String:
+	if WALK.has(action):
+		return "L stick"
+	var code := pad_code(action)
+	return Pad.TRIGGERS[-code - 200][Pad.make] if code <= -200 else Pad.name_of((-code - 100) as JoyButton)
+
 func code_name(code: int) -> String:
 	if code < 0:
 		return BUTTONS.get(-code, "Mouse %d" % -code)
@@ -182,6 +263,8 @@ func code_name(code: int) -> String:
 	return OS.get_keycode_string(k if k != KEY_NONE else code as Key)
 
 func key(action: String) -> String:
+	if Pad.active:
+		return Pad.name_of(JOY_BUTTON_START) if action == "pause" else pad_name(action)
 	return "Esc" if action == "pause" else code_name(main_code(action))
 
 ## Every action and its key in brackets, for String.format.

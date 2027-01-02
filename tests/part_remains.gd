@@ -308,11 +308,9 @@ static func _endings(t) -> void:
 	await t.frames(5)
 	t.check(g.state == Game.State.MENU and g.in_tank == 0, "leaving for the menu stops it")
 
-## It hears the tank from far away, even early in a run, and sets out for it. Now and then
-## it is late, for the way round can be long; but a speaker can always draw it off.
+## Only an entity close by notices the tank. Further off it goes on with what it was doing,
+## so that nobody steps out into its arms; and a speaker can always draw it off.
 static func _heard(t) -> void:
-	var there := 0
-	var told := ""
 	for level: int in [Levels.EASY, Levels.MEDIUM, Levels.HARD]:
 		t.g.level = level
 		var g := begin(t, [1, 2, 3])
@@ -322,31 +320,31 @@ static func _heard(t) -> void:
 		g.run_time = 400.0
 		for p: Player in g.players.values(): # out of its way
 			p.safe = 1e9
-		var reach: float = Tuning.NOISE_CLONE * m._now(Tuning.HEARING) * g.rules.hearing * 0.75 # it cannot stroll out of earshot first
-		var far := f.lair
-		for c in f.cells:
-			var d := f.cell_pos(c).distance_to(spot)
-			if d < reach and d > f.cell_pos(far).distance_to(spot) and not f.dead_air(f.cell_pos(c)):
-				far = c
-		m.global_position = f.cell_pos(far)
-		m.set_physics_process(true)
 		g.in_tank = 2
 		g.players[2].alive = false
 		g.tank_left = Tuning.CLONE_TIME
-		var from := m.global_position.distance_to(spot)
-		var off: bool = await t.until(func() -> bool: return m.state == Monster.S.INVESTIGATE and m.target.distance_to(spot) < 16.0, Tuning.CLONE_NOISE_EVERY * 2 + 1.0)
-		t.check(off, "%s: from %.0f m away it hears the tank and sets out" % [Levels.NAMES[level], from])
-		if await t.until(func() -> bool: return m.global_position.distance_to(spot) < 10.0, g.tank_left):
-			there += 1
-		told += " %.0f" % m.global_position.distance_to(spot)
-		var near: Speaker = null # one that it can get to
-		for sp in f.speakers:
-			if near == null or f.path_distance(m.global_position, sp.global_position) < f.path_distance(m.global_position, near.global_position):
-				near = sp
-		g.request_speaker(near.index, true)
+		var near := f.cell_of(spot)
+		var far := near
+		for c in f.cells:
+			var d := f.cell_pos(c).distance_to(spot)
+			if d > 20.0 and not f.dead_air(f.cell_pos(c)) and (far == near or d < f.cell_pos(far).distance_to(spot)):
+				far = c
+		var heeds := []
+		for c: Vector2i in [far, near]:
+			m.global_position = f.cell_pos(c)
+			m.state = Monster.S.WANDER
+			g._tank_noise = 0.0
+			await t.frames(2)
+			heeds.append(m.state == Monster.S.INVESTIGATE)
+		t.check(heeds == [false, true], "%s: it minds the tank from beside it, but not from %.0f m away" % [Levels.NAMES[level], f.cell_pos(far).distance_to(spot)])
+		m.set_physics_process(true)
+		var sp: Speaker = null # one that it can get to
+		for other in f.speakers:
+			if sp == null or f.path_distance(m.global_position, other.global_position) < f.path_distance(m.global_position, sp.global_position):
+				sp = other
+		g.request_speaker(sp.index, true)
 		await t.frames(3)
 		g._tank_noise = 0.0
 		await t.frames(3)
 		t.check(m.state in [Monster.S.LURED, Monster.S.SMASH, Monster.S.RAMPAGE], "and a speaker still draws it off")
-	t.check(there >= 1, "it gets there before they are done, %d times out of 3 (metres left:%s)" % [there, told])
 	t.g.level = Levels.MEDIUM

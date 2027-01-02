@@ -68,7 +68,7 @@ func _draw_lobby() -> void:
 			Reach.Way.SHUT:
 				lines = ["This network is closed to the outside.", "Friends elsewhere need Tailscale, or UDP port %d open." % reach.port]
 			Reach.Way.OPEN, Reach.Way.KNOCK:
-				lines = ["Friends type this in under CO-OP, JOIN.", "If one of them is shown a code, press [R]."]
+				lines = ["Friends type this in under CO-OP, JOIN.", Pad.says("If one of them is shown a code, press [R].")]
 		if typing:
 			lines = ["The code your friend sees:"]
 	elif code:
@@ -116,6 +116,8 @@ func _draw_lobby() -> void:
 	var keys := PackedStringArray()
 	if typing:
 		keys = ["[Enter] Let them in", "[Esc] Back"]
+		if Pad.active:
+			keys = ["D-pad: letters", "[C] Paste"] + Array(keys)
 	else:
 		if host:
 			keys.append("[Enter] Start")
@@ -124,7 +126,7 @@ func _draw_lobby() -> void:
 		if host and code:
 			keys.append("[R] Friend's code")
 		keys.append("[Esc] Cancel" if host else "[Esc] Leave")
-	_centred(r, r.size.y - Style.PAD, "     ".join(keys), 17, Color(0.88, 0.36, 0.25))
+	_centred(r, r.size.y - Style.PAD, Pad.says("     ".join(keys)), 17, Color(0.88, 0.36, 0.25))
 
 func _centred(r: Rect2, y: float, text: String, px: int, col: Color) -> void:
 	draw_string(Style.BODY, r.position + Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, px, col)
@@ -139,7 +141,7 @@ func _draw_opening() -> void:
 	draw_rect(Rect2(0, size.y - bar, size.x, bar), Color.BLACK)
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, clampf(1.0 - t / 1.4, 0.0, 1.0)))
 	if t < 6.0 and game.multiplayer.is_server():
-		draw_string(font, Vector2(size.x - 170, size.y - bar * 0.42), "[Enter]  skip", HORIZONTAL_ALIGNMENT_RIGHT, 140, 14, Color(0.6, 0.6, 0.6, 0.8 * clampf(6.0 - t, 0.0, 1.0)))
+		draw_string(font, Vector2(size.x - 170, size.y - bar * 0.42), Pad.says("[Enter]  skip"), HORIZONTAL_ALIGNMENT_RIGHT, 140, 14, Color(0.6, 0.6, 0.6, 0.8 * clampf(6.0 - t, 0.0, 1.0)))
 
 ## True while the kill scene on this screen is what ended the run.
 func _dying() -> bool:
@@ -155,7 +157,7 @@ func _best() -> String:
 
 func _again() -> String:
 	var stats := "" if game.recap.clock < 0.0 else ("     [Tab] Back" if game.recap.visible else "     [Tab] Stats")
-	return ("[Enter] Again" if game.multiplayer.is_server() else "Waiting for the host") + stats + "     [Esc] Menu"
+	return Pad.says(("[Enter] Again" if game.multiplayer.is_server() else "Waiting for the host") + stats + "     [Esc] Menu")
 
 ## Addresses other computers are likely to be able to reach.
 func _addresses() -> PackedStringArray:

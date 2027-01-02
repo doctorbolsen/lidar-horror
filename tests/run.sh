@@ -23,6 +23,13 @@ done
 for who in host guest; do
 	timeout 140 godot --headless --path . res://tests/tunnel.tscn -- $who >"$out/tunnel_$who" 2>&1 &
 done
+wait
+# A full house: eight, and one too many. On its own, for that is nine copies of the game.
+timeout 100 godot --headless --path . res://tests/crowd.tscn -- host >"$out/crowd_host" 2>&1 &
+timeout 100 godot --headless --path . res://tests/crowd.tscn -- late >"$out/crowd_late" 2>&1 &
+for i in 1 2 3 4 5 6 7; do
+	timeout 100 godot --headless --path . res://tests/crowd.tscn -- join >"$out/crowd_$i" 2>&1 &
+done
 # These play in real time and talk to each other: with everything else going on at once they
 # miss their cues. So the rest waits for them.
 wait
@@ -34,7 +41,7 @@ done
 slow="crawl_beast rounds advanced remains cloning ranging deluge maps hunt layout puzzles careless_late chamber careless opening entity crawl opening_skip building systems"
 { echo $slow $parts | tr ' ' '\n' | awk '!seen[$0]++'; } | OUT="$out" xargs -P 10 -I{} sh -c 'timeout 400 godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn -- {} >"$OUT/{}" 2>&1'
 wait
-want=$(($(echo $parts | wc -w) + 15))
+want=$(($(echo $parts | wc -w) + 24))
 grep -hE '^(PASS|FAIL|RESULT|  [a-z])|ERROR|at: .*gd' "$out"/*
 echo "Same map, puddles, cold rooms and dots on the test room's screen for all three players (expect 3 of each):"
 grep -hE '^(MAP|PUDDLES|COLD|SCREEN)' "$out"/coop_* | sort | uniq -c

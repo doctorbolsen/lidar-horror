@@ -8,7 +8,7 @@ extends Node3D
 
 enum State { MENU, LOBBY, PLAY, DEAD, WON, INTRO }
 
-const MAX_PLAYERS := 4
+const MAX_PLAYERS := 8
 
 var state := State.MENU
 var paused := false
@@ -99,6 +99,7 @@ var sun := DirectionalLight3D.new()
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	Pad.game = self
 	var env := WorldEnvironment.new()
 	look_env = Looks.environment()
 	env.environment = look_env
@@ -372,6 +373,7 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1)
 	_built.clear()
 	_say_built.call_deferred()
 	_clear_world()
+	Pad.calm()
 	if how_hard >= 0:
 		level = clampi(how_hard, 0, Levels.ALL.size() - 1)
 	rules = Levels.ALL[Levels.MEDIUM if tutorial else level]
@@ -1337,8 +1339,8 @@ func _gear_fault(kind: String) -> void:
 
 # --- Growing a teammate again ---
 # Co-op only. Whoever is caught lies where they fell. Somebody can carry what is left of
-# them to the cloning chamber, and the tank there makes them again: quickly, and so
-# loudly that the entity comes. The host decides; everybody counts along.
+# them to the cloning chamber, and the tank there makes them again. It hums, which an
+# entity close by can hear. The host decides; everybody counts along.
 
 var remains := {} ## peer id of somebody caught -> their Remains, while those lie about
 var carried := {} ## peer id -> whose remains they have with them
@@ -1468,7 +1470,7 @@ func _run_tank(dt: float) -> void:
 	if not multiplayer.is_server():
 		return
 	_tank_noise -= dt
-	if _tank_noise <= 0.0:
+	if _tank_noise <= 0.0 and tank_left > 1.0: # never as they step out
 		_tank_noise = Tuning.CLONE_NOISE_EVERY
 		NoiseBus.emit_noise(facility.to_global(facility.clone_lab.out_spot), Tuning.NOISE_CLONE)
 	if tank_left <= 0.0 and sample == Sample.GROWING:
@@ -1515,7 +1517,7 @@ func _own_eyes() -> void:
 
 # --- A second life, alone ---
 # Nobody is there to carry you to the tank, so you have to have been there before: leave a
-# sample, and the machine makes another of you, which waits. It is as loud as ever. If you
+# sample, and the machine makes another of you, which waits. If you
 # are caught after that you come to in there, in the same run, once. That also goes for the
 # way out: the entity is all over the place then, and you have the whole building to cross
 # again. But once the last panel is down it is too late to start.
@@ -1538,7 +1540,7 @@ func _leave_sample(p: Player) -> void:
 	tank_left = secs
 	tank_whole = secs
 	_tank_noise = 0.0
-	monster.woken = true # no quiet start for anybody who makes this much noise
+	monster.woken = true # no quiet start for anybody who is getting a second life
 	jolt = maxf(jolt, 0.12)
 	facility.clone_lab.begin(p.number, secs, true)
 

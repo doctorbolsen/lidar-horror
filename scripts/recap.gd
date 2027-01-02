@@ -13,7 +13,8 @@ const UNDER := 0.5 ## seconds to a dash of a route through the tunnels
 const ENOUGH := 6 ## dots in a cell before it counts as mapped
 const YOU := Color(0.55, 1.0, 0.92)
 const RED := Color(1.0, 0.22, 0.14)
-const FRIENDS: Array[Color] = [Color(1.0, 0.78, 0.3), Color(0.45, 0.65, 1.0), Color(0.85, 0.5, 1.0), Color(0.6, 0.9, 0.4)]
+const FRIENDS: Array[Color] = [Color(1.0, 0.78, 0.3), Color(0.45, 0.65, 1.0), Color(0.85, 0.5, 1.0), Color(0.6, 0.9, 0.4),
+	Color(0.3, 0.9, 0.85), Color(1.0, 0.55, 0.65), Color(0.75, 0.6, 0.4), Color(0.9, 0.95, 0.7)]
 
 var game: Game
 var log: RunLog
@@ -351,12 +352,17 @@ func _draw_over() -> void:
 		MenuRows.words(over, Vector2(at.x + 10, well.end.y - 8), s[1], 22, Color(0.80, 0.80, 0.70), Style.DIAL)
 		at.y += gap
 	at.y += 24
+	var half := ceili(log.tracks.size() / 2.0) if log.tracks.size() > 5 else 99 # a crowd stands in two columns
+	var row := 0
+	var top := at
 	for id: int in log.tracks:
+		at = top + Vector2(inner * 0.52 * (row / half), Style.LINE * (row % half))
+		row += 1
 		var p: Player = game.players.get(id)
 		over.draw_rect(Rect2(at + Vector2(0, -9), Vector2(26, 8)), Color(0.02, 0.02, 0.02))
 		over.draw_rect(Rect2(at + Vector2(2, -7), Vector2(22, 4)), colour(id))
 		MenuRows.words(over, at + Vector2(36, 0), "occupant" if id == RunLog.IT else ("you" if id == game.player.peer_id else "player %d" % (p.number if p else 0)), 16, MenuRows.NOTE)
-		at.y += Style.LINE
+	at = top
 	var secs := int(now.y)
 	var bar := Rect2(Vector2(at.x, door.end.y - Style.PAD - 34), Vector2(inner - 58, 8))
 	for i in 5: # quarters of the run

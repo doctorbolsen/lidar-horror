@@ -179,9 +179,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	if climbing > 0.0:
 		return
 	if e is InputEventMouseMotion:
-		rotate_y(-e.relative.x * Tuning.MOUSE_SENS * Settings.mouse)
-		var most := Tuning.CRAWL_LOOK if crawling() else Vector2(1.5, 1.5)
-		cam.rotation.x = clampf(cam.rotation.x - e.relative.y * Tuning.MOUSE_SENS * Settings.mouse, -most.x, most.y)
+		_look(e.relative * Tuning.MOUSE_SENS * Settings.mouse)
 	elif crawling() and not e.is_action_pressed("interact"):
 		return # both hands are on the floor
 	elif e.is_action_pressed("tool_lidar") and has_lidar():
@@ -207,6 +205,19 @@ func _unhandled_input(e: InputEvent) -> void:
 			# and close again at once.
 			get_viewport().set_input_as_handled()
 			target.call("interact", game)
+
+## Looking about with the stick of a controller.
+func _process(dt: float) -> void:
+	if not local or not alive or escaped or busy or climbing > 0.0 or game.state != Game.State.PLAY or game.paused or game.tips.holding() or game.kill_clock >= 0.0:
+		return
+	var by := Pad.turn(dt)
+	if by != Vector2.ZERO:
+		_look(by)
+
+func _look(by: Vector2) -> void:
+	rotate_y(-by.x)
+	var most := Tuning.CRAWL_LOOK if crawling() else Vector2(1.5, 1.5)
+	cam.rotation.x = clampf(cam.rotation.x - by.y, -most.x, most.y)
 
 func has_tracker() -> bool:
 	return game.tracker_holder == peer_id
@@ -622,11 +633,11 @@ func _move(dt: float) -> void:
 	var still := Input.is_action_pressed("breath") and not game.escaping and (holding or _let_out and not winded and stamina >= Tuning.BREATH_LEAST)
 	if not busy and not still and not game.paused:
 		input = Input.get_vector("left", "right", "forward", "back")
-	crouching = Input.is_action_pressed("crouch") and not busy
+	crouching = (Input.is_action_pressed("crouch") or Pad.crouched) and not busy
 	if game.escaping: # adrenaline: nothing tires you now
 		stamina = 1.0
 		winded = false
-	var sprinting := Input.is_action_pressed("sprint") and not crouching and not crawling() and not winded and input.length() > 0.1
+	var sprinting := (Input.is_action_pressed("sprint") or Pad.sprinting) and not crouching and not crawling() and not winded and input.length() > 0.1
 	if sprinting:
 		stamina -= dt / Tuning.STAMINA_TIME
 		if stamina <= 0.0:

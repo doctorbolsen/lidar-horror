@@ -35,7 +35,7 @@ This needs Godot 4.8 (Godot 3 cannot open it). After downloading the source, run
 `godot --path . --import` once. Then play with `godot --path .`, or edit with
 `godot -e --path .`. `tools/export.sh` builds the Windows and Linux versions.
 
-## Co-op (up to 4 players)
+## Co-op (up to 8 players)
 
 Everyone needs the same version of the game.
 
@@ -55,15 +55,17 @@ your address looks like from outside, and your router, by UPnP, to open one UDP 
 until you leave. The game itself runs directly between the players. A code contains the
 internet address of whoever made it, so give it only to people you mean to play with.
 
-You can tell each other apart: player 1 has a hood up and a skull over the mouth,
-player 2 a beanie, a respirator and a denim vest, player 3 a long coat and headphones,
-and player 4 dyed hair, a gas mask and a skateboard. The lidar draws their shapes too.
-Whoever is caught is left lying there.
+You can tell each other apart: player 1 has a hood up and a skull over the mouth, player
+2 a beanie, a respirator and a denim vest, player 3 a long coat and headphones, player 4
+dyed hair, a gas mask and a skateboard, player 5 a dark red hood over a gas mask, player
+6 a rust coat and a blue beanie, player 7 a balaclava and a green hood, and player 8 an
+orange puffer and a skull over the mouth. The lidar draws their shapes too. Whoever is
+caught is left lying there.
 
-They need not stay dead. Take their remains (E), one teammate at a time, carry them to the
-cloning chamber and put them in the tank. After 45 seconds they step out, and 15 more for
-each time they have been through it before. You need not wait there, and may not want to:
-the tank is loud enough to bring the entity from far away. They come out with their old
+They need not stay dead. Take their remains (E), one teammate at a time, carry them to
+the cloning chamber and put them in the tank. After 45 seconds they step out, and 15
+more for each time they have been through it before. You need not wait there, and may
+not want to: the tank can be heard, but only from close by. They come out with their old
 dots but a nearly empty lidar, and the entity does not notice them for six seconds. If
 whoever carries the remains is caught, leaves or gets out, the remains stay behind. The
 run still ends when nobody is left alive inside, even with somebody in the tank.
@@ -101,6 +103,31 @@ These are the keys to begin with; the CONTROLS page changes them.
 | R | Crank the lidar or the bypass board (noisy) |
 | F | Hold to beat the ice off a frozen tool (loud) |
 | Mouse wheel | Width of the lidar beam |
+
+### With a controller
+
+Plug one in and press something: the words on the screen change to its buttons, and change back when
+you touch the keyboard or mouse. Xbox, PlayStation and Nintendo controllers go by their own names. The
+CONTROLS page changes the buttons too, if a controller opened it.
+
+| Button (Xbox) | What it does |
+| --- | --- |
+| Left stick / right stick | Walk / look |
+| Left stick, pressed | Sprint, until you stop |
+| B | Crouch, and stand up again |
+| LB | Hold your breath |
+| A | Interact; hold it to crank a blast door open |
+| RT / LT | Use the tool / crank it |
+| D-pad left, right | Lidar, radar |
+| Y | Emergency bypass board |
+| Right stick, pressed | Tracker |
+| View | Pinger |
+| RB | Next tool |
+| X | Hold to beat the ice off a frozen tool |
+| D-pad up, down | Width of the lidar beam |
+| Menu | Pause |
+
+In menus A chooses and B goes back. A join code can be spelled with the D-pad, or pasted with X.
 
 ## The tutorial
 
@@ -206,19 +233,19 @@ people can each put in one.
 A few steps from the entity's own chamber they tried to make more of it. The tanks along
 the walls show how far they got. The big one in the middle still works, on people: in
 co-op a teammate can be grown again there from what is left of them. The remains go into
-the intake beside it, a dim amber lamp in the dark. Its pump is very loud for as long as
-it runs, and the light of the tank shows through the doorway. Then it drains, the glass
-swings aside, and they step out. There is a way in that does not lead through the
-entity's chamber, and usually a second one.
+the intake beside it, a dim amber lamp in the dark. Its pump hums for as long as it
+runs, no further than somebody sprinting can be heard, and the light of the tank shows
+through the doorway. Then it drains, the glass swings aside, and they step out. There is
+a way in that does not lead through the entity's chamber, and usually a second one.
 
-Alone, it is a second life, if you have been there first. Leave a blood sample at the intake
-(E): the pump runs for a minute, as loud as ever, and ends the quiet start of a run. You need
-not stay. Two slow heartbeats tell you that it is done, wherever you are: now a body waits in
-the tank, in a dim light. If you are caught after that, you come to in there and go on in the
-same run, with the same dots, panels and clock, a nearly empty lidar, and the entity somewhere
-else. The tracker lies where you dropped it, beside your old body. It works once in a run, and
-on the way out too, but a sample can no longer be left once the last panel is down. Without
-one, or if the tank is not done, being caught is the end.
+Alone, it is a second life, if you have been there first. Leave a blood sample at the
+intake (E): the pump runs for a minute, and ends the quiet start of a run. You need not
+stay. Two slow heartbeats tell you that it is done, wherever you are: now a body waits
+in the tank, in a dim light. If you are caught after that, you come to in there and go
+on in the same run, with the same dots, panels and clock, a nearly empty lidar, and the
+entity somewhere else. The tracker lies where you dropped it, beside your old body. It
+works once in a run, and on the way out too, but a sample can no longer be left once the
+last panel is down. Without one, or if the tank is not done, being caught is the end.
 
 ## Panels and offices
 
@@ -302,6 +329,7 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/title.gd`, `scripts/intro.gd`: the title screen and the opening scene
 - `scripts/research.gd`, `shaders/eyepiece.gdshader`: the device room the scene starts in, the radar and lidar you hold, and the eyepiece that shows the dots
 - `scripts/settings.gd`: saved options and best times, the volume channels and the default keys
+- `scripts/pad.gd`: controllers: what their buttons do in menus, at panels and at the office board, and what they are called
 - `scripts/graphics.gd`: the graphics presets, and what is left out because nobody could see it
 - `scripts/warning_ui.gd`: the warning when the game starts
 - `scripts/sfx.gd`: playing sounds, and which volume channel each one is on
@@ -318,7 +346,7 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/entity_body.gd`, `shaders/flesh.gdshader`: how the entity looks and moves (`SIZE` is how big it is)
 - `tools/make_entity.py`: sculpts the entity into `models/` (needs numpy)
 - `scripts/thief.gd`, `shaders/thief.gdshader`: what the players look like to each other, how they move, what they hold, and how they end
-- `tools/make_thieves.py`: dresses the four of them, one for each player number, into `models/` (needs numpy and scipy, takes about two minutes)
+- `tools/make_thieves.py`: dresses the eight of them, one for each player number, into `models/` (needs numpy and scipy, takes about five minutes)
 - `scripts/remains.gd`, `shaders/stain.gdshader`: what is left of a caught teammate; the rules are in `scripts/game.gd`
 - `scripts/chamber.gd`: the entity's vault, the targets, the lock that was tampered with, and the observation deck
 - `scripts/crawlways.gd`: the maintenance tunnels: where they go, the way through them, and the water. Being in them is in `scripts/player.gd`, drowning in `scripts/game.gd`
@@ -351,11 +379,12 @@ stops the entity from noticing you. F1 again turns everything off.
 
 ## Checks
 
-`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session, one that players drop out of, one where somebody is caught and grown again and one where somebody drowns.
+`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session, a full game of eight with a ninth at the door, one that players drop out of, one where somebody is caught and grown again and one where somebody drowns.
 A finished build can be tried with `Detection.x86_64 -- --start`, which skips the menu.
 Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.
 `tests/danger.py run FILE --seeds 40`, then `show FILE`, measures how dangerous the entity is on each difficulty.
+`tests/tank.tscn` measures how often the entity is at the cloning tank when somebody steps out.
 `tests/escape.py FILE` does the same for the run to the exit.
 `tests/sheet.tscn` makes contact sheets of the entity in every pose, by light and by lidar.
 

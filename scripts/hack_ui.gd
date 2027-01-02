@@ -13,6 +13,14 @@ const HELP := [
 	"{forward} {left} {back} {right} SELECT   [Space] TURN     CLOSE THE CIRCUIT, LEFT TO RIGHT",
 	"Hold [Space] / click   PUMP     KEEP THE MARK IN THE BAND",
 ]
+const HELP_PAD := [ ## the same with a controller
+	"[Space]   STOP IN THE MARK",
+	"D-pad or L stick   REPEAT THE SEQUENCE",
+	"L stick   LENGTH AND HEIGHT   MATCH THE CARRIER AND HOLD",
+	"L stick   TURN SLOWLY     [Space]   WHERE THE TRACE CROSSES",
+	"D-pad or L stick SELECT   [Space] TURN     CLOSE THE CIRCUIT, LEFT TO RIGHT",
+	"Hold [Space]   PUMP     KEEP THE MARK IN THE BAND",
+]
 const STEPS := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 const GRID := Vector2i(5, 3)
 const GREEN := Color(0.4, 1.0, 0.6)
@@ -210,7 +218,7 @@ func _turn_dial(dt: float) -> void:
 	var way := Input.get_axis("left", "right")
 	held = held + dt if way else 0.0
 	# A tap moves it by a hair; held down, it settles into a steady turn
-	var by_key := way * (Tuning.TUMBLER_FAST if Input.is_action_pressed("sprint") else lerpf(4.0, Tuning.TUMBLER_SLOW, minf(1.0, held / 0.35)))
+	var by_key := way * (Tuning.TUMBLER_FAST if Input.is_action_pressed("sprint") or Pad.held(JOY_BUTTON_LEFT_SHOULDER) else lerpf(4.0, Tuning.TUMBLER_SLOW, minf(1.0, held / 0.35)))
 	var moved := by_key * dt + pull
 	pull = 0.0
 	dial = fposmod(dial + moved, 100.0)
@@ -259,7 +267,7 @@ func _process(dt: float) -> void:
 		Kind.TUMBLER:
 			_turn_dial(dt)
 		Kind.PRESSURE:
-			var pump := Input.is_action_pressed("use_tool") or Input.is_physical_key_pressed(KEY_SPACE)
+			var pump := Input.is_action_pressed("use_tool") or Input.is_physical_key_pressed(KEY_SPACE) or Pad.held(JOY_BUTTON_A)
 			rise = clampf(rise + (1.9 if pump else -1.7) * dt, -0.7, 0.7)
 			level = clampf(level + rise * dt, 0.0, 1.0)
 			if level in [0.0, 1.0]:
@@ -321,6 +329,8 @@ func press() -> void:
 			_unlock()
 
 func steer(way: int) -> void:
+	if kind == Kind.TUMBLER and Pad.active and way % 2: # the D-pad nudges the dial
+		pull += 0.7 if way == 1 else -0.7
 	if kind == Kind.CIRCUIT:
 		at = (at + STEPS[way]).clamp(Vector2i.ZERO, GRID - Vector2i.ONE)
 		Sfx.play("tick", -14.0)
@@ -378,14 +388,14 @@ func _draw() -> void:
 	var hurry := left < 4.0
 	draw_string(font, c + Vector2(175, -132), "%.1f s" % maxf(0.0, left), HORIZONTAL_ALIGNMENT_RIGHT, 100, 24, RED if hurry else ink)
 	draw_rect(Rect2(c + Vector2(-275, -118), Vector2(550 * clampf(left / Tuning.HACK_TIMES[kind], 0.0, 1.0), 3)), RED if hurry else ink * Color(0.6, 0.6, 0.6))
-	var help: String = HELP[kind].format(Settings.names())
+	var help: String = Pad.says(HELP_PAD[kind]) if Pad.active else HELP[kind].format(Settings.names())
 	if Style.wide_of(help, 14, font) > 550.0: # the last of it goes under the rest, opposite the way out
 		var cut := help.rfind("     ") if help.contains("     ") else help.rfind("   ")
 		draw_string(font, c + Vector2(-275, 158), help.substr(cut).strip_edges(), HORIZONTAL_ALIGNMENT_RIGHT, 550, 15, GREEN * Color(0.75, 0.75, 0.75))
 		help = help.left(cut)
 	var px := mini(16, int(16 * 550.0 / Style.wide_of(help, 16, font))) # long key names must fit too
 	draw_string(font, c + Vector2(-275, 138), help, HORIZONTAL_ALIGNMENT_LEFT, -1, px, GREEN * Color(0.75, 0.75, 0.75))
-	draw_string(font, c + Vector2(-275, 158), "[Esc] STEP AWAY", HORIZONTAL_ALIGNMENT_LEFT, 550, 15, GREEN * Color(0.6, 0.6, 0.6))
+	draw_string(font, c + Vector2(-275, 158), Pad.says("[Esc] STEP AWAY"), HORIZONTAL_ALIGNMENT_LEFT, 550, 15, GREEN * Color(0.6, 0.6, 0.6))
 	match kind:
 		Kind.NEEDLE: _draw_needle(c)
 		Kind.MEMORY: _draw_memory(c)
@@ -481,7 +491,7 @@ func _draw_tumbler(c: Vector2, font: Font) -> void:
 		line.append(p)
 	draw_multiline(line, RED if too_fast() else (Color.WHITE if shake == 1.0 else GREEN), 2.0)
 	draw_circle(line[-1], 4, Color.WHITE)
-	draw_string(font, paper.position + Vector2(0, 172), "OVERSPEED" if too_fast() else "{sprint} FREEWHEEL: NO TRACE".format(Settings.names()), HORIZONTAL_ALIGNMENT_LEFT, 315, 13, RED if too_fast() else soft)
+	draw_string(font, paper.position + Vector2(0, 172), "OVERSPEED" if too_fast() else ("[%s] FREEWHEEL: NO TRACE" % Pad.name_of(JOY_BUTTON_LEFT_SHOULDER) if Pad.active else "{sprint} FREEWHEEL: NO TRACE".format(Settings.names())), HORIZONTAL_ALIGNMENT_LEFT, 315, 13, RED if too_fast() else soft)
 
 func _draw_circuit(c: Vector2) -> void:
 	var live := _powered()

@@ -364,12 +364,16 @@ static func sweep() -> ArrayMesh:
 		k.box(Basis(Vector3.BACK, 0.09 * (i + 1)) * Vector3(0, DIAL * 0.46, 0), Vector3(0.003, DIAL * 0.92, 0.0003), Looks.glow(Color(0.34, 0.06, 0.035) * (1.0 - i * 0.18)), false, Basis(Vector3.BACK, 0.09 * (i + 1)), 0.0)
 	return k.mesh()
 
-## Glove, cuff, sleeve and skin of each of the four thieves, as in make_thieves.py.
+## Glove, cuff, sleeve and skin of each of the eight thieves, as in make_thieves.py.
 const HANDS := [
 	[Color(0.050, 0.046, 0.046), Color(0.030, 0.030, 0.033), Color(0.040, 0.040, 0.044), Color(0.36, 0.25, 0.20)],
 	[Color(0.060, 0.050, 0.042), Color(0.085, 0.085, 0.090), Color(0.110, 0.110, 0.115), Color(0.43, 0.31, 0.24)],
 	[Color(0.044, 0.045, 0.050), Color(0.060, 0.068, 0.055), Color(0.088, 0.100, 0.080), Color(0.28, 0.18, 0.125)],
-	[Color(0.070, 0.045, 0.080), Color(0.050, 0.045, 0.060), Color(0.105, 0.062, 0.150), Color(0.47, 0.35, 0.29)]]
+	[Color(0.070, 0.045, 0.080), Color(0.050, 0.045, 0.060), Color(0.105, 0.062, 0.150), Color(0.47, 0.35, 0.29)],
+	[Color(0.050, 0.046, 0.046), Color(0.110, 0.016, 0.020), Color(0.170, 0.022, 0.028), Color(0.47, 0.35, 0.29)],
+	[Color(0.044, 0.045, 0.050), Color(0.250, 0.092, 0.022), Color(0.290, 0.110, 0.028), Color(0.43, 0.31, 0.24)],
+	[Color(0.060, 0.050, 0.042), Color(0.120, 0.220, 0.025), Color(0.170, 0.310, 0.035), Color(0.28, 0.18, 0.125)],
+	[Color(0.070, 0.045, 0.080), Color(0.200, 0.062, 0.010), Color(0.520, 0.165, 0.016), Color(0.36, 0.25, 0.20)]]
 
 ## A fingerless glove closed round a grip that stands at the origin, and the sleeve
 ## behind. `number` is the player's, from 1. With `pinch` it is finger and thumb on
@@ -381,10 +385,10 @@ const ELBOWS: Array[Vector3] = [Vector3(0.150, -0.270, 0.330), Vector3(0.200, -0
 
 static func glove(number := 1, pinch := false, part := WHOLE) -> ArrayMesh:
 	var k := Kit.new()
-	var look: Array = HANDS[posmod(number - 1, 4)]
+	var look: Array = HANDS[posmod(number - 1, HANDS.size())]
 	var hide := Looks.paint(look[0], 0.9, 0.0, true)
 	var worn := Looks.paint(look[1], 0.92, 0.0, true)
-	var cloth := Looks.paint(look[2], 0.95 if number != 4 else 0.5, 0.0, true)
+	var cloth := Looks.paint(look[2], 0.95 if number not in [4, 8] else 0.5, 0.0, true)
 	var skin := Looks.paint(look[3], 0.92, 0.0, true)
 	var fingers := []
 	for i in 4:
@@ -426,7 +430,7 @@ static func glove(number := 1, pinch := false, part := WHOLE) -> ArrayMesh:
 ## From an elbow up to the shoulder: a metre of it along -z, to be made as long as it is.
 static func upper_arm(number := 1) -> ArrayMesh:
 	var k := Kit.new()
-	var cloth := Looks.paint(HANDS[posmod(number - 1, 4)][2], 0.95 if number != 4 else 0.5, 0.0, true)
+	var cloth := Looks.paint(HANDS[posmod(number - 1, HANDS.size())][2], 0.95 if number not in [4, 8] else 0.5, 0.0, true)
 	for i in 6:
 		k.pipe(Vector3(0, 0, -i / 6.0), Vector3(0, 0, -(i + 1) / 6.0), 0.050 + i * 0.002, cloth)
 	return k.mesh()

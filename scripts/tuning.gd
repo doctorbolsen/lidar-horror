@@ -41,10 +41,12 @@ const NOISE_BOARD := 15.0
 ## The projector in the lidar test room, over and over while it runs.
 const NOISE_PROJECTOR := 9.0
 const PROJECTOR_NOISE_EVERY := 3.5
-## The cloning tank, over and over while somebody grows in it. It is meant to bring the
-## entity from far off, but leaves it time to follow something else in between.
-const NOISE_CLONE := 70.0
-const CLONE_NOISE_EVERY := 7.0
+## The cloning tank, over and over while somebody grows in it. Only an entity that is close
+## by comes to look, and it has time to lose interest again. At 70 m every 7 s it stood at
+## the tank 8 times out of 10 when they stepped out; now about 2 in 10, and 1 in 10 would be
+## chance. Measured with tests/tank.tscn.
+const NOISE_CLONE := 14.0
+const CLONE_NOISE_EVERY := 15.0
 
 # --- Lidar ---
 const LIDAR_BEAMS_PER_SEC := 110.0
@@ -117,7 +119,7 @@ const CLONE_SAFE := 6.0
 ## What is left in the lidar they come out with.
 const CLONE_CHARGE := 0.15
 ## Alone you can leave a sample of yourself there instead, once in a run. Seconds the tank
-## is at it, as loud as ever, before a body waits in it in case you are caught.
+## is at it before a body waits in it in case you are caught.
 const SAMPLE_TIME := 60.0
 const SAMPLE_LESSON := 12.0 ## the same in the tutorial, which has other things to show
 ## Coming to in there: seconds until the glass opens, and until you stand in front of it.

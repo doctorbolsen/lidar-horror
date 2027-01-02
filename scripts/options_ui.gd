@@ -44,7 +44,7 @@ func lines() -> Array:
 	if page == Page.GRAPHICS:
 		return [["quality", "Quality", ""], ["scale", "Resolution", ""]] + SWITCHES.map(func(s: Array) -> Array: return ["gfx:" + s[0], s[1], ""]) + [["vsync", "V-sync", ""], ["back", "Back", ""]]
 	var sound: Array = ["sound", "Sound", ""] if channels.size() > 1 else ["volume:master", "Master volume", ""]
-	return [["fullscreen", "Fullscreen", "[F11]"], ["graphics", "Graphics", ""], sound, ["mouse", "Mouse sensitivity", ""],
+	return [["fullscreen", "Fullscreen", "[F11]"], ["graphics", "Graphics", ""], sound, ["stick", "Stick sensitivity", ""] if Pad.active else ["mouse", "Mouse sensitivity", ""],
 		["tips", "Equipment cards", "At the start of a run"], ["controls", "Controls", ""], ["back", "Back", ""]]
 
 func _line(i: int) -> String:
@@ -52,8 +52,8 @@ func _line(i: int) -> String:
 
 ## Where a slider stands, 0 to 1.
 func level(id: String) -> float:
-	if id == "mouse":
-		return inverse_lerp(Settings.MOUSE_RANGE.x, Settings.MOUSE_RANGE.y, Settings.mouse)
+	if id in ["mouse", "stick"]:
+		return inverse_lerp(Settings.MOUSE_RANGE.x, Settings.MOUSE_RANGE.y, Settings.get(id))
 	if id == "scale":
 		return inverse_lerp(Graphics.LEAST, 1.0, Settings.gfx.scale)
 	var all: Variant = Settings.get("volumes")
@@ -61,8 +61,8 @@ func level(id: String) -> float:
 
 func set_level(id: String, v: float) -> void:
 	v = clampf(v, 0.0, 1.0)
-	if id == "mouse":
-		Settings.mouse = snappedf(lerpf(Settings.MOUSE_RANGE.x, Settings.MOUSE_RANGE.y, v), 0.05)
+	if id in ["mouse", "stick"]:
+		Settings.set(id, snappedf(lerpf(Settings.MOUSE_RANGE.x, Settings.MOUSE_RANGE.y, v), 0.05))
 		return
 	if id == "scale":
 		Settings.gfx.scale = snappedf(lerpf(Graphics.LEAST, 1.0, v), 0.01)
@@ -81,7 +81,7 @@ static func is_on(id: String) -> bool:
 	return Settings.gfx[id.get_slice(":", 1)] if id.begins_with("gfx:") else Settings.get(id)
 
 static func slides(id: String) -> bool:
-	return id in ["mouse", "scale"] or id.begins_with("volume:")
+	return id in ["mouse", "stick", "scale"] or id.begins_with("volume:")
 
 func open(p: Page) -> void:
 	root = p
@@ -165,6 +165,9 @@ func _track(i: int) -> Rect2:
 func _input(e: InputEvent) -> void:
 	if e is InputEventMouse:
 		MenuRows.pointer = e.position
+	if taking != "" and Pad.active and (e is InputEventJoypadButton or e is InputEventJoypadMotion):
+		_take_button(e)
+		return
 	if taking == "" or not (e is InputEventKey or e is InputEventMouseButton):
 		return
 	get_viewport().set_input_as_handled()
@@ -179,6 +182,29 @@ func _input(e: InputEvent) -> void:
 	else:
 		var other := Settings.bind(taking, code)
 		note = "" if other == "" else "%s was on that key. The two have swapped." % _title(other)
+		taking = ""
+		MenuRows.tick(self, "key")
+
+## The same on a controller: a button, or a trigger pulled right in.
+func _take_button(e: InputEvent) -> void:
+	get_viewport().set_input_as_handled()
+	var code := 0
+	if e is InputEventJoypadMotion:
+		if not Pad.TRIGGERS.has(e.axis) or e.axis_value < 0.7:
+			return
+		code = Settings.trigger(e.axis)
+	elif e.pressed:
+		code = Settings.button(e.button_index)
+	else:
+		return
+	if code == Settings.button(JOY_BUTTON_START):
+		taking = ""
+		note = ""
+	elif not Settings.pad_bindable(code):
+		note = "That button is taken by the game itself. Press another."
+	else:
+		var other := Settings.bind_pad(taking, code)
+		note = "" if other == "" else "%s was on that button. The two have swapped." % _title(other)
 		taking = ""
 		MenuRows.tick(self, "key")
 
@@ -240,8 +266,8 @@ func _sideways(x: int) -> void:
 		return
 	var id := _line(choice)
 	if slides(id):
-		if id == "mouse":
-			Settings.mouse = clampf(snappedf(Settings.mouse + x * 0.1, 0.1), Settings.MOUSE_RANGE.x, Settings.MOUSE_RANGE.y)
+		if id in ["mouse", "stick"]:
+			Settings.set(id, clampf(snappedf(Settings.get(id) + x * 0.1, 0.1), Settings.MOUSE_RANGE.x, Settings.MOUSE_RANGE.y))
 		else:
 			set_level(id, snappedf(level(id) + x * 0.05, 0.05))
 		Settings.save()
@@ -272,12 +298,15 @@ func choose() -> void:
 	MenuRows.tick(self, "key")
 	if page == Page.CONTROLS:
 		if choice < ACTIONS.size():
+			if Pad.active and Settings.WALK.has(ACTIONS[choice][0]):
+				note = "You always walk with the left stick, and look with the right one."
+				return
 			taking = ACTIONS[choice][0]
 			note = ""
 		elif choice == ACTIONS.size():
-			Settings.keys = {}
+			Settings.set("pads" if Pad.active else "keys", {})
 			Settings.save()
-			note = "Every key is back to its default."
+			note = "Every %s is back to its default." % ("button" if Pad.active else "key")
 		else:
 			back()
 		return
@@ -324,9 +353,9 @@ func _draw() -> void:
 			MenuRows.etched(self, r.position + Vector2(MenuRows.IN + (MenuRows.IN_LIT if lit else 0.0) + MenuRows.width(a[1], 17, Style.HEAD) + 10, r.size.y / 2 + 5), a[2], Style.SMALL, lit)
 		var at := r.position + Vector2(KEYS, (r.size.y - KEY_CAP) / 2 + 1)
 		if taking == a[0]:
-			Style.keycap(self, at, "press a key...", KEY_CAP, 15, Color(0.95, 0.8, 0.7), 0.0 if Time.get_ticks_msec() % 900 < 450 else 0.3)
+			Style.keycap(self, at, "press a button..." if Pad.active else "press a key...", KEY_CAP, 15, Color(0.95, 0.8, 0.7), 0.0 if Time.get_ticks_msec() % 900 < 450 else 0.3)
 		else:
-			var names := Settings.codes(a[0]).map(func(code: int) -> String: return Settings.code_name(code))
+			var names: Array = [Settings.pad_name(a[0])] if Pad.active else Settings.codes(a[0]).map(func(code: int) -> String: return Settings.code_name(code))
 			var px := 15 # long names must stay on the plate
 			while px > 10 and names.reduce(func(w: float, s: String) -> float: return w + Style.keycap_wide(s, KEY_CAP, px) + 6.0, 0.0) > r.end.x - at.x - 2.0:
 				px -= 1
@@ -335,7 +364,7 @@ func _draw() -> void:
 	MenuRows.row(self, _row(ACTIONS.size()), "Reset to defaults", choice == ACTIONS.size(), "", -1.0, 17)
 	MenuRows.row(self, _row(ACTIONS.size() + 1), "Back", choice == ACTIONS.size() + 1, "", -1.0, 17)
 	MenuRows.words(self, Vector2(on.position.x + Style.PAD, on.end.y - Style.PAD - Style.LINE), note, 16, MenuRows.AMBER)
-	MenuRows.foot(self, on, ["[Esc] cancel" if taking != "" else "[Enter] or click a line to change its key     [Esc] back     Always:  [Esc] pause   [F11] fullscreen   [F1] god mode, for testing"])
+	MenuRows.foot(self, on, ["[%s] cancel" % Pad.name_of(JOY_BUTTON_START) if taking != "" and Pad.active else "[Esc] cancel" if taking != "" else "[Enter] on a line to change its button     [Esc] back     Tap to crouch or sprint     Always:  [%s] pause" % Pad.name_of(JOY_BUTTON_START) if Pad.active else "[Enter] or click a line to change its key     [Esc] back     Always:  [Esc] pause   [F11] fullscreen   [F1] god mode, for testing"])
 
 func _draw_option(i: int) -> void:
 	var r := _row(i)
@@ -355,4 +384,4 @@ func _draw_option(i: int) -> void:
 		Style.breaker(self, Rect2(r.position + Vector2(SET, middle - 13), Vector2(84, 26)), is_on(id), lit)
 	elif slides(id):
 		Style.fader(self, _track(i), level(id), lit)
-		MenuRows.etched(self, r.position + Vector2(SET + 236 + Style.PAD, middle + 7), "%.2fx" % Settings.mouse if id == "mouse" else "%d%%" % roundi((Settings.gfx.scale if id == "scale" else level(id)) * 100), 20, lit, Style.DIAL)
+		MenuRows.etched(self, r.position + Vector2(SET + 236 + Style.PAD, middle + 7), "%.2fx" % Settings.get(id) if id in ["mouse", "stick"] else "%d%%" % roundi((Settings.gfx.scale if id == "scale" else level(id)) * 100), 20, lit, Style.DIAL)

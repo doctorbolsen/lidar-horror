@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sculpts the four thieves and writes models/thief1.glb to thief4.glb and models/thieves.json.
+"""Sculpts the eight thieves and writes models/thief1.glb to thief8.glb and models/thieves.json.
 
 The same way of working as make_entity.py: everything is a signed distance field, but
 here every garment is a piece of its own, so that the edges between them stay sharp.
@@ -1125,7 +1125,72 @@ def mask():
             box("pack", (s * .106, y, z - .030), (.004, .013, .040), .003, .003)
 
 
-THIEVES = [skull, punk, parka, mask]
+FACE = ["head", "lidR", "lidL", "eyeR", "eyeL", "fingersR", "fingersL"]  # and the hands that go with it
+WORN = {  # on the head, for each of the first four
+    skull: ["bandana", "fringe"],
+    punk: ["rings", "fringe", "beanie", "brim", "brim2", "lamp", "respirator", "strap", "filterR", "filterL", "grilleR", "grilleL"],
+    parka: ["balaclava"],
+    mask: ["mask", "rimR", "rimL", "lensR", "lensL", "canister", "valve", "straps0", "fade", "hair", "rings"]}
+
+
+def swapped(body, heads, dyes):
+    """Somebody new: the clothes of one, what others have on their heads, and other colours.
+    `heads` is [(whose, which pieces)]; the first of them gives the face."""
+    got = {}
+    for whose, names in heads:
+        pieces.clear()
+        whose()
+        for n in (FACE if not got else []) + names:
+            got[n] = pieces[n]
+    pieces.clear()
+    body()
+    for n in FACE + WORN[body]:
+        pieces.pop(n, None)
+    clash = set(got) & set(pieces)
+    assert not clash, clash
+    pieces.update(got)
+    for n, colour in dyes.items():
+        pieces[n].colour = colour
+
+
+def dyed(colour, *names):
+    return {n: colour for n in names}
+
+
+def hooded():
+    """Five: a gas mask in a dark red hood."""
+    wine = (.170, .022, .028)
+    swapped(skull, [(mask, [n for n in WORN[mask] if n not in ("fade", "hair", "rings")])],
+            dyed(wine, "top", "hood", "pouch") | dyed((.110, .016, .020), "cuffR", "cuffL", "hem") | dyed((.50, .48, .42), "armband", "strings")
+            | dyed((.050, .060, .085), "trousers", "pockets") | dyed((.150, .110, .065), "pack") | dyed((.110, .080, .046), "lid", "pocket") | dyed((.40, .30, .05), "crowbar"))
+
+
+def rust():
+    """Six: a long rust coat, a blue beanie and a respirator."""
+    coat = (.290, .110, .028)
+    red = (.50, .035, .030)
+    swapped(parka, [(punk, WORN[punk])],
+            dyed(coat, "top", "skirt") | dyed((.250, .092, .022), "flap", "pockets", "cuffR", "cuffL") | dyed((.045, .042, .042), "ruff") | dyed(red, "cushionR", "cushionL", "cable", "accent")
+            | dyed((.020, .085, .300), "beanie") | dyed((.015, .065, .230), "brim") | dyed((.55, .55, .50), "filterR", "filterL") | dyed((.035, .030, .028), "fringe") | dyed((.075, .070, .060), "pack"))
+
+
+def acid():
+    """Seven: a balaclava, black denim over an acid green hood."""
+    green = (.170, .310, .035)
+    swapped(punk, [(parka, WORN[parka])],
+            dyed(green, "top", "hood") | dyed((.120, .220, .025), "cuffR", "cuffL", "hem") | dyed((.034, .034, .038), "vest") | dyed((.042, .042, .047), "collar")
+            | dyed((.110, .100, .085), "trousers") | dyed((.040, .042, .050), "pack") | dyed((.032, .033, .038), "lid", "pocket"))
+
+
+def orange():
+    """Eight: an orange puffer, a skull over the mouth, a grey beanie."""
+    cyan = (.03, .42, .50)
+    swapped(mask, [(skull, ["bandana"]), (punk, ["beanie", "brim", "fringe"])],
+            dyed((.52, .165, .016), "top") | dyed((.20, .062, .010), "cuffR", "cuffL", "puffhem") | dyed((.035, .095, .340), "flannel", "knot") | dyed((.050, .052, .058), "trousers")
+            | dyed((.120, .122, .128), "beanie") | dyed((.095, .097, .104), "brim") | dyed((.50, .42, .25), "fringe") | dyed(cyan, "wheels", "tag") | dyed((.020, .070, .085), "lid", "pocket"))
+
+
+THIEVES = [skull, punk, parka, mask, hooded, rust, acid, orange]
 
 
 def write_glb(path, name, v, normal, tris, colour, stuff, joints, weights):
@@ -1194,11 +1259,12 @@ def make(which):
 
 
 if __name__ == "__main__":
-    chosen = [int(a) - 1 for a in sys.argv[1:]] or [0, 1, 2, 3]
+    chosen = [int(a) - 1 for a in sys.argv[1:]] or list(range(len(THIEVES)))
     with get_context("fork").Pool(min(3, len(chosen))) as pool:
         shapes = pool.map(make, chosen, chunksize=1)
     path = "models/thieves.json"
-    known = json.load(open(path)) if len(chosen) < 4 else [None] * 4
+    known = json.load(open(path)) if len(chosen) < len(THIEVES) else []
+    known += [None] * (len(THIEVES) - len(known))
     for i, hulls in zip(chosen, shapes):
         known[i] = hulls
     json.dump(known, open(path, "w"))

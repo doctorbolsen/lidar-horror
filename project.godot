@@ -11,6 +11,7 @@ config/features=PackedStringArray("4.8", "Forward Plus")
 NoiseBus="*res://scripts/noise_bus.gd"
 Sfx="*res://scripts/sfx.gd"
 Settings="*res://scripts/settings.gd"
+Pad="*res://scripts/pad.gd"
 
 [display]
 

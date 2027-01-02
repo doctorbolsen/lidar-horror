@@ -19,6 +19,7 @@ const INTAKE := Vector3(1.18, 0, 0.42)
 const PUMP := Vector3(-1.16, 0, -0.10)
 const BEAM := Vector3(0, 1.52, 0) ## what the pump rocks on, from PUMP
 const STROKE := 0.24 ## how far it rocks
+const LOUD := -6.0 ## the pump at full speed, in dB: no louder than what the entity hears of it
 const FILL := 5.5 ## seconds it takes to fill
 const DRAIN := 4.5
 const DIM := 0.32 ## how much light is left on a body that waits
@@ -96,13 +97,13 @@ func begin(player_number: int, seconds: float, keep := false) -> void:
 	grow = 0.0
 	_still = false
 	_loop.play()
-	Sfx.play_at("clone_start", self, to_global(PUMP + Vector3.UP), 3.0, 60.0)
+	Sfx.play_at("clone_start", self, to_global(PUMP + Vector3.UP), -5.0, 32.0)
 	add_to_group("radar_contact") # it has a motor
 
 ## The tank opens and they step out.
 func done() -> void:
 	if number:
-		Sfx.play_at("clone_open", self, to_global(Vector3(0, 1.4, 0.5)), 3.0, 55.0)
+		Sfx.play_at("clone_open", self, to_global(Vector3(0, 1.4, 0.5)), -3.0, 30.0)
 	_stop()
 	grow = 0.0 # whoever was in it stands in front of it now
 	_steaming = 1.0
@@ -251,7 +252,7 @@ func _ready() -> void:
 	_steam.position = Vector3(0, 0.6, 0.9)
 	_steam.visible = false
 	_show.add_child(_steam)
-	_loop = Sfx.loop_at("clone_run", self, 3.0, 60.0)
+	_loop = Sfx.loop_at("clone_run", self, LOUD, 32.0)
 	_loop.position = PUMP + Vector3.UP
 	_apply()
 
@@ -1089,7 +1090,7 @@ func _apply() -> void:
 	if run > 0.0 and is_inside_tree():
 		if not _loop.playing:
 			_loop.play()
-		_loop.volume_db = lerpf(-22.0, 3.0, sqrt(run))
+		_loop.volume_db = lerpf(-28.0, LOUD, sqrt(run))
 		_loop.pitch_scale = _pitch()
 	elif _loop.playing and (number <= 0 or waiting):
 		_loop.stop()

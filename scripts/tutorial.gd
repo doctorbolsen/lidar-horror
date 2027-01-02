@@ -37,6 +37,12 @@ const STEPS := [
 	["run", "RUN. Hold {sprint}. Follow the EXIT mark.", "It is going there too, and it hears you."],
 ]
 
+## What to say instead to somebody with a controller, before the names of the buttons go in.
+const PAD_WORDS := [["with the mouse", "with the right stick"], ["{forward} {left} {back} {right}", "the left stick"], ["Hold {crouch} and walk on", "Press {crouch} to crouch, and walk on"],
+	["Hold {crouch} to go quietly", "Press {crouch} to go quietly"], ["Hold {sprint}", "Press {sprint}"],
+	["Press [1] to switch on the far speaker", "Choose the far speaker, 1, with the D-pad and press [Enter]"], ["Press [2] to shut the door", "Choose the door, 2, and press [Enter] to shut it"],
+	["shut it behind it", "shut it behind the occupant"], ["Step away with {interact}", "Step away with [Esc]"]]
+
 var game: Game
 var step := 0
 var since := 0.0 ## seconds into this step
@@ -295,6 +301,8 @@ func put_back() -> void:
 
 ## The keys an action is bound to at the moment, as you would say them.
 static func key(action: String) -> String:
+	if Pad.active and Settings.DEFAULTS.has(action):
+		return "[%s]" % Settings.pad_name(action)
 	for e in InputMap.action_get_events(action):
 		if e is InputEventKey:
 			var code: Key = e.keycode
@@ -307,6 +315,10 @@ static func key(action: String) -> String:
 	return "[not bound]"
 
 static func words(text: String) -> String:
+	if Pad.active:
+		for w: Array in PAD_WORDS:
+			text = text.replace(w[0], w[1])
+		text = Pad.says(text)
 	for action in InputMap.get_actions():
 		var mark := "{%s}" % action
 		if text.contains(mark):
@@ -348,4 +360,4 @@ func _draw_end() -> void:
 	var y := paper.size.y
 	Style.banner(paper, y * 0.71, w, ending()[0], 66, Color(0.86, 0.85, 0.80, soft), Color(0.05, 0.06, 0.09))
 	Style.typed(paper, y * 0.78, w, ending()[1], 19, Color(0.82, 0.81, 0.76, soft))
-	Style.typed(paper, y * 0.85, w, "[Enter] Menu", 17, Color(0.72, 0.71, 0.66, soft))
+	Style.typed(paper, y * 0.85, w, Pad.says("[Enter] Menu"), 17, Color(0.72, 0.71, 0.66, soft))

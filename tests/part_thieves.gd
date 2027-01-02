@@ -1,5 +1,5 @@
 extends RefCounted
-## What the players look like to each other: four different people, whose feet stay on
+## What the players look like to each other: eight different people, whose feet stay on
 ## the ground, who hold what they carry, whom the lidar draws as people, and who are
 ## left lying where they fell.
 
@@ -36,7 +36,7 @@ static func _models(t) -> void:
 		sizes[tris] = true
 		ok = ok and m.mesh.get_surface_count() == 1 and tris > 5000 and tris < 14500 and box.size.y > 1.7 and box.size.y < 1.95 and absf(box.position.y) < 0.03
 		n.free()
-	t.check(ok and sizes.size() == 4, "four models of a person's size, light enough (%s triangles)" % [sizes.keys()])
+	t.check(ok and sizes.size() == 8, "eight models of a person's size, light enough (%s triangles)" % [sizes.keys()])
 
 static func _words(t, p: Player) -> void:
 	var ok := true

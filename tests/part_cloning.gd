@@ -129,7 +129,7 @@ static func _machine(t: Node) -> void:
 	var up := range(1, sizes.size()).all(func(i: int) -> bool: return sizes[i] >= sizes[i - 1])
 	t.check(sizes[0] < 0.2 and up and sizes.back() > 0.9 and lab.level == 1.0, "somebody grows in it, from nothing (%.2f) to whole (%.2f)" % [sizes[0], sizes.back()])
 	t.check(shook.size() > 5, "while the pump goes up and down")
-	t.check(lab._loop.volume_db >= 0.0 and lab._loop.is_playing() and lab._loop.bus == "facility@", "loudly, from where it stands")
+	t.check(lab._loop.volume_db > -12.0 and lab._loop.volume_db <= -3.0 and lab._loop.is_playing() and lab._loop.bus == "facility@", "humming, from where it stands")
 	await t.frames(160)
 	t.check(lab.left == 0.0 and lab.number == 2 and lab.level < 0.05 and lab.door == 0.0, "it drains at the end, and waits, shut, to be told")
 	lab.done()

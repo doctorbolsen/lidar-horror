@@ -13,7 +13,7 @@ const MORE := [
 	["scope", "Dock the radar on the stand beside it, and wait.", "It sweeps by itself, further than in your hand, and its echoes go over the map. That slowly drains it."],
 	["take", "Take both back.", "The lidar has been charged. Red was the occupant."],
 	["lift", "Hold {interact} at the blast door to crank it up.", "Slow and loud, but no door can keep you in."],
-	["clones", "Leave a blood sample at the cloning tank with {interact}.", "Alone: once it has grown, which takes a loud minute, the first time you are caught you wake up in here."],
+	["clones", "Leave a blood sample at the cloning tank with {interact}.", "Alone: once it has grown, which takes a minute, the first time you are caught you wake up in here."],
 	["mates", "Watch it grow.", "In co-op, carry a teammate's remains here instead, and they walk out again. The pinger, {tool_pinger}, finds the living and the dead."],
 	["tracker", "Take the tracker with {interact}.", "In a real run it lies in the occupant's own chamber."],
 	["press", "Select the tracker, {tool_tracker}, and press {use_tool}.", "It sets off the occupant's collar, so you hear where it is. That enrages it. The third time, it tears the collar off."],

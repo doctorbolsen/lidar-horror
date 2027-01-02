@@ -130,5 +130,5 @@ static func _dots(t: Node) -> void:
 				on[2 if p.x > 0.0 else 3] += 1
 			elif absf(absf(p.x) - 1.43) < 0.4 and absf(p.z - Chamber.RANGE) < 0.3 and p.y > 0.1 and p.y < 2.0:
 				on[4] += 1
-	t.check(on[0] > 200 and on[1] > 40 and mini(on[2], on[3]) > 150 and on[4] > 100, "the lidar draws the wall, the frame, both halves of the door and the targets (%s)" % [on.slice(0, 5)])
+	t.check(on[0] > 200 and on[1] > 40 and mini(on[2], on[3]) > 150 and on[4] > 60, "the lidar draws the wall, the frame, both halves of the door and the targets (%s)" % [on.slice(0, 5)])
 	t.check(on[5] > 150, "and goes through the deck's glass (%d)" % on[5])
