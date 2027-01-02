@@ -73,6 +73,17 @@ static func run(t: Node) -> void:
 	bad.save(file)
 	Settings.load_file(file)
 	t.check(Settings.keys == {"right": KEY_L} and Settings.volumes.master == 1.0, "nonsense in the file is ignored")
+	# From when Tab could still be put on something
+	bad = ConfigFile.new()
+	bad.set_value("settings", "keys", {"crank": KEY_TAB, "sprint": KEY_L})
+	bad.save(file)
+	Settings.load_file(file)
+	t.check(Settings.keys == {"sprint": KEY_L}, "Tab belongs to the objectives, and what was on it gets its own key back")
+	bad.set_value("settings", "keys", {"smack": KEY_TAB, "crank": KEY_F})
+	bad.save(file)
+	Settings.load_file(file)
+	t.check(Settings.key("crank") == "F" and Settings.key("smack") == "R" and not Settings.bindable(KEY_TAB), "or a free one, if that is taken")
+	Settings.keys = {"right": KEY_L}
 	DirAccess.remove_absolute(file)
 	o.choice = OptionsUI.ACTIONS.size()
 	t.press(KEY_ENTER)

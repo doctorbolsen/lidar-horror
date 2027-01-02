@@ -10,22 +10,37 @@ static func go(t: Node, contract: Dictionary, challenge: Dictionary) -> void:
 	g.message_left = 0.0
 	g.player.lidar.spread = 0.75
 	g.player.set_process_unhandled_input(false)
-	await t.wait(0.6)
+	await t.wait(1.2)
 
 static func run(t: Node) -> void:
 	var g: Game = t.g
 	await go(t, {id = "scan", room = Facility.Kind.CONTAINMENT, share = 60}, {id = "chamber"})
 	t.scan(3000)
+	g.say("Something in the ventilation has given way.")
 	await t.snap("list")
 	g.job.now = 43
-	g.job_ui.first = 0.0
-	await t.wait(0.5)
+	await t.wait(0.2)
 	await t.snap("progress")
+	Pad.active = true
+	await t.snap("pad")
+	Pad.active = false
+	g.job_ui.toggle()
+	while g.job_ui._in > 0.5:
+		await t.get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	t.get_viewport().get_texture().get_image().save_png(t.out.path_join("sliding.png"))
+	await t.wait(0.4)
+	await t.snap("away")
 	g.job.challenge = Job.State.FAILED
+	await t.wait(0.5)
+	await t.snap("lost")
 	g.job.contract = Job.State.DONE
 	g.job.now = 60
 	await t.wait(0.5)
-	await t.snap("changed")
+	await t.snap("earned")
+	g.job_ui.toggle()
+	await t.wait(0.5)
+	await t.snap("back")
 	g.set_paused(true)
 	await t.wait(0.4)
 	await t.snap("pause")
@@ -45,6 +60,16 @@ static func run(t: Node) -> void:
 	# Every combination of stars, and the longest words there are
 	await go(t, {id = "hack", count = 4}, {id = "alive", alone = true})
 	g.job.goals.valuables = {any = 2}
+	await t.wait(1.0)
+	g.message_left = 0.0
+	g.players[2] = g.player # as in co-op, where the cards do not stop the world
+	g.tips.at = 1
+	g.tips.visible = true
+	g.say("Something in the ventilation has given way.")
+	await t.wait(0.4)
+	await t.snap("longest")
+	g.tips.close()
+	g.players.erase(2)
 	g.end_hush()
 	g._player_out.rpc()
 	g.job.challenge = Job.State.FAILED

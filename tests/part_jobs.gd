@@ -382,61 +382,128 @@ static func _ends(t: Node) -> void:
 
 # --- On the screen ---
 
+static func _tab(t: Node, shifted := false) -> void:
+	for down: bool in [true, false]:
+		var e := InputEventKey.new()
+		e.physical_keycode = KEY_TAB
+		e.keycode = KEY_BACKTAB if shifted else KEY_TAB
+		e.shift_pressed = shifted
+		e.pressed = down
+		t.get_viewport().push_input(e)
+		if down: # held for a while, and repeating: that is still one press
+			await t.frames(20)
+			e = e.duplicate()
+			e.echo = true
+			t.get_viewport().push_input(e)
+
+static func _view(down: bool) -> void:
+	var e := InputEventJoypadButton.new()
+	e.button_index = JOY_BUTTON_BACK
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
 static func _screen(t: Node) -> void:
 	var g: Game = t.g
 	await go(t, Levels.EASY, {id = "smash", count = 2}, {id = "hacks"})
-	await t.frames(5)
 	var ui := g.job_ui
-	t.check(ui.visible and ui.lines().size() == 2, "the list is there as it begins")
-	await t.frames(int(JobUI.AT_FIRST * 60) + 10)
-	t.check(not ui.visible, "and goes")
+	var there := func() -> bool: return ui.visible and ui._in == 1.0
+	var none := func() -> bool: return not ui.visible
+	t.check(not ui.visible, "a moment to look round first")
+	await t.until(func() -> bool: return ui.visible, 2.0)
+	await t.frames(5)
+	t.check(ui.plate().position.x < 0.0 and ui.plate().end.x > 0.0, "the list slides in from the left")
+	t.check(await t.until(there, 2.0) and ui.lines().size() == 2, "all of it")
+	await t.frames(60 * 20)
+	t.check(there.call(), "and stays")
+	var at := ui.plate()
+	var strip := Rect2(g.hud.gauges.strip.position, g.hud.gauges.strip.size)
+	t.check(not strip.intersects(at) and Rect2(Vector2.ZERO, ui.size).encloses(at) and at.end.y + 20.0 < 720 * 0.2 - 20.0, "clear of the lamps above it and the messages below")
 	var heard := []
 	var ear := func(_p: Vector3, _r: float, _b: bool) -> void: heard.append(1)
 	NoiseBus.noise_made.connect(ear)
 	g.entity_broke_panel(0)
 	heard.clear()
 	await look(t)
-	t.check(ui.lines().size() == 1 and ui.lines()[0].progress == "1 / 2", "what has changed is shown by itself")
-	t.check(await t.until(func() -> bool: return not ui.visible, 5.0), "for a moment")
+	t.check(there.call() and ui._listed()[0].progress == "1 / 2", "it keeps count")
+	await _tab(t)
+	t.check(ui.away and await t.until(none, 1.0), "Tab puts it away")
+	await t.frames(60)
+	t.check(none.call(), "for good, not for as long as it is held")
+	g.job.now = 0
+	await t.frames(20)
+	t.check(none.call() and ui.news.is_empty(), "how far the contract is, is no news")
 	g.job.note("slip")
-	await t.frames(3)
-	t.check(ui.lines().size() == 1 and ui.lines()[0].state == FAILED and heard.is_empty(), "a broken one too, and the entity hears nothing")
+	t.check(await t.until(there, 1.0) and ui._listed().size() == 1 and ui._listed()[0].state == FAILED and heard.is_empty(), "but a lost star slides in, and the entity hears nothing")
+	t.check(await t.until(none, JobUI.NEWS + 1.0), "for a moment")
+	g.job.contract = DONE
+	t.check(await t.until(there, 1.0) and ui._listed().size() == 1 and ui._listed()[0].kind == "contract", "an earned one too")
+	await _tab(t, true)
+	t.check(not ui.away and await t.until(there, 1.0) and ui._listed().size() == 2, "Tab brings back all of it, sprinting or not")
+	await t.frames(int(JobUI.NEWS * 60) + 60)
+	t.check(there.call() and ui._listed().size() == 2, "for good again")
 	NoiseBus.noise_made.disconnect(ear)
-	await t.until(func() -> bool: return not ui.visible, 5.0)
-	var tab := InputEventKey.new()
-	tab.physical_keycode = KEY_TAB
-	tab.keycode = KEY_TAB
-	tab.pressed = true
-	Input.parse_input_event(tab)
-	await t.frames(3)
-	t.check(ui.visible and ui.lines().size() == 2, "Tab shows all of it")
-	tab = tab.duplicate()
-	tab.pressed = false
-	Input.parse_input_event(tab)
-	await t.frames(3)
-	t.check(not ui.visible, "for as long as it is held")
+	# Put away with a star in the same moment: all of it goes before the one line comes
+	await _tab(t)
+	g.job.contract = OPEN
+	await t.frames(2)
+	await t.until(there, 2.0)
+	t.check(ui._listed().size() == 1, "one line, and not the rest again")
+	await t.until(none, 6.0)
+	# Out of the way of other things
 	g.set_paused(true)
 	await t.frames(3)
-	t.check(ui.visible and ui.lines().size() == 2, "the pause menu has it as well")
+	t.check(ui.visible and ui.lines().size() == 2 and ui.plate().position.x > ui.size.x / 2, "the pause menu has it, wherever it is")
+	await _tab(t)
 	g.set_paused(false)
+	await t.frames(20)
+	t.check(ui.away and none.call(), "and Tab does nothing there")
+	await _tab(t)
+	await t.until(there, 1.0)
+	g.open_hack(g.facility.panels[1])
+	t.check(await t.until(none, 1.0), "it makes way for a panel")
+	await _tab(t)
+	g.hack.close()
+	t.check(not ui.away and await t.until(there, 1.0), "and comes back by itself")
+	g.open_board(g.facility.boards[0])
+	t.check(await t.until(none, 1.0), "and for the office board")
+	g.board.close()
+	t.check(await t.until(there, 1.0), "the same")
+	g.tips.at = 0
+	t.check(await t.until(none, 1.0), "and for the cards about the tools")
+	g.tips.close()
+	t.check(await t.until(there, 1.0), "once they are read, it is there")
 	# A controller: the same button is the pinger's
-	var view := func(down: bool) -> void:
-		var e := InputEventJoypadButton.new()
-		e.button_index = JOY_BUTTON_BACK
-		e.pressed = down
-		Input.parse_input_event(e)
-		Input.flush_buffered_events()
 	await go(t, Levels.EASY, {id = "smash", count = 2}, {}, [1, 7])
-	ui.first = 0.0
-	view.call(true)
-	await t.frames(3)
-	t.check(Pad.active and ui.looking() and g.player.tool == Player.Tool.LIDAR, "held, the button shows the list")
-	Pad._peeked -= 1000
-	view.call(false)
-	t.check(g.player.tool == Player.Tool.LIDAR and not ui.looking(), "and does nothing else")
-	view.call(true)
-	view.call(false)
-	t.check(g.player.tool == Player.Tool.PINGER, "tapped, it is still the pinger")
+	t.check(await t.until(there, 2.0), "a new run has it again")
+	_view(true)
+	_view(false)
+	t.check(Pad.active and g.player.tool == Player.Tool.PINGER and not ui.away, "View, tapped, is the pinger")
+	g.player.swap_left = 0.0
+	g.player.tool = Player.Tool.LIDAR
+	_view(true)
+	await t.frames(15)
+	t.check(not ui.away, "held, it waits a little")
+	await t.frames(20)
+	t.check(ui.away, "and puts the list away")
+	await t.frames(90)
+	_view(false)
+	t.check(ui.away and g.player.tool == Player.Tool.LIDAR, "once, and does nothing else")
+	_view(true)
+	await t.frames(30)
+	_view(false)
+	t.check(not ui.away, "and back")
+	_view(true)
+	g.open_hack(g.facility.panels[0])
+	await t.frames(40)
+	_view(false)
+	g.hack.close()
+	await t.frames(40)
+	t.check(not ui.away and g.player.tool == Player.Tool.LIDAR, "a panel in between takes it out of your hands")
+	await _tab(t)
+	t.check(ui.away and not Pad.active, "the keyboard goes on from there")
+	await go(t, Levels.EASY, {id = "smash", count = 2})
+	t.check(await t.until(there, 2.0) and not ui.away, "and each run begins with it")
 	Pad._use(false)
 
 ## Not in the other modes, nor in the tutorials.
