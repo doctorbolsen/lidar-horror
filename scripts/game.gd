@@ -52,6 +52,7 @@ var custom_ui := CustomUI.new()
 var customise := CustomiseUI.new()
 var profiles := Profiles.new()
 var job := Job.new()
+var job_ui := JobUI.new()
 var loot := Loot.new()
 var practice := Practice.new()
 var tips := TipsUI.new() ## the cards about each tool, at the start of a run
@@ -158,7 +159,7 @@ func _ready() -> void:
 		add_child(part[1])
 	layer.name = "Layer"
 	brief.name = "Brief"
-	for ui: Control in [title, hud, lobby, brief, hack, board, recap, tips, pause, practice_page, custom_ui, customise, options, feats, feat_note]:
+	for ui: Control in [title, hud, lobby, brief, hack, board, recap, tips, pause, job_ui, practice_page, custom_ui, customise, options, feats, feat_note]:
 		ui.set("game", self)
 		layer.add_child(ui)
 		ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -867,6 +868,7 @@ func report_scan(pos: Vector3, beams: int) -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func _scanned(pos: Vector3, beams: int) -> void:
+	job.scanned(beams)
 	if state == State.PLAY and not lifted() and not unnoticed(players.get(multiplayer.get_remote_sender_id())):
 		monster.feel_scan(pos, beams)
 
@@ -898,6 +900,7 @@ func use_flash() -> void:
 @rpc("any_peer", "call_local", "reliable")
 func _overload_wanted() -> void:
 	if state == State.PLAY and not lifted() and overload_left <= 0.0:
+		job.note("bypass", players.get(multiplayer.get_remote_sender_id()))
 		_overload.rpc()
 		monster.stun(Tuning.OVERLOAD_TIME)
 
@@ -1033,6 +1036,7 @@ func open_board(b: SecurityBoard) -> void:
 		cues.refused(b.global_position)
 		return
 	player.busy = true
+	job.tell("board")
 	board.open(b)
 
 func report_hack(index: int, success: bool) -> void:
@@ -1046,6 +1050,7 @@ func _hacked(index: int, success: bool) -> void:
 		_panel_down.rpc(index, false)
 		return
 	_panel_failed.rpc(index)
+	job.note("slip")
 	monster.wits.hack_failed(index)
 	NoiseBus.emit_noise(facility.panels[index].global_position, Tuning.NOISE_HACK_FAIL, true)
 	_maybe_break(Tuning.BREAK_CHANCE_HACK_FAIL)
@@ -1133,6 +1138,8 @@ func request_speaker(index: int, on: bool) -> void:
 func _speaker_wanted(index: int, on: bool) -> void:
 	if state == State.PLAY and not lifted():
 		_speaker_set.rpc(index, on)
+		if on:
+			job.note("speaker")
 
 @rpc("authority", "call_local", "reliable")
 func _speaker_set(index: int, on: bool) -> void:
@@ -1200,6 +1207,7 @@ func request_battery(index: int) -> void:
 func _battery_wanted(index: int) -> void:
 	if state == State.PLAY and facility.batteries[index] != null:
 		_battery_taken.rpc(index, multiplayer.get_remote_sender_id())
+		job.note("battery")
 
 @rpc("authority", "call_local", "reliable")
 func _battery_taken(index: int, by: int) -> void:
@@ -1261,6 +1269,7 @@ func _tracker_pressed() -> void:
 	if monster.state == Monster.S.KILL:
 		return
 	_tracker_sounds.rpc(tracker_uses - 1)
+	job.note("collar")
 
 @rpc("authority", "call_local", "reliable")
 func _jammed() -> void:
@@ -1760,6 +1769,7 @@ func catch_player(p: Player) -> void:
 	_empty_dock(p)
 	_drop_remains(p)
 	_player_caught.rpc(p.peer_id, p.global_position)
+	job.note("death")
 	_check_over()
 
 @rpc("authority", "call_local", "reliable")
@@ -1839,6 +1849,7 @@ func drown_player(p: Player) -> void:
 	_drop_remains(p)
 	var out := ashore(p.global_position)
 	_player_drowned.rpc(p.peer_id, out)
+	job.note("death")
 	_check_over()
 
 ## By the hatch nearest to somebody in the tunnels, up in the building.
@@ -2191,6 +2202,7 @@ func _player_gone(id: int) -> void:
 func _check_over() -> void:
 	if state != State.PLAY or not living().is_empty() or second_life() or wake_clock >= 0.0:
 		return
+	job.settle()
 	_finish.rpc(players.values().any(func(p: Player) -> bool: return p.escaped))
 
 @rpc("authority", "call_local", "reliable")

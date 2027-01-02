@@ -274,6 +274,7 @@ func _tend_ice(dt: float, can_use: bool) -> bool:
 		var before := frost(tool)
 		_ice[tool] = minf(1.0, before + dt / Tuning.FREEZE_TIME)
 		if before < 1.0 and _ice[tool] >= 1.0:
+			game.job.tell("ice")
 			game.shared_sound("ice_crackle", global_position, -9.0)
 			if not told_smack:
 				told_smack = true
