@@ -21,7 +21,9 @@ void fragment() {
 	vec3 col = vec3(0.016, 0.022, 0.026);
 	if (at.x < head) {
 		float behind = (head - at.x) / SPEED;
-		col = mix(col, ink * (0.72 + 0.28 * exp(-behind * 2.0)), 1.0 - smoothstep(ROUTE - soft, ROUTE + soft, abs(off)));
+		if (!draws_route(effect)) {
+			col = mix(col, ink * (0.72 + 0.28 * exp(-behind * 2.0)), 1.0 - smoothstep(ROUTE - soft, ROUTE + soft, abs(off)));
+		}
 		if (effect > 0 && abs(off) < REACH) {
 			vec4 look = trail_effect(effect, along, off / REACH, behind, TIME, ink);
 			col = mix(col, look.rgb, clamp(look.a, 0.0, 1.0));

@@ -293,15 +293,14 @@ func _names() -> void:
 	var count := "%d / %d" % [here.size(), Game.MAX_PLAYERS]
 	draw_string(Style.DIAL, Vector2(_slot(0).x, _from().y - 26), count, HORIZONTAL_ALIGNMENT_RIGHT, RIGHT, 20, Style.BONE)
 
-## Somebody's name in their own colour, readable on steel, and never wider than `wide`.
+## Somebody's name in their own colour and with their effect, readable on steel, and never wider than `wide`.
 static func sign_for(to: CanvasItem, g: Game, p: Vector2, peer: int, px: int, wide: float) -> void:
 	var called := g.profiles.name_of(peer)
 	if Style.wide_of(called, px) > wide:
 		while called and Style.wide_of(called + "..", px) > wide:
 			called = called.left(-1)
 		called = called.strip_edges() + ".."
-	to.draw_string_outline(Style.BODY, p, called, HORIZONTAL_ALIGNMENT_LEFT, -1, px, 4, Color(0, 0, 0, 0.85))
-	to.draw_string(Style.BODY, p, called, HORIZONTAL_ALIGNMENT_LEFT, -1, px, g.profiles.colour_of(peer))
+	NameTag.write(to, Style.BODY, p, called, px, g.profiles.colour_of(peer), g.profiles.guise_of(peer), 4)
 
 func _centred(r: Rect2, y: float, text: String, px: int, col: Color) -> void:
 	draw_string(Style.BODY, r.position + Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, px, col)

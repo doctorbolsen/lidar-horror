@@ -1007,9 +1007,9 @@ func ping_team() -> void:
 	make_ping_noise()
 	for p in living():
 		if p != player:
-			player.radar.mark(p.global_position + Vector3.UP * (0.5 if p.crawling() else 1.2), Tuning.PINGER_DOT_LIFE, profiles.colour_of(p.peer_id), profiles.name_of(p.peer_id))
+			player.radar.mark(p.global_position + Vector3.UP * (0.5 if p.crawling() else 1.2), Tuning.PINGER_DOT_LIFE, profiles.colour_of(p.peer_id), profiles.name_of(p.peer_id), profiles.guise_of(p.peer_id))
 	for id: int in remains: # theirs still answers. Whoever is being carried is where the carrier is
-		player.radar.mark(remains[id].global_position, Tuning.PINGER_DOT_LIFE, Profiles.faded(profiles.colour_of(id)), profiles.name_of(id) + ", remains")
+		player.radar.mark(remains[id].global_position, Tuning.PINGER_DOT_LIFE, Profiles.faded(profiles.colour_of(id)), profiles.name_of(id) + ", remains", profiles.guise_of(id))
 		shared_sound("chirp", remains[id].global_position, -10.0)
 
 ## Both ends chirp: the device you use, and the ones that answer.
