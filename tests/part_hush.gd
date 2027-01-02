@@ -4,7 +4,7 @@ extends RefCounted
 
 static func run(t: Node) -> void:
 	await t.fresh()
-	for lv in 3:
+	for lv in Levels.ALL.size():
 		await _through(t, lv)
 	await _harmless(t)
 	await _cut_short(t)
@@ -21,7 +21,7 @@ static func _through(t: Node, lv: int) -> void:
 	var f := g.facility
 	var m := g.monster
 	var p := g.player
-	var id: String = ["easy", "medium", "hard"][lv]
+	var id: String = ["easy", "medium", "hard", "complex"][lv]
 	p.set_physics_process(false)
 	m.threat_set = -1.0
 	g.run_time = 200.0

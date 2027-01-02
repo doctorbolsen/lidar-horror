@@ -16,7 +16,7 @@ static func run(t: Node) -> void:
 	g.reach.way = Reach.Way.NONE
 	g.reach.code = ""
 	g.state = Game.State.MENU
-	for lv in 3:
+	for lv in Levels.ALL.size():
 		g.level = lv
 		seed(12)
 		await t.begin()

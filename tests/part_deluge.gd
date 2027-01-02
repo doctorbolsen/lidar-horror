@@ -12,19 +12,19 @@ static func run(t: Node) -> void:
 
 static func _when(t: Node) -> void:
 	var g: Game = t.g
-	for lv in 3:
+	for lv in Levels.ALL.size():
 		g.level = lv
 		for smashed: bool in [false, true]:
 			await t.fresh()
 			g.monster.set_physics_process(false)
 			var early := false
 			for i in range(0, g.facility.panels.size() - 1):
-				early = early or g.raining
+				early = early or g.raining and i < g.rules.sprinklers
 				if smashed:
 					g.entity_broke_panel(i)
 				else:
 					g.report_hack(i, true)
-			t.check(not early and g.panels_left == 1 and g.raining == (lv > 0) and (g.facility.deluge != null) == (lv > 0), "%s, panels %s: %s with one left" % [["easy", "medium", "hard"][lv], "smashed" if smashed else "hacked", "the sprinklers come on" if lv else "no sprinklers"])
+			t.check(not early and g.panels_left == 1 and g.raining == (lv > 0) and (g.facility.deluge != null) == (lv > 0), "%s, panels %s: %s with one left" % [["easy", "medium", "hard", "complex"][lv], "smashed" if smashed else "hacked", "the sprinklers come on" if lv else "no sprinklers"])
 		if lv > 0:
 			g.report_hack(g.facility.panels.size() - 1, true)
 			g.end_hush()
@@ -52,7 +52,7 @@ static func _dry(t: Node) -> void:
 	var floor_wet := 0
 	var laid := []
 	for go in 8:
-		g.level = Levels.HARD if go % 2 else Levels.MEDIUM
+		g.level = 1 + go % 3
 		await t.fresh()
 		g.monster.set_physics_process(false)
 		g.player.set_physics_process(false)
@@ -97,7 +97,7 @@ static func _dry(t: Node) -> void:
 		var of := func(reached: Dictionary) -> Dictionary:
 			var out := {}
 			for k: Vector2i in reached:
-				out[k / per] = true
+				out[Vector2i((Vector2(k) / per).floor())] = true
 			return out
 		var before: Dictionary = of.call(any)
 		var after: Dictionary = of.call(dry)

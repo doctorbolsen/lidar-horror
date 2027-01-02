@@ -343,8 +343,8 @@ func _of_use() -> Array[Vector3]:
 	for all: Array in [fac.panels, fac.boards, fac.speakers]:
 		for n: Node3D in all:
 			out.append(n.position + n.basis.z * 0.6)
-	if fac.ranging:
-		out.append(fac.to_local(fac.ranging.cradle.global_position))
+	for r in fac.rangings:
+		out.append(fac.to_local(r.cradle.global_position))
 	if fac.clone_lab:
 		out.append(fac.to_local(fac.clone_lab.global_position))
 	return out

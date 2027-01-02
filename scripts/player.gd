@@ -222,12 +222,12 @@ func _look(by: Vector2) -> void:
 func has_tracker() -> bool:
 	return game.tracker_holder == peer_id
 
-## Not while it lies in the cradle of its test room.
+## Not while it lies in the cradle of a test room.
 func has_lidar() -> bool:
-	return game.dock_holder != peer_id
+	return game.dock_of(peer_id) == null
 
 func has_radar() -> bool:
-	return game.radar_holder != peer_id
+	return game.dock_of(peer_id, true) == null
 
 func next_tool() -> void:
 	var next := (tool + 1) % Tool.size()

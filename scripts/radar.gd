@@ -47,7 +47,7 @@ func tick(dt: float, on: bool) -> void:
 		e.age += dt
 	echoes = echoes.filter(func(e: Dictionary) -> bool: return e.age < e.life)
 	_ghost_left = maxf(0.0, _ghost_left - dt)
-	var where: Ranging = null if player.has_radar() else player.game.facility.ranging
+	var where := player.game.dock_of(player.peer_id, true)
 	if where != _in:
 		_in = where
 		_flat = false

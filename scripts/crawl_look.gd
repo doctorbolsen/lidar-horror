@@ -32,7 +32,7 @@ var seen := {} ## cells in view
 var water := MeshInstance3D.new()
 var eye_water := MeshInstance3D.new() ## the picture under water
 var falls: Array[MeshInstance3D] = [] ## water coming down the shafts
-var _from := Vector2i(-1, -1)
+var _from := Vector2i.MAX
 var _level := -1.0
 
 func build(w: Crawlways) -> void:
@@ -374,6 +374,8 @@ static func _claws(k: Kit, at: Vector3, side: float, dice: RandomNumberGenerator
 
 # --- Signs ---
 
+const NAMED := 3 ## hatches on one sign at most, the nearest
+
 ## Which hatch lies which way, wherever there is a choice; and at each ladder its number.
 func _signs() -> void:
 	for c: Vector2i in ways.bore:
@@ -383,11 +385,23 @@ func _signs() -> void:
 			continue
 		var k := Kit.new()
 		var lead := {} # way -> numbers of the hatches it leads to
-		for i in ways.ladders.size():
-			var way := ways.path(Crawlways.foot(c), ways.ladders[i].position)
+		var order := range(ways.ladders.size())
+		var far := {}
+		for i: int in order:
+			far[i] = ways.path(Crawlways.foot(c), ways.ladders[i].position)
+		var many := order.size() > Crawlways.CORNERS
+		if many:
+			order.sort_custom(func(a: int, b: int) -> bool: return far[a].size() < far[b].size() or far[a].size() == far[b].size() and a < b)
+		var named := {}
+		for i: int in order:
+			var way: PackedVector3Array = far[i]
 			if way.size() > 2: # this cell, the next, ...
 				var d := Vector2i(roundi(signf(way[1].x - way[0].x)), roundi(signf(way[1].z - way[0].z)))
-				lead[d] = lead.get(d, "") + str(i + 1)
+				if many and named.get(d, 0) < NAMED:
+					lead[d] = (lead[d] + " " if lead.has(d) else "") + str(i + 1)
+				elif not many:
+					lead[d] = lead.get(d, "") + str(i + 1)
+				named[d] = named.get(d, 0) + 1
 		for d: Vector2i in open:
 			var out := Vector3(d.x, 0, d.y)
 			var side := out.cross(Vector3.UP)
@@ -452,7 +466,7 @@ func _write(k: Kit, at: Vector3, n: Vector3, text: String, tall: float, arrow: i
 	var step := unit * 3.4
 	for i in text.length():
 		var mid := (i - (text.length() - 1) / 2.0) * step - unit
-		for s: Array in Heavy.STROKES[text[i]]:
+		for s: Array in Heavy.STROKES.get(text[i], []): # a space has none
 			var a := Vector2(mid + s[0] * unit, (s[1] - 2.0) * unit)
 			var b := Vector2(mid + s[2] * unit, (s[3] - 2.0) * unit)
 			var p := (a + b) / 2

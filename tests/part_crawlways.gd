@@ -10,11 +10,11 @@ static func run(t: Node) -> void:
 static func _layouts(t: Node) -> void:
 	var few := 0
 	var broken := 0
-	var gain: Array[PackedFloat32Array] = [[], [], []]
+	var gain: Array[PackedFloat32Array] = [[], [], [], []]
 	for i in 60:
 		seed(i * 17 + 3)
 		var f := Facility.new()
-		f.rules = Levels.ALL[i % 3]
+		f.rules = Levels.ALL[i % 4]
 		while not f._layout():
 			pass
 		f._choose_airlocks()
@@ -33,12 +33,12 @@ static func _layouts(t: Node) -> void:
 					var up := f.path_distance(a.position, b.position)
 					broken += 1 if is_inf(down) else 0
 					if a.index < b.index:
-						gain[i % 3].append(up / Tuning.WALK_SPEED - down / Tuning.CRAWL_SPEED - Tuning.CRAWL_TIME * 2)
-		if i < 3:
+						gain[i % 4].append(up / Tuning.WALK_SPEED - down / Tuning.CRAWL_SPEED - Tuning.CRAWL_TIME * 2)
+		if i < 4:
 			print("  level %d: %d hatches, %d m of bore, %d recesses" % [i, w.hatches.size(), (w.bore.size() - 1) * 4, w.niches.size()])
 		f.free()
 	t.check(few == 0 and broken == 0, "60 maps: three hatches or more, all in hallways and all joined (%d, %d)" % [few, broken])
-	for i in 3:
+	for i in 4:
 		gain[i].sort()
 		var g := gain[i]
 		var better := Array(g).filter(func(s: float) -> bool: return s > 0.0).size()

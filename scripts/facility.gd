@@ -6,7 +6,7 @@ extends Node3D
 ## different every time. Everything here must come from the seeded global random
 ## generator, in a fixed order, so every co-op player builds the same map.
 
-const GW := 36 ## room for the biggest of Levels; the way out is always in the last row
+const GW := 36 ## the grid, unless a building needs more: see `grid`. The way out is always in the last row
 const GH := 33
 const CELL := 4.0
 const WALL_H := 3.0
@@ -32,6 +32,7 @@ const LINTEL := 2.35
 const WORKS := [Kind.COOLANT, Kind.GENERATOR] ## the loud and dirty end of the building
 const QUIET_GAP := 4 ## cells between that and the two test rooms, at least
 const TEST_GAP := 4 ## and between those two, at most
+const PAIR_GAP := 10 ## and from one pair of them to the next, at least, where there are more
 const CLONING_WALK := 8 ## cells from the entity's chamber to the cloning chamber, at most
 ## The generator hall on a 5 x 5 patch: a stem and two diagonal arms.
 const Y_WALK: Array[Vector2i] = [Vector2i(2, 4), Vector2i(2, 3), Vector2i(2, 2), Vector2i(1, 1), Vector2i(0, 0), Vector2i(3, 1), Vector2i(4, 0)]
@@ -90,7 +91,9 @@ var deck_way := Vector2i.ZERO ## from the chamber towards its observation deck
 var windows := {} ## edges with a window in them, instead of a whole wall
 var clone_lab: CloneLab ## the cloning chamber; none on the first tutorial map
 var crawl: Crawlways ## the maintenance tunnels under it all; none on the first tutorial map
-var ranging: Ranging ## the lidar test room; none on the first tutorial map
+var rangings: Array[Ranging] = [] ## the lidar test rooms; none on the first tutorial map
+var ranging: Ranging: ## the first of them, or null
+	get: return rangings[0] if not rangings.is_empty() else null
 var breach := Vector2i.ZERO ## the cell of the chamber whose ceiling was broken through once, and plated over
 var surging := false ## the emergency lighting is being overloaded
 var grate_mat := ShaderMaterial.new()
@@ -100,6 +103,9 @@ var sight := Sight.new()
 var alarm := false
 var rules: Dictionary = Levels.ALL[Levels.MEDIUM]
 var plot := Rect2i(0, 0, GW, GH) ## the part of the grid this building may use
+## All cells there can be. The way out keeps its place whatever the size, so a building too
+## big for the usual grid goes on past it to the east, and to the north into negative numbers.
+var grid := Rect2i(0, 0, GW, GH)
 var tutorial := false ## build the fixed tutorial map instead (see TutorialMap)
 var advanced := false ## the second of them (see AdvancedMap)
 var hatch_cells: Array[Vector2i] = [] ## where the tunnels come up, if the map has its own idea of that
@@ -157,7 +163,7 @@ func cell_pos(c: Vector2i) -> Vector3:
 	return Vector3((c.x + 0.5) * CELL, 0, (c.y + 0.5) * CELL)
 
 func cell_of(p: Vector3) -> Vector2i:
-	var c := Vector2i(clampi(floori(p.x / CELL), 0, GW - 1), clampi(floori(p.z / CELL), 0, GH - 1))
+	var c := Vector2i(floori(p.x / CELL), floori(p.z / CELL)).clamp(grid.position, grid.end - Vector2i.ONE)
 	if not voids.has(c):
 		return c
 	# Leaning out over open air: go by the nearest bit of catwalk.
@@ -202,7 +208,7 @@ func ways(c: Vector2i) -> Array[Vector2i]:
 	return out
 
 func cid(c: Vector2i) -> int:
-	return c.y * GW + c.x
+	return (c.y - grid.position.y) * grid.size.x + c.x - grid.position.x
 
 func is_open(a: Vector2i, b: Vector2i) -> bool:
 	return edges.has(_edge(a, b))
@@ -263,6 +269,14 @@ func kind_at(c: Vector2i) -> int:
 	var i: int = room_of.get(c, -1)
 	return rooms[i].kind if i >= 0 else -1
 
+## " 1", " 2"... behind the name of a room of which there are several that matter. The
+## offices are numbered like the stations in them.
+func number_of(room: int) -> String:
+	if rooms[room].kind not in [Kind.SECURITY, Kind.ANECHOIC, Kind.RANGING]:
+		return ""
+	var same := range(rooms.size()).filter(func(i: int) -> bool: return rooms[i].kind == rooms[room].kind)
+	return " %d" % (same.find(room) + 1) if same.size() > 1 else ""
+
 func on_catwalk(p: Vector3) -> bool:
 	return not Crawlways.inside(p) and is_catwalk(kind_at(cell_of(p)))
 
@@ -272,7 +286,8 @@ func is_catwalk(kind: int) -> bool:
 ## Lighting zone: a room, or a stretch of hallway.
 func zone_of(c: Vector2i) -> int:
 	var i: int = room_of.get(c, -1)
-	return i if i >= 0 else -1 - (c.y / 5) * GW - c.x / 5
+	var at := c - grid.position
+	return i if i >= 0 else -1 - (at.y / 5) * grid.size.x - at.x / 5
 
 func is_lit(_p: Vector3) -> bool:
 	return lights_on
@@ -323,7 +338,8 @@ func _layout() -> bool:
 	voids.clear()
 	windows.clear()
 	diagonals.clear()
-	plot = Rect2i(Vector2i((GW - rules.plot.x) / 2, GH - rules.plot.y), rules.plot)
+	plot = Rect2i(Vector2i(maxi(0, (GW - rules.plot.x) / 2), GH - rules.plot.y), rules.plot)
+	grid = Rect2i(0, 0, GW, GH).merge(plot)
 	# Random limits, so buildings come out long, squat, lopsided...
 	var area := Rect2i(plot.position + Vector2i(randi_range(0, 4), randi_range(0, 4)), Vector2i.ZERO)
 	area.end = Vector2i(plot.end.x - randi_range(0, 4), GH - 2)
@@ -359,10 +375,11 @@ func _layout() -> bool:
 			lobbies += 1
 	if lobbies < 2 or not _add_shaft():
 		return false
-	if not _add_room(Kind.ANECHOIC, [Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random()):
-		return false
-	if not _add_room(Kind.RANGING, [Vector2i(2, 3), Vector2i(3, 2)].pick_random()):
-		return false
+	for i in rules.tests:
+		if not _add_room(Kind.ANECHOIC, [Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random()):
+			return false
+		if not _add_room(Kind.RANGING, [Vector2i(2, 3), Vector2i(3, 2)].pick_random()):
+			return false
 	for i in randi_range(rules.fillers.x, rules.fillers.y):
 		if _add_room(Kind.STORAGE, [Vector2i(2, 2), Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random()):
 			rooms[-1].kind = _kind_for(rooms[-1].rect)
@@ -493,9 +510,9 @@ func _makes_sense(kind: Kind, rect: Rect2i) -> bool:
 		Kind.COOLANT: # it feeds the generator, and nobody wants it by the desk or the front door
 			return _gap_to(rect, [Kind.SECURITY, Kind.DEVICES]) >= 2 and _gap_to(rect, [Kind.GENERATOR]) in [0, 1, 2, 3, 99]
 		Kind.ANECHOIC: # they measure silence in one and distance in the other
-			return _gap_to(rect, WORKS) >= QUIET_GAP
+			return _gap_to(rect, WORKS) >= QUIET_GAP and _gap_to(rect, [Kind.ANECHOIC, Kind.RANGING]) >= PAIR_GAP
 		Kind.RANGING:
-			return _gap_to(rect, WORKS) >= QUIET_GAP and _gap_to(rect, [Kind.ANECHOIC]) <= TEST_GAP
+			return _gap_to(rect, WORKS) >= QUIET_GAP and _gap_to(rect, [Kind.ANECHOIC]) <= TEST_GAP and _gap_to(rect, [Kind.RANGING]) >= PAIR_GAP
 	return true
 
 ## What an ordinary room is for depends on what is round it, but never for certain.
@@ -530,7 +547,7 @@ func _add_room(kind: Kind, room_size: Vector2i) -> bool:
 		var fits := _is_free(rect)
 		if fits and kind == Kind.SECURITY:
 			for r in rooms: # spread the offices out, giving way if space is short
-				if Vector2(r.rect.get_center()).distance_to(rect.get_center()) < 9.0 - attempt * 0.05:
+				if Vector2(r.rect.get_center()).distance_to(rect.get_center()) < maxf(9.0, rules.plot.x / 4.0) - attempt * 0.05:
 					fits = false
 		if kind == Kind.CONTAINMENT and Vector2(rect.get_center()).distance_to(exit_cell) < rules.lair - attempt * 0.05:
 			fits = false
@@ -908,7 +925,7 @@ func _build_geometry() -> void:
 	var body := StaticBody3D.new()
 	add_child(body)
 	# Floor and ceiling in strips, with holes where a room goes deeper or higher.
-	for y in GH:
+	for y in range(grid.position.y, grid.end.y):
 		_strips(body, y, -0.1, floor_mat, func(c: Vector2i) -> bool: return is_catwalk(_space(c)) or crawl != null and crawl.mouth(c))
 		_strips(body, y, WALL_H + 0.1, panel_mat, func(c: Vector2i) -> bool: return _space(c) == Kind.GENERATOR or c == breach)
 	var open_air: Array[Vector2i] = []
@@ -976,9 +993,9 @@ func _wall_look(c: Vector2i, n: Vector2i) -> Material:
 	return panel_mat
 
 func _strips(body: Node3D, y: int, height: float, mat: Material, hole: Callable) -> void:
-	var from := 0
-	for x in GW + 1:
-		if x < GW and not hole.call(Vector2i(x, y)):
+	var from := grid.position.x
+	for x in range(from, grid.end.x + 1):
+		if x < grid.end.x and not hole.call(Vector2i(x, y)):
 			continue
 		if x > from:
 			_slab(body, from * CELL, x * CELL, y * CELL, (y + 1) * CELL, height, mat)
@@ -1003,7 +1020,7 @@ func _door_frame(p: Vector3, d: Vector2i) -> void:
 		var beyond := kind_at(cell_of(p - out))
 		if kind_at(cell_of(p + out)) >= 0 or beyond < 0:
 			continue
-		var sign_on := Heavy.words(SIGNS[beyond], 0.2, Color(0.02, 0.02, 0.022), 0.35)
+		var sign_on := Heavy.words(SIGNS[beyond] + number_of(room_of[cell_of(p - out)]), 0.2, Color(0.02, 0.02, 0.022), 0.35)
 		add_child(sign_on)
 		sign_on.position = p + out * 0.254 + out.cross(Vector3.UP) * 1.32 + Vector3.UP * 1.45
 		sign_on.basis = Basis(Vector3.UP, atan2(out.x, out.z)) * Basis(Vector3.BACK, PI / 2)
@@ -1292,11 +1309,12 @@ func _populate() -> void:
 	var puzzles := HackUI.Kind.values()
 	puzzles.shuffle()
 	var avoid: Array[Vector2i] = [exit_cell]
-	# Most panels have a speaker beside them, for the entity to be lured to. One or two
-	# are far from any, and have to be hacked.
+	# Most panels have a speaker beside them, for the entity to be lured to. One to three
+	# are far from any, and have to be hacked. Those come last: where there are more panels
+	# than kinds of lock, it is theirs that you have met before, somewhere else.
 	var count: int = rules.panels
 	var lone: Array[Vector2i] = []
-	for i in 2 if count >= 5 else 1:
+	for i in (count + 1) / 3:
 		lone.append(_pick_cell(avoid, 6.0))
 		avoid.append(lone[-1])
 	for i in count:
@@ -1506,7 +1524,8 @@ func _shadowless(piece: Node3D) -> void:
 ## Which part of the building this is, taller than you are.
 func _sector(c: Vector2i, d: Vector2i) -> void:
 	var out := Vector3(d.x, 0, d.y)
-	var name_of := "%s%d" % ["ABCE"[mini(3, c.x / 9)], c.y / 7 + 1]
+	var at := c - grid.position
+	var name_of := "%s%d" % ["ABCEFH"[at.x / 9], at.y / 7 + 1]
 	for line: Array in [[name_of, 1.25, 1.62], ["SECTOR", 0.17, 2.55], ["NO UNACCOMPANIED STAFF", 0.09, 0.72]]:
 		var w := Heavy.words(line[0], line[1]) if line[1] < 1.0 else Heavy.big(line[0], line[1])
 		add_child(w)
@@ -1675,7 +1694,9 @@ func _place_red_lights() -> void:
 		sight.watch(l)
 	for l: Light3D in find_children("*", "AreaLight3D", true, false): # these cost the most by far
 		sight.watch(l)
-	sight.watch_meshes([outside, beacons, ranging, door])
+	var apart: Array[Node] = [outside, beacons, door]
+	apart.append_array(rangings)
+	sight.watch_meshes(apart)
 	sight.watch_fixtures.call_deferred(blast_doors + panels + speakers + boards + batteries) # some are not finished yet
 	if outside:
 		sight.watch_beyond(outside, exit_cell)

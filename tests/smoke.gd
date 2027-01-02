@@ -378,7 +378,7 @@ func _maps() -> void:
 	var tunnel_count := 0
 	for i in 42:
 		if g:
-			g.level = i % 3
+			g.level = i % Levels.ALL.size()
 		await fresh()
 		var f := g.facility
 		sizes[f.bounds().size] = true
