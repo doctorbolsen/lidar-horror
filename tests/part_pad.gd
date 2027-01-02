@@ -182,6 +182,7 @@ static func _panels(t: Node) -> void:
 	t.check(h.at == Vector2i(1, 0) and g.player.tool == Player.Tool.FLASH, "the D-pad picks a tile, and not a tool")
 	h.kind = HackUI.Kind.TUMBLER
 	h.pull = 0.0
+	h.trace.resize(HackUI.TRACE) # as opening such a panel does
 	tap(t, JOY_BUTTON_DPAD_RIGHT)
 	t.check(h.pull > 0.0, "and nudges a dial")
 	var far: Array[float] = []

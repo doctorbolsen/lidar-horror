@@ -118,7 +118,7 @@ func _guest() -> void:
 	await wait(6.5) # a whole turn of the radar
 	match who:
 		"escape":
-			check(g.escaping, "the way out is open")
+			check(await until(func() -> bool: return g.escaping, 5.0), "the way out is open") # when the quiet ends, about now
 			g.player.global_position = g.facility.cell_pos(g.facility.exit_cell) + Vector3(0, 0, 2.5 + Tuning.WAY_OUT)
 			check(await until(func() -> bool: return g.player.escaped, 3.0), "got out")
 			check(await until(_free, 3.0), "the cradle let go")
