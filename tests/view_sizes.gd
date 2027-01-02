@@ -33,7 +33,13 @@ static func run(t: Node) -> void:
 		g.title.back()
 		g.menu_note = ""
 		g.state = Game.State.LOBBY
+		g.reach.way = Reach.Way.SHUT
+		g.reach.code = Reach.encode("44.44.44.10", 24565, Reach.Kind.HOST)
+		g.choose_mode(Game.Mode.CONTRACTED)
 		await snap.call(s + "lobby")
+		g.choose_mode(Game.Mode.ESCAPE)
+		g.reach.way = Reach.Way.NONE
+		g.reach.code = ""
 		g.state = Game.State.MENU
 		g.options.open(OptionsUI.Page.OPTIONS)
 		await snap.call(s + "options")

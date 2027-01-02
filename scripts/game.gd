@@ -603,7 +603,7 @@ func _unhandled_input(e: InputEvent) -> void:
 	var enter: bool = e.keycode in [KEY_ENTER, KEY_KP_ENTER]
 	var back: bool = e.is_action_pressed("pause")
 	match state:
-		State.MENU:
+		State.MENU when not title.covered(): # the lobby and the briefing see to their own keys
 			if e.keycode == KEY_H:
 				host_game()
 			elif e.keycode == KEY_J:
@@ -612,22 +612,6 @@ func _unhandled_input(e: InputEvent) -> void:
 			if (enter or back or e.keycode == KEY_SPACE) and multiplayer.is_server():
 				get_viewport().set_input_as_handled()
 				_skip_opening.rpc()
-		State.LOBBY:
-			var guest := not multiplayer.is_server() or reach.way == Reach.Way.NONE
-			if enter and not guest:
-				start()
-			elif back:
-				to_menu()
-			elif not guest and not address.visible and MenuRows.way(e).x != 0:
-				MenuRows.tick(self)
-				choose_level(level + MenuRows.way(e).x)
-			elif e.keycode == KEY_C and reach.code:
-				DisplayServer.clipboard_set(reach.code)
-				menu_note = "Copied"
-			elif e.keycode == KEY_R and not guest and reach.way in [Reach.Way.OPEN, Reach.Way.KNOCK, Reach.Way.SHUT]:
-				menu_note = ""
-				ask_address()
-				get_viewport().set_input_as_handled()
 		State.PLAY:
 			if back and not player.busy:
 				set_paused(not paused)

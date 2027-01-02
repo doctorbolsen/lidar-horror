@@ -9,7 +9,7 @@ static func run(t: Node) -> void:
 	await t.wait(2.5)
 	g.title.open(Title.Sheet.LEVEL)
 	await t.snap("g_best")
-	g.title.back()
+	g.title.sheet = Title.Sheet.MAIN
 	g.options.open(OptionsUI.Page.OPTIONS)
 	await t.snap("g_options")
 	g.options._go(OptionsUI.Page.GRAPHICS)

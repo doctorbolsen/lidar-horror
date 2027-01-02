@@ -85,10 +85,15 @@ static func run(t: Node) -> void:
 	# How hard
 	g.title.choice = 0
 	t.press(KEY_ENTER)
-	t.check(g.title.sheet == Title.Sheet.LEVEL and g.title.choice == Levels.MEDIUM and g.state == Game.State.MENU, "PLAY asks how hard, and suggests the last one")
+	t.check(g.title.sheet == Title.Sheet.MODE and g.title.items()[g.title.choice] == "ESCAPE" and g.state == Game.State.MENU, "PLAY asks which way, and suggests the last one")
+	t.press(KEY_ENTER)
+	t.check(g.title.sheet == Title.Sheet.LEVEL and g.title.choice == Levels.MEDIUM and g.state == Game.State.MENU, "then how hard, and suggests the last one")
 	t.press(KEY_ESCAPE)
-	t.check(g.title.sheet == Title.Sheet.MAIN and g.title.choice == 0 and g.state == Game.State.MENU, "Esc takes that back")
+	t.check(g.title.sheet == Title.Sheet.MODE and g.state == Game.State.MENU, "Esc takes that back")
+	t.press(KEY_ESCAPE)
+	t.check(g.title.sheet == Title.Sheet.MAIN and g.title.choice == 0 and g.state == Game.State.MENU, "and once more")
 	for want: int in [Levels.HARD, Levels.EASY, Levels.MEDIUM]:
+		t.press(KEY_ENTER)
 		t.press(KEY_ENTER)
 		while g.title.choice != want:
 			t.press(KEY_DOWN)

@@ -3,10 +3,17 @@ extends Control
 ## The title screen: the way out, seen from the side you are trying to reach.
 
 const TITLE_SIZE := Vector2(1000, 170)
-## What is on the plates. Three of the first ones open a sheet of their own.
-enum Sheet { MAIN, LEVEL, TUTORIAL, CO_OP }
-const ITEMS := ["PLAY", "TUTORIAL", "CO-OP", "ACHIEVEMENTS", "OPTIONS", "CONTROLS", "QUIT"]
-const NOTES := ["One person", "Induction", "Up to eight, anywhere", "Your record", "", "", ""]
+## What is on the plates. Three of the first ones open a sheet of their own, and PLAY goes on
+## from MODE to LEVEL, and from there to WANTS or CUSTOM if there is anything left to choose.
+enum Sheet { MAIN, LEVEL, TUTORIAL, CO_OP, MODE, WANTS, CUSTOM }
+const ITEMS := ["PLAY", "TUTORIAL", "CO-OP", "ACHIEVEMENTS", "CUSTOMISE", "OPTIONS", "CONTROLS", "QUIT"]
+const NOTES := ["One person", "Induction", "Up to eight, anywhere", "Your record", "Who you are", "", "", ""]
+const MODES := ["ESCAPE", "CONTRACTED", "PRACTICE"] ## as in Game.Mode
+const MODE_NOTES := ["Just get out", "Get out with more", "Nothing counts"]
+const WANTS := ["VALUABLES", "CONTRACTS", "CHALLENGES"] ## as in Game.WANTS, and in that order
+const WANT_NOTES := ["Something to steal", "A job to pick", "A rule to keep"]
+const START := "START"
+const CHANGE := "CHANGE" ## the custom building
 const LESSONS := ["BASIC", "ADVANCED"]
 const LESSON_NOTES := ["Start here", "The rest of the site"]
 const WAYS := ["HOST", "JOIN"]
@@ -23,7 +30,7 @@ var guest: EntityBody ## something on the roof
 var music: AudioStreamPlayer
 var letters := ColorRect.new()
 var choice := 0
-var sheet := Sheet.MAIN ## LEVEL once PLAY was chosen: now for how hard. And so on
+var sheet := Sheet.MAIN
 var _last := 0 ## the plate that led to the latest run
 var age := 0.0
 var _mouse := Vector2.ZERO
@@ -64,7 +71,7 @@ func _ready() -> void:
 
 ## Called every frame, and whenever the state changes.
 func sync() -> void:
-	var want := game.state in [Game.State.MENU, Game.State.LOBBY]
+	var want := game.state in [Game.State.MENU, Game.State.LOBBY, Game.State.BRIEF]
 	visible = want
 	if want == (backdrop != null):
 		return
@@ -144,7 +151,10 @@ func _row(i: int) -> Rect2:
 ## What the rows say at the moment, and what is on the tape beside them.
 func items() -> Array:
 	match sheet:
-		Sheet.LEVEL: return Levels.NAMES + [BACK]
+		Sheet.MODE: return MODES + [BACK]
+		Sheet.LEVEL: return Levels.NAMES + [Levels.name_of(Levels.CUSTOM), BACK]
+		Sheet.WANTS: return WANTS + ([CHANGE] if game.level == Levels.CUSTOM else []) + [START, BACK]
+		Sheet.CUSTOM: return [START, CHANGE, BACK]
 		Sheet.TUTORIAL: return LESSONS + [BACK]
 		Sheet.CO_OP: return WAYS + [BACK]
 	return ITEMS
@@ -154,18 +164,35 @@ func notes() -> Array:
 		Sheet.MAIN: return NOTES
 		Sheet.TUTORIAL: return LESSON_NOTES + [""]
 		Sheet.CO_OP: return WAY_NOTES + [""]
-	return range(Levels.NOTES.size()).map(func(i: int) -> String:
-		var best := Settings.best_time(i, false)
-		return Levels.NOTES[i] + ("     best " + Levels.clock(best) if best > 0.0 else "")) + [""]
+		Sheet.MODE: return MODE_NOTES + [""]
+		Sheet.WANTS: return WANT_NOTES + (["Your building"] if game.level == Levels.CUSTOM else []) + ["", ""]
+		Sheet.CUSTOM: return ["", "Your building", ""]
+	return range(Levels.CUSTOM + 1).map(func(i: int) -> String:
+		var best := best_of(game, i, false)
+		return Levels.note_of(i) + ("     best " + Levels.clock(best) if best > 0.0 else "")) + [""]
+
+## The best time to show beside a level; 0 if there is none, or if it would not count.
+static func best_of(g: Game, level: int, together: bool) -> float:
+	return 0.0 if g.mode == Game.Mode.PRACTICE or level >= Levels.ALL.size() else Settings.best_time(level, together)
 
 func open(which: Sheet) -> void:
 	sheet = which
 	game.menu_note = "" # old news by now
-	choice = Settings.level if which == Sheet.LEVEL else 0
+	match which:
+		Sheet.MODE: choice = Settings.mode
+		Sheet.LEVEL: choice = Settings.level
+		Sheet.WANTS, Sheet.CUSTOM: choice = items().find(START) # what was asked for last time will often do
+		_: choice = 0
 
 ## To the plate that opened this sheet.
 func back() -> void:
-	var from := {Sheet.LEVEL: "PLAY", Sheet.TUTORIAL: "TUTORIAL", Sheet.CO_OP: "CO-OP"}
+	if sheet in [Sheet.WANTS, Sheet.CUSTOM]:
+		open(Sheet.LEVEL)
+		return
+	if sheet == Sheet.LEVEL:
+		open(Sheet.MODE)
+		return
+	var from := {Sheet.MODE: "PLAY", Sheet.TUTORIAL: "TUTORIAL", Sheet.CO_OP: "CO-OP"}
 	choice = maxi(0, ITEMS.find(from.get(sheet, "PLAY")))
 	sheet = Sheet.MAIN
 
@@ -204,16 +231,38 @@ func _unhandled_input(e: InputEvent) -> void:
 	elif MenuRows.way(e).y != 0:
 		get_viewport().set_input_as_handled()
 		_move_to(choice + MenuRows.way(e).y)
+	elif MenuRows.way(e).x != 0 and _switch(choice):
+		get_viewport().set_input_as_handled()
+		if game.wants[_switch(choice)] != (MenuRows.way(e).x > 0):
+			flip(_switch(choice))
+
+## Which of the optional objectives this plate switches; "" if it is no switch.
+func _switch(i: int) -> String:
+	return Game.WANTS.keys()[i] if sheet == Sheet.WANTS and i < WANTS.size() else ""
+
+func flip(id: String) -> void:
+	MenuRows.tick(self, "key")
+	var to := game.wants.duplicate()
+	to[id] = not to[id]
+	game.choose_wants(to)
 
 func choose() -> void:
+	if _switch(choice):
+		flip(_switch(choice))
+		return
 	MenuRows.tick(self, "key")
-	if sheet == Sheet.LEVEL and choice < Levels.NAMES.size():
-		game.choose_level(choice)
-		game.start()
+	if sheet == Sheet.MODE and choice < MODES.size():
+		game.choose_mode(choice)
+		open(Sheet.LEVEL)
+		return
+	if sheet == Sheet.LEVEL and choice <= Levels.CUSTOM:
+		_build(choice)
 		return
 	match items()[choice]:
 		BACK: back()
-		"PLAY": open(Sheet.LEVEL)
+		START: game.start()
+		CHANGE: game.custom_ui.open()
+		"PLAY": open(Sheet.MODE)
 		"TUTORIAL": open(Sheet.TUTORIAL)
 		"CO-OP": open(Sheet.CO_OP)
 		"BASIC": game.start_tutorial()
@@ -221,9 +270,22 @@ func choose() -> void:
 		"HOST": game.host_game()
 		"JOIN": game.ask_address()
 		"ACHIEVEMENTS": game.feats.open()
+		"CUSTOMISE": game.customise.open()
 		"OPTIONS": game.options.open(OptionsUI.Page.OPTIONS)
 		"CONTROLS": game.options.open(OptionsUI.Page.CONTROLS)
 		"QUIT": get_tree().quit()
+
+## How hard it is has been chosen: begin, unless there is more to ask.
+func _build(how_hard: int) -> void:
+	game.choose_level(how_hard)
+	if game.mode == Game.Mode.CONTRACTED:
+		open(Sheet.WANTS)
+	elif how_hard == Levels.CUSTOM:
+		open(Sheet.CUSTOM)
+	else:
+		game.start()
+	if how_hard == Levels.CUSTOM:
+		game.custom_ui.open()
 
 func _keys() -> String:
 	if game.address.visible and Pad.active:
@@ -238,7 +300,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, clampf(1.0 - age / 1.8, 0.0, 1.0)))
 	letters.visible = game.state == Game.State.MENU and not covered()
 	if game.state != Game.State.MENU:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.6)) # the lobby is drawn over this
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.6)) # the lobby, or the briefing, is drawn over this
 		return
 	if covered():
 		return
@@ -252,6 +314,8 @@ func _draw() -> void:
 			var r := _row(i)
 			r.position.y -= 10.0 * (1.0 - minf(1.0, drop))
 			MenuRows.row(self, r, items()[i], i == choice, "" if game.address.visible else notes()[i], -1.0, 21)
+			if _switch(i):
+				MenuRows.switch(self, r, game.wants[_switch(i)], i == choice)
 	MenuRows.words(self, Vector2(left, size.y - Style.MARGIN - 4), _keys(), Style.SMALL, MenuRows.PALE)
 	draw_string(Style.DIAL, Vector2(size.x - Style.MARGIN - 200, size.y - Style.MARGIN - 4), "v" + Reach.VERSION, HORIZONTAL_ALIGNMENT_RIGHT, 200, Style.SMALL, MenuRows.PALE)
 	if game.menu_note != "":
