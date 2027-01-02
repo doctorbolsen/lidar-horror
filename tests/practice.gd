@@ -4,7 +4,7 @@ extends Node
 ##   godot --headless --path . res://tests/practice.tscn -- guest
 ## The guest is caught with F1 on and walks away, is not noticed with F3 on, cannot drown,
 ## and can turn nothing on. It has a port of its own.
-const PORT := 24597
+const PORT := 24603
 var g := Game.new()
 var failures := 0
 var who := OS.get_cmdline_user_args()[0]

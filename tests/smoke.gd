@@ -1299,7 +1299,8 @@ func _story() -> void:
 	for i in Title.ITEMS.find("CONTROLS"):
 		press(KEY_W)
 	check(g.options.page == OptionsUI.Page.NONE and g.title.choice == 0, "and back up to PLAY")
-	press(KEY_ENTER) # PLAY, and then how hard
+	press(KEY_ENTER) # PLAY, then how, and then how hard
+	press(KEY_ENTER)
 	press(KEY_ENTER)
 	check(g.state == Game.State.INTRO and g.title.backdrop == null, "Enter starts the opening scene")
 	var f := g.facility

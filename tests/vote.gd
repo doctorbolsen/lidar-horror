@@ -3,7 +3,7 @@ extends Node
 ##   godot --headless --path . res://tests/vote.tscn -- host
 ##   godot --headless --path . res://tests/vote.tscn -- guest
 ##   godot --headless --path . res://tests/vote.tscn -- quitter
-const PORT := 24601
+const PORT := 24602
 const FakeJob := preload("res://tests/fake_job.gd")
 var g := Game.new()
 var fake: FakeJob = FakeJob.into(g)
