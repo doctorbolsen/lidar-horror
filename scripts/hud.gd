@@ -203,10 +203,10 @@ func _draw_spectator() -> void:
 	if who == null: # somebody is always being watched, but for the first moment
 		return
 	var caught := not who.alive or who.escaped
-	var tag := "PLAYER %d" % who.number
+	var tag := game.profiles.name_of(who.peer_id).to_upper()
 	if caught:
 		tag += "  OUT" if who.escaped else "  DOWN"
-	_stamp(tag, 46.0, 24, Style.BLOOD.lightened(0.15) if caught and not who.escaped else Style.BONE)
+	_stamp(tag, 46.0, 24, Style.BLOOD.lightened(0.15) if caught and not who.escaped else game.profiles.colour_of(who.peer_id))
 	if game.in_tank == game.player.peer_id:
 		_growing()
 	else:
@@ -296,15 +296,17 @@ func _marker(world_pos: Vector3, col: Color, label: String) -> void:
 	var cam := game.player.cam
 	if cam.is_position_behind(world_pos):
 		return
-	var s := cam.unproject_position(world_pos)
-	# A bracketed fix with a scored label, like something stamped on the glass
+	fix(self, cam.unproject_position(world_pos), col, label)
+
+## A bracketed fix with a scored label, like something stamped on the glass.
+static func fix(on: CanvasItem, s: Vector2, col: Color, label: String) -> void:
 	var k := 7.0
 	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 		var arms := PackedVector2Array([s + Vector2(corner.x * k, corner.y * 2.5), s + corner * k, s + Vector2(corner.x * 2.5, corner.y * k)])
-		draw_polyline(arms, Color(0, 0, 0, col.a), 4.0)
-		draw_polyline(arms, col, 1.5)
-	draw_rect(Rect2(s - Vector2.ONE * 2.5, Vector2.ONE * 5), Color(0, 0, 0, col.a))
-	draw_rect(Rect2(s - Vector2.ONE * 1.5, Vector2.ONE * 3), col)
+		on.draw_polyline(arms, Color(0, 0, 0, col.a), 4.0)
+		on.draw_polyline(arms, col, 1.5)
+	on.draw_rect(Rect2(s - Vector2.ONE * 2.5, Vector2.ONE * 5), Color(0, 0, 0, col.a))
+	on.draw_rect(Rect2(s - Vector2.ONE * 1.5, Vector2.ONE * 3), col)
 	label = label.strip_edges().to_upper()
-	draw_string_outline(Style.DIAL, s + Vector2(13, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 6, Color(0, 0, 0, col.a))
-	draw_string(Style.DIAL, s + Vector2(13, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+	on.draw_string_outline(Style.DIAL, s + Vector2(13, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 6, Color(0, 0, 0, col.a))
+	on.draw_string(Style.DIAL, s + Vector2(13, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)

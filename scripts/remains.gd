@@ -38,7 +38,7 @@ func prompt() -> String:
 	var p := game.player
 	if p == null or not p.alive or p.escaped or game.carried.has(p.peer_id) or not can_go():
 		return ""
-	return "[%s] TAKE REMAINS" % Settings.key("interact")
+	return "[%s] TAKE REMAINS, %s" % [Settings.key("interact"), game.profiles.name_of(id)]
 
 func interact(g: Game) -> void:
 	g.request_remains(id)
