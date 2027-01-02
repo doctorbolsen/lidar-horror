@@ -162,7 +162,7 @@ static func verdict(on: Control, game: Game, y: float, since: float) -> void:
 		var x := on.size.x / 2 + (i - (all.size() - 1) / 2.0) * apart
 		star(on, Vector2(x, y), 21.0 * (1.0 + 0.5 * (1.0 - soft) * (1.0 - soft)), _kindly(all[i].state), soft)
 		var text: String = all[i].text
-		var col := Color(Color(0.80, 0.80, 0.76) if all[i].state == Job.State.DONE else Color(0.56, 0.56, 0.53), soft)
+		var col := Color(Color(0.80, 0.80, 0.76) if all[i].state == Job.State.DONE else Color(0.70, 0.70, 0.66), soft)
 		var at := Vector2(x - apart / 2 + 8, y + 43)
 		on.draw_multiline_string_outline(Style.BODY, at, text, HORIZONTAL_ALIGNMENT_CENTER, apart - 16, 15, 2, 7, Color(0, 0, 0, soft * 0.8))
 		on.draw_multiline_string(Style.BODY, at, text, HORIZONTAL_ALIGNMENT_CENTER, apart - 16, 15, 2, col)

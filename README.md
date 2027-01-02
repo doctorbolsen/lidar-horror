@@ -22,7 +22,7 @@ much. Below the three presets are the separate settings, and the frame rate is i
 corner. A computer without a graphics card of its own begins on LOW.
 
 Your best time for each difficulty is kept too, with one of its own for co-op. It counts
-if you get out yourself and never used god mode in that run.
+if you get out yourself, except in practice and in a CUSTOM building.
 
 **Warning:** this game has flashing red lights, which may cause seizures in people with
 photosensitive epilepsy, and sudden loud noises, jumpscares and blood. Red lights pulse in
@@ -70,10 +70,51 @@ dots but a nearly empty lidar, and the entity does not notice them for six secon
 whoever carries the remains is caught, leaves or gets out, the remains stay behind. The
 run still ends when nobody is left alive inside, even with somebody in the tank.
 
-## Difficulty
+The lobby lists who is in it, by name. CUSTOMISE on the title sets yours (up to 16 letters), its colour, and
+the trail you leave on the map at the end. Teammates see name and colour on the pinger, in messages and on that
+map. Whoever chooses no colour gets one by their number.
 
-PLAY asks where to, which is how hard it will be. In co-op the host chooses in the lobby, with the arrow
-keys or the mouse. The game remembers the last one.
+## Three ways to play
+
+PLAY asks how, and then how hard. In co-op the host chooses both in the lobby, with the arrow keys or the
+mouse. The game remembers the last choice.
+
+- **ESCAPE**: get out. Nothing else is asked of you.
+- **CONTRACTED**: get out, and earn up to three stars on the way. Hold Tab (View on a controller) to see how it is going.
+- **PRACTICE**: try things out, with the function keys. No achievements and no best times.
+
+### Contracted
+
+Each of the three can be switched off before the run. Getting out without stars is still getting out, and best
+times and achievements count.
+
+- **Valuables**: bring out any few of those lying about, or one in particular. Each has a kind of room where it
+  belongs. Your lidar shows them in amber; take them with E. Whoever is caught drops theirs on the spot. What you
+  bring out has something to say at the end.
+- **A contract**: something to do in there, such as scanning most of a room, hacking every panel, having the entity
+  smash some, scanning the entity itself, or crawling from one hatch to another. You choose one of three. In co-op
+  everybody votes: the count comes when all have voted, or 30 seconds after the first vote, and chance settles a tie.
+- **A challenge**: something nobody on the team may do, drawn at random: use the tunnels, the bypass board or an
+  office board, let a tool freeze, fail a hack, lose anybody, and so on. It never rules out the contract or the valuables.
+
+### Practice
+
+| Key | What it switches |
+| --- | --- |
+| F1 | You cannot be killed: being caught plays the scene and lets you go |
+| F2 | Lights, for your eyes only |
+| F3 | The entity does not notice you |
+| F4 | Where the entity is, and what it is doing |
+| F5 | Where the panels are |
+| F6 | Tools stay charged |
+| F7 | Sprint twice as fast, without tiring |
+| F8 | Every place worth finding |
+| F9 | Panels give in at once |
+| F10 | Folds the list away |
+
+They are in the pause menu too. In co-op the host's switches count for everybody.
+
+## Difficulty
 
 | | OUTPOST (easy) | STATION (normal) | FACILITY (hard) | COMPLEX (unfair) |
 | --- | --- | --- | --- | --- |
@@ -87,6 +128,11 @@ keys or the mouse. The game remembers the last one.
 | The entity | hears and reaches less, warns you longer, can always be outrun, never breaks doors down | as described below | searches the rooms one after another, more often in the part of the building where somebody is, keeps passing the panels, and hears and reaches further | the same, but sharper, sooner and faster, above all through the tunnels; it warns you a little less |
 
 Everything that differs is in `scripts/levels.gd`.
+
+**CUSTOM** is a building of your own: its size, how many panels, offices, coolant bays, lidar and acoustic rooms, how
+far the tunnels reach, how aggressive and how cunning the entity is, when the sprinklers come on, and how many batteries,
+speakers and blast doors there are. Start from any of the four, and change what you like. A small building
+has room for less. No achievements or best times there.
 
 ## The controls
 
@@ -106,6 +152,7 @@ These are the keys to begin with; the CONTROLS page changes them.
 | R | Crank the lidar or the bypass board (noisy) |
 | F | Hold to beat the ice off a frozen tool (loud) |
 | Mouse wheel | Width of the lidar beam |
+| Tab | Hold: the objectives of a contracted run |
 
 ### With a controller
 
@@ -124,7 +171,7 @@ CONTROLS page changes the buttons too, if a controller opened it.
 | D-pad left, right | Lidar, radar |
 | Y | Emergency bypass board |
 | Right stick, pressed | Tracker |
-| View | Pinger |
+| View | Pinger; hold: the objectives of a contracted run |
 | RB | Next tool |
 | X | Hold to beat the ice off a frozen tool |
 | D-pad up, down | Width of the lidar beam |
@@ -342,18 +389,17 @@ entity smashed are dark.
 ## Achievements
 
 There are 22. ACHIEVEMENTS on the title lists them, with what to do for each, and a small note comes up in the
-corner when you earn one. They are kept on your own computer, in co-op too. Runs with god mode do not
+corner when you earn one. They are kept on your own computer, in co-op too. Practice and CUSTOM do not
 count, and the tutorials count only towards "Lidar Certified!".
-
-## Testing cheats (solo, or as the host)
-
-F1 turns god mode on: gear never runs out, and being caught plays the whole
-scene but lets you go. With it on, F2 lights the building (for you only) and F3
-stops the entity from noticing you. F1 again turns everything off.
 
 ## Where things are
 
-- `scripts/levels.gd`: the four difficulties
+- `scripts/levels.gd`: the four difficulties; `scripts/custom_rules.gd`, `scripts/custom_ui.gd`: a building of your own
+- `scripts/job.gd`, `scripts/job_ui.gd`: contracts and challenges, how they are judged, and the stars
+- `scripts/loot.gd`, `scripts/valuable.gd`, `scripts/loot_icons.gd`: the valuables
+- `scripts/brief.gd`, `scripts/lobby.gd`: the briefing with its vote, and the co-op lobby
+- `scripts/practice.gd`, `scripts/practice_hud.gd`, `scripts/practice_page.gd`: the function keys in practice
+- `scripts/profiles.gd`, `scripts/customise_ui.gd`: names, colours and trails, and what unlocks them; `shaders/trail_effects.gdshaderinc`: what trails look like
 - `scripts/tuning.gd`: every other balance number (speeds, noise radii, chances, timers)
 - `scripts/game.gd`: menus, networking, winning and losing
 - `scripts/title.gd`, `scripts/intro.gd`: the title screen and the opening scene
@@ -413,7 +459,7 @@ stops the entity from noticing you. F1 again turns everything off.
 
 ## Checks
 
-`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session, a full game of eight with a ninth at the door, one that players drop out of, one where somebody is caught and grown again, one where somebody drowns and one about the achievements.
+`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session, a full game of eight with a ninth at the door, one that players drop out of, one where somebody is caught and grown again, one where somebody drowns, and one each about the achievements, names, votes, contracts, valuables and practice.
 A finished build can be tried with `Detection.x86_64 -- --start`, which skips the menu.
 Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.

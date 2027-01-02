@@ -14,10 +14,10 @@ extends Node
 const ITEMS := {
 	"documents": {name = "classified documents", home = Facility.Kind.LOBBY, lore = "Every line is blacked out but one: do not answer it."},
 	"blood": {name = "entity's blood work", home = Facility.Kind.CLONING, lore = "Nine tries at a second one. The labels all end in the same word: no."},
-	"blueprints": {name = "lidar blueprints", home = Facility.Kind.RANGING, rules = ["rangings", "ranging", "lidar_rooms", "lidars", "tests"], lore = "The cradle is drawn twice. The second hand added a switch."},
+	"blueprints": {name = "lidar blueprints", home = Facility.Kind.RANGING, rules = ["measured", "tests"], lore = "The cradle is drawn twice. The second hand added a switch."},
 	"interface": {name = "experimental lidar interface", home = Facility.Kind.CONTAINMENT, lore = "Made to give it eyes. The needles go on the inside."},
-	"coolant": {name = "experimental coolant", home = Facility.Kind.COOLANT, rules = ["bays", "coolant", "coolants", "bay"], lore = "One breath, and the occupant goes quiet. So would you."},
-	"tapes": {name = "audio tapes", home = Facility.Kind.ANECHOIC, rules = ["anechoics", "anechoic", "acoustics", "acoustic", "echo_rooms", "tests"], lore = "Six hours of an empty room. Near the end, it is not."},
+	"coolant": {name = "experimental coolant", home = Facility.Kind.COOLANT, rules = ["bays"], lore = "One breath, and the occupant goes quiet. So would you."},
+	"tapes": {name = "audio tapes", home = Facility.Kind.ANECHOIC, rules = ["silent", "tests"], lore = "Six hours of an empty room. Near the end, it is not."},
 	"usb": {name = "USB key", home = Facility.Kind.SECURITY, rules = ["offices"], lore = "One folder, named DO NOT OPEN. Opened 41 times."},
 	"pda": {name = "broken PDA", home = -1, rules = ["hatches"], lore = "One note, never sent: it learns too fast, I have seen to the cradle."},
 	"drive": {name = "server drive", home = Facility.Kind.SERVERS, maybe = true, lore = "A map of every room it has been in. It has been in all of them."},

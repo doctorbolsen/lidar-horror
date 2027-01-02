@@ -122,12 +122,10 @@ static func challenges_for(rules: Dictionary, people: int) -> Array[Dictionary]:
 ## Kinds of rooms that will be there for certain -> how many of them, or 2 for more than one.
 ## A building that turns out otherwise is put right in fit().
 static func sure_rooms(rules: Dictionary) -> Dictionary:
-	var out := {Facility.Kind.CONTAINMENT: 1, Facility.Kind.OBSERVATION: 1, Facility.Kind.CLONING: 1, Facility.Kind.COOLANT: 1, Facility.Kind.LOBBY: 2}
-	if rules.offices > 0:
-		out[Facility.Kind.SECURITY] = rules.offices
-	if rules.tests > 0:
-		out[Facility.Kind.ANECHOIC] = rules.tests
-		out[Facility.Kind.RANGING] = rules.tests
+	var out := {Facility.Kind.CONTAINMENT: 1, Facility.Kind.OBSERVATION: 1, Facility.Kind.CLONING: 1, Facility.Kind.LOBBY: 2}
+	for kind: Facility.Kind in [Facility.Kind.SECURITY, Facility.Kind.COOLANT, Facility.Kind.ANECHOIC, Facility.Kind.RANGING]:
+		if Levels.many(rules, kind) > 0:
+			out[kind] = Levels.many(rules, kind)
 	return out
 
 ## Panels with a speaker beside them. The others the entity leaves alone: see Facility._populate.

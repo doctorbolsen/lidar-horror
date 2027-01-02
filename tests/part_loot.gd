@@ -343,7 +343,10 @@ static func _dots(t) -> void:
 	data = sent.packet()
 	var got := RunLog.new()
 	var dots := got.take(2, data, 1.0)
-	t.check(dots.size() == 21 and got.amber.size() == 20 and not got.amber.has(dots[20]), "a teammate's are amber for whoever watches them")
+	var places := {} # two of them may be rounded to the same one
+	for p in dots.slice(0, 20):
+		places[p] = true
+	t.check(dots.size() == 21 and got.amber.size() == places.size() and places.size() > 15 and got.amber.has_all(places.keys()) and not got.amber.has(dots[20]), "a teammate's are amber for whoever watches them")
 	# A screen full of them
 	var white := _white(l)
 	l.load_dots(l.kept())
