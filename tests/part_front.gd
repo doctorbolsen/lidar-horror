@@ -83,7 +83,8 @@ static func _briefing(t: Node, g: Game, fake: FakeJob) -> void:
 	var b := g.brief
 	_pick(t, "START")
 	await t.frames(2)
-	t.check(g.state == Game.State.BRIEF and b.visible and g.title.backdrop != null and Pad.mode() == Pad.Mode.MENU, "the briefing")
+	t.check(g.state == Game.State.BRIEF and b.visible and g.title.backdrop != null and Pad.mode() == Pad.Mode.MENU, "the contracts")
+	t.check(b.offers == FakeJob.OFFERS and fake.got.is_empty() and g.job.goals.is_empty(), "and nothing else is said")
 	t.press(KEY_LEFT)
 	t.check(b.choice == 2, "round to the last card")
 	t.press(KEY_ESCAPE)
@@ -99,7 +100,7 @@ static func _briefing(t: Node, g: Game, fake: FakeJob) -> void:
 	await t.frames(5)
 	t.press(KEY_ENTER)
 	await t.frames(5)
-	t.check(g.state == Game.State.BRIEF and g.world == null and g.player == null and not g._opening and g.recap.clock < 0.0, "Again: a briefing, the old world is gone, and no opening")
+	t.check(g.state == Game.State.BRIEF and g.world == null and g.player == null and not g._opening and g.recap.clock < 0.0, "Again: other contracts, the old world is gone, and no opening")
 	await Mouse.point(t, b.card_at(2).get_center())
 	t.check(b.choice == 2, "pointing at a card")
 	Mouse.click(t)
@@ -119,25 +120,22 @@ static func _briefing(t: Node, g: Game, fake: FakeJob) -> void:
 	t.press(KEY_F5)
 	g.choose_wants({valuables = true, contract = false, challenge = false})
 	g.start()
-	await t.frames(2)
-	await Mouse.point(t, b.start_plate().get_center())
-	Mouse.click(t)
-	t.check(g.state == Game.State.PLAY and fake.got.contract.is_empty() and fake.got.valuables.id == "fake_loot", "without contracts there is only START")
+	t.check(g.state == Game.State.PLAY and not b.visible and fake.got.contract.is_empty() and fake.got.valuables.id == "fake_loot", "without contracts the run begins straight away")
 	g.choose_wants({valuables = false, contract = false, challenge = false})
 	g.start()
-	t.check(g.state == Game.State.PLAY, "with nothing asked for there is no briefing")
+	t.check(g.state == Game.State.PLAY, "so it does with nothing asked for")
 	g.choose_wants({valuables = false, contract = true, challenge = false})
 	fake.offers = []
 	g.start()
-	t.check(g.state == Game.State.PLAY, "nor if nothing came of it")
+	t.check(g.state == Game.State.PLAY, "and if nothing came of it")
 	fake.offers = FakeJob.OFFERS
 	g.to_menu()
 	# Everything on it stays on it
-	b.drawn = Brief.checked({valuables = {id = "a"}, challenge = {id = "b"}, offers = FakeJob.OFFERS})
+	b.offers = Brief.checked(FakeJob.OFFERS)
 	var kept := b.size
 	b.size = Vector2(1280, 720)
 	var box := b._box().grow(-Style.PAD + 1.0)
-	t.check(Rect2(Vector2.ZERO, b.size).encloses(b._box().grow_individual(0, 0, 0, Brief.NAMES / 2)) and [b._asked_at(0), b._asked_at(1), b.card_at(0), b.card_at(2)].all(func(r: Rect2) -> bool: return box.encloses(r)), "it fits at 1280 x 720, names and all")
+	t.check(Rect2(Vector2.ZERO, b.size).encloses(b._box().grow_individual(0, 0, 0, Brief.NAMES / 2)) and [b.card_at(0), b.card_at(2)].all(func(r: Rect2) -> bool: return box.encloses(r)), "it fits at 1280 x 720, names and all")
 	b.size = kept
 	b.close()
 
@@ -215,5 +213,4 @@ static func _counting(t: Node) -> void:
 		got[Brief.count({}, 3)] = true
 	t.check(got.size() == 3, "without votes it is any of them")
 	t.check(Brief.count({1: 1, 2: 1, 3: 0}, 3) == 1, "and otherwise the most votes")
-	var odd := Brief.checked({valuables = 4, offers = [1, {}, {id = "x"}, {id = "y"}, {id = "z"}]})
-	t.check(odd.valuables.is_empty() and odd.challenge.is_empty() and odd.offers == [{id = "x"}], "nonsense over the network is dropped")
+	t.check(Brief.checked([1, {}, {id = "x"}, "no", {id = "y"}, {id = "z"}, {id = "q"}]) == [{id = "x"}, {id = "y"}, {id = "z"}] and Brief.checked(4) == [] and Brief.checked(null) == [], "nonsense over the network is dropped")

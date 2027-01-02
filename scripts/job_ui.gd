@@ -1,123 +1,178 @@
 class_name JobUI
 extends Control
 ## The objectives of a CONTRACTED run on the screen: a small plate with a star for each. It
-## is there at the start, for a moment when something changes, and for as long as you hold
-## the key; also beside the pause menu, and over the map at the end. Nobody hears it but you.
+## slides in as the run begins and stays, until the key for it puts it away or brings it
+## back. Away, only a star that is earned or lost slides in, for a moment. It is also beside
+## the pause menu, and over the map at the end. Nobody hears it but you.
 
-const ROW := 27.0
-const IN := 16.0
-const STRIP := 34.0 ## the lamps for the panels are above it: see Gauges
-const PX := 16
-const STAR := 8.5
-const AT_FIRST := 9.0 ## seconds
-const NEWS := 3.5
+const ROW := 21.0
+const IN := 11.0
+const STRIP := 22.0 + Style.GAP ## the lamps for the panels are above it: see Gauges
+const PX := 14
+const STAR := 6.5
+const CAP_PX := 10
+const NEWS := 4.0 ## seconds
+const SLIDE := 0.25
+const WAITS := 0.5 ## before it comes in at the start, so that it is seen to
 const BRASS := Color(0.78, 0.62, 0.26)
-const MAP_STEP := 10 ## percent: the building is mapped bit by bit all the time, and not every bit is news
 
 var game: Game
-var first := 0.0 ## seconds left of showing all of it at the start
-var news := {} ## kind -> seconds left of showing that line
-var _was := {} ## kind -> [state, progress]
+var away := false ## put away with the key
+var news := {} ## kind -> seconds left of showing that line, while the rest is away
+var _was := {} ## kind -> its state
 var _run := 0
+var _wait := 0.0
 var _in := 0.0 ## 1 when it is all there
+var _kinds: Array = [] ## the lines on the plate, which it keeps until it is out of sight
+var _sheet := Control.new() ## painted only when something on it changes: it is there all the time
+var _painted := 0
 
 func _ready() -> void:
 	visible = false
+	_sheet.mouse_filter = MOUSE_FILTER_IGNORE
+	_sheet.draw.connect(_paint)
+	add_child(_sheet)
 
-## Somebody is holding the key for it.
-static func looking() -> bool:
-	return Input.is_physical_key_pressed(KEY_TAB) or Pad.held(JOY_BUTTON_BACK)
+## The scene in front of your eyes is all there is now.
+func _gone() -> bool:
+	return game.kill_clock >= 0.0 or game.drown_clock >= 0.0 or game.wake_clock >= 0.0
 
 ## Your hands or your eyes are elsewhere, and whatever there is to say can wait.
 func _held() -> bool:
-	return game.board.visible or game.hack.visible or game.tips.holding() or game.kill_clock >= 0.0 or game.drown_clock >= 0.0 or game.wake_clock >= 0.0
+	return game.board.visible or game.hack.visible or game.tips.holding() or _gone()
+
+## On the other side: beside a menu, or over the map at the end.
+func _aside() -> bool:
+	return game.paused or game.state == Game.State.WON
+
+## The key for it.
+func toggle() -> void:
+	if not game.job.any() or game.state != Game.State.PLAY or game.paused or _held():
+		return
+	away = not away
+	news.clear()
+	MenuRows.tick(self)
+
+func _unhandled_input(e: InputEvent) -> void:
+	# With Shift, to sprint, it is another key to some systems; the place is the same
+	if e is InputEventKey and e.pressed and not e.echo and not e.alt_pressed and KEY_TAB in [e.physical_keycode, e.keycode] and game.state == Game.State.PLAY and game.job.any():
+		get_viewport().set_input_as_handled()
+		toggle()
 
 func _process(dt: float) -> void:
 	if not game.job.any() or game.state not in [Game.State.PLAY, Game.State.WON]:
 		visible = false
 		return
+	dt = minf(dt, 0.05) # a hitch must not swallow the slide
 	if _run != game.world.get_instance_id():
 		_run = game.world.get_instance_id()
-		first = AT_FIRST
+		away = false
+		_in = 0.0
+		_wait = WAITS
 		news.clear()
 		_was.clear()
 	if game.state == Game.State.PLAY:
 		_listen()
 		if not _held() and not game.still():
-			first = maxf(0.0, first - dt)
+			_wait = maxf(0.0, _wait - dt)
 			for kind: String in news.keys():
 				news[kind] -= dt
 				if news[kind] <= 0.0:
 					news.erase(kind)
-	var on := not lines().is_empty()
-	_in = move_toward(_in, 1.0 if on else 0.0, dt * 6.0)
-	visible = on # it goes at once: what it said is old by then
-	modulate.a = _in
-	if on:
-		queue_redraw()
+	if _aside():
+		visible = not lines().is_empty()
+	else:
+		_slide(dt)
+	if visible:
+		var r := plate()
+		_sheet.position = r.position
+		_sheet.size = r.size
+		var now := [lines() if _aside() else _listed(), r.size, _key(), _aside()].hash()
+		if now != _painted:
+			_painted = now
+			_sheet.queue_redraw()
 
-## What is new since the last frame.
+func _slide(dt: float) -> void:
+	var want := lines().map(func(l: Dictionary) -> String: return l.kind)
+	var all := want.size() == game.job.results().size()
+	if _in <= 0.0 or all and not want.is_empty():
+		_kinds = want
+	elif _kinds.size() == game.job.results().size(): # put away: one line comes only after all of it has gone
+		want = []
+	else:
+		for kind: String in want:
+			if kind not in _kinds:
+				_kinds.append(kind)
+	if _gone():
+		_in = 0.0
+	else:
+		_in = move_toward(_in, 0.0 if want.is_empty() else 1.0, dt / SLIDE)
+	visible = _in > 0.0
+
+## Which star has been earned or lost since the last frame.
 func _listen() -> void:
 	for r in game.job.results():
-		var before: Array = _was.get(r.kind, [])
-		_was[r.kind] = [r.state, r.progress]
-		if before.is_empty() or before == _was[r.kind]:
+		var before: int = _was.get(r.kind, r.state)
+		_was[r.kind] = r.state
+		if before == r.state:
 			continue
-		if before[0] != r.state:
+		if away:
 			news[r.kind] = NEWS
-			if r.state != Job.State.OPEN:
-				_sound(r.state == Job.State.DONE)
-		elif r.kind != "contract" or game.job.goals.contract.id != "map" or int(r.progress) / MAP_STEP != int(before[1]) / MAP_STEP:
-			news[r.kind] = NEWS
+		if r.state != Job.State.OPEN:
+			_sound(r.state == Job.State.DONE)
 
 func _sound(good: bool) -> void:
 	Sfx.play("relay" if good else "power_dip", -20.0)
 
-## What to show now: some of Job.results().
+## What there is to show now: some of Job.results().
 func lines() -> Array[Dictionary]:
 	var all := game.job.results()
+	var none: Array[Dictionary] = []
 	if game.state == Game.State.WON:
-		return all if game.recap.visible else ([] as Array[Dictionary])
+		return all if game.recap.visible else none
 	if game.paused:
-		return all if game.options.page == OptionsUI.Page.NONE else ([] as Array[Dictionary])
-	if game.kill_clock >= 0.0 or game.drown_clock >= 0.0 or game.wake_clock >= 0.0:
-		return []
-	if looking():
-		return all
-	if _held():
-		return []
-	return all if first > 0.0 else all.filter(func(r: Dictionary) -> bool: return news.has(r.kind))
+		return all if game.options.page == OptionsUI.Page.NONE else none
+	if _held() or _wait > 0.0:
+		return none
+	return all.filter(func(r: Dictionary) -> bool: return news.has(r.kind)) if away else all
+
+## What is on the plate, be it on its way out.
+func _listed() -> Array[Dictionary]:
+	return game.job.results().filter(func(r: Dictionary) -> bool: return r.kind in _kinds)
 
 ## On the left during a run. With a menu or the map there, on the other side.
 func plate() -> Rect2:
-	var show := lines()
+	var show := lines() if _aside() else _listed()
 	var wide := 0.0
 	for r in show:
-		wide = maxf(wide, MenuRows.width(r.text, PX) + (18.0 + MenuRows.width(r.progress, PX, Style.DIAL) if r.progress else 0.0))
-	var extent := Vector2(ceilf(wide) + IN * 2 + STAR * 2 + 12, ROW * show.size() + 17)
-	if game.paused or game.state == Game.State.WON: # under where an achievement would come in
+		wide = maxf(wide, MenuRows.width(r.text, PX) + (14.0 + MenuRows.width(r.progress, PX, Style.DIAL) if r.progress else 0.0))
+	var extent := Vector2(ceilf(wide) + IN * 2 + STAR * 2 + 9, ROW * show.size() + 11)
+	if _aside(): # under where an achievement would come in
 		return Rect2(Vector2(size.x - Style.MARGIN - extent.x, Style.MARGIN + FeatNote.TALL + 12), extent)
-	return Rect2(Vector2(Style.MARGIN, Style.MARGIN + STRIP), extent)
+	return Rect2(Vector2(Style.MARGIN - (extent.x + Style.MARGIN + 4.0) * (1.0 - smoothstep(0.0, 1.0, _in)), Style.MARGIN + STRIP), extent)
 
-func _draw() -> void:
-	var show := lines()
-	var r := plate()
-	Style.plate(self, r, 0.36, 17, false, true)
+## What the key for it is called. A controller's has another use when it is tapped.
+func _key() -> String:
+	return "Hold " + Pad.name_of(JOY_BUTTON_BACK) if Pad.active else "Tab"
+
+func _paint() -> void:
+	var show := lines() if _aside() else _listed()
+	var r := Rect2(Vector2.ZERO, _sheet.size)
+	if not _aside(): # hangs from the plate, and goes with it
+		Gauges.cap(_sheet, Vector2(IN - 3, r.end.y + 3), _key(), CAP_PX, 0.85)
+	Style.plate(_sheet, r, 0.36, 17, false, true)
 	for i in show.size():
 		var line := show[i]
-		var y := r.position.y + 8.0 + ROW * (i + 0.5)
+		var y := 5.5 + ROW * (i + 0.5)
 		var gone: bool = line.state == Job.State.FAILED
 		var late := game.state == Game.State.WON
-		star(self, Vector2(r.position.x + IN + STAR, y), STAR, _kindly(line.state) if late else line.state)
-		var at := Vector2(r.position.x + IN + STAR * 2 + 12, y + 6)
-		MenuRows.words(self, at, line.text, PX, Style.FADED if gone else Color(0.88, 0.86, 0.79))
+		star(_sheet, Vector2(IN + STAR, y), STAR, _kindly(line.state) if late else line.state)
+		var at := Vector2(IN + STAR * 2 + 9, y + 5)
+		MenuRows.words(_sheet, at, line.text, PX, Style.FADED if gone else Color(0.88, 0.86, 0.79))
 		if gone and not late:
-			draw_rect(Rect2(at.x - 3, y + 0.5, MenuRows.width(line.text, PX) + 6, 1.5), Color(MenuRows.RED, 0.85))
+			_sheet.draw_rect(Rect2(at.x - 3, y, MenuRows.width(line.text, PX) + 6, 1.5), Color(MenuRows.RED, 0.85))
 		if line.progress:
-			MenuRows.words(self, Vector2(r.end.x - IN - MenuRows.width(line.progress, PX, Style.DIAL), y + 6), line.progress, PX, Style.FADED if gone else MenuRows.AMBER, Style.DIAL)
-	if first > 0.0 and not game.paused and game.state == Game.State.PLAY: # how to see it again
-		var key := Pad.name_of(JOY_BUTTON_BACK) if Pad.active else "Tab"
-		Gauges.cap(self, Vector2(r.position.x + 2, r.end.y + 8), key, 12, 0.85)
+			MenuRows.words(_sheet, Vector2(r.end.x - IN - MenuRows.width(line.progress, PX, Style.DIAL), y + 5), line.progress, PX, Style.FADED if gone else MenuRows.AMBER, Style.DIAL)
 
 # --- Stars ---
 

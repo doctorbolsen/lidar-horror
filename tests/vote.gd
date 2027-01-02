@@ -38,6 +38,15 @@ func press(k: Key) -> void:
 func briefed() -> bool:
 	return g.state == Game.State.BRIEF and g.brief.visible
 
+## Everything that this computer knows of the run to come, in one text.
+func known() -> String:
+	var out := str(theirs)
+	for n: Node in [g, g.brief, g.job, g.loot]:
+		for prop in n.get_property_list():
+			if prop.usage & PROPERTY_USAGE_SCRIPT_VARIABLE:
+				out += " " + str(n.get(prop.name)) if typeof(n.get(prop.name)) in [TYPE_DICTIONARY, TYPE_ARRAY, TYPE_STRING] else ""
+	return out
+
 @rpc("authority", "call_remote", "reliable")
 func _goals_are(what: Dictionary) -> void:
 	theirs = what
@@ -71,7 +80,8 @@ func _host() -> void:
 	g.choose_level(Levels.EASY)
 	await wait(1.0)
 	press(KEY_ENTER)
-	check(briefed() and g.brief.offers().size() == 3, "Enter leads to the briefing")
+	check(briefed() and g.brief.offers.size() == 3, "Enter leads to the contracts")
+	check("fake_rule" in known() and not "fake_rule" in str(g.brief.offers), "the host keeps the challenge to itself")
 	await wait(0.8)
 	check(g.brief.votes.is_empty() and g.brief.left < 0.0, "no clock before the first vote, and nonsense is no vote")
 	press(KEY_ENTER)
@@ -92,7 +102,7 @@ func _host() -> void:
 	await wait(0.5)
 	fake.got = {}
 	press(KEY_ENTER) # Again
-	check(briefed() and g.world == null and g.players.is_empty() and g.brief.votes.is_empty(), "again: another briefing, and nothing left of the run before")
+	check(briefed() and g.world == null and g.players.is_empty() and g.brief.votes.is_empty(), "again: other contracts, and nothing left of the run before")
 	check(await until(func() -> bool: return g.brief.votes.size() == 1, 8.0), "only the guest votes")
 	g.brief.left = 0.4
 	check(await until(func() -> bool: return g.state == Game.State.PLAY, 15.0) and fake.got.contract == FakeJob.OFFERS[2], "time is up, and one vote is enough")
@@ -102,10 +112,10 @@ func _host() -> void:
 	await wait(0.5)
 	g.choose_wants({valuables = true, contract = false, challenge = false})
 	g.start()
-	check(briefed() and g.brief.offers().is_empty(), "without contracts it is only a briefing")
-	await wait(1.5)
-	press(KEY_ESCAPE)
-	check(g.state == Game.State.MENU and not g.brief.visible, "Esc leaves")
+	check(g.state == Game.State.PLAY and not g.brief.visible and fake.got.contract.is_empty() and fake.got.valuables.id == "fake_loot", "without contracts the run begins straight away")
+	_goals_are.rpc(fake.got)
+	await wait(2.0)
+	g.to_menu()
 	await wait(1.0)
 
 func _guest() -> void:
@@ -117,7 +127,8 @@ func _guest() -> void:
 	press(KEY_ENTER)
 	check(g.mode == Game.Mode.CONTRACTED and g.level == Levels.CUSTOM and g.state == Game.State.LOBBY, "and cannot change them")
 	check(await until(func() -> bool: return g.level == Levels.EASY, 8.0), "until the host does")
-	check(await until(briefed, 8.0) and g.brief.offers() == FakeJob.OFFERS and g.brief.drawn.challenge.id == "fake_rule", "the briefing, with the same cards")
+	check(await until(briefed, 8.0) and g.brief.offers == FakeJob.OFFERS, "the contracts, the same ones")
+	check(not "fake_rule" in known() and not "fake_loot" in known() and "fake_scan" in known(), "and not a word about a challenge or valuables")
 	g.brief._vote.rpc_id(1, 99)
 	g.brief._vote.rpc_id(1, -1)
 	check(await until(func() -> bool: return g.brief.votes.get(1) == 0 and g.brief.left > 0.0, 5.0), "sees the host's vote, and the clock")
@@ -131,15 +142,18 @@ func _guest() -> void:
 	press(KEY_LEFT)
 	press(KEY_ENTER)
 	check(await until(func() -> bool: return g.brief.picked >= 0, 15.0), "told which it will be")
-	check(await until(func() -> bool: return g.state == Game.State.PLAY, 15.0) and await until(func() -> bool: return not theirs.is_empty(), 10.0) and theirs == fake.got, "the run begins, with the host's goals")
+	check(not "fake_rule" in known() and fake.got.is_empty(), "but still not what else")
+	check(await until(func() -> bool: return g.state == Game.State.PLAY, 15.0) and await until(func() -> bool: return not theirs.is_empty(), 10.0) and theirs == fake.got and "fake_rule" in known(), "the run begins, with the host's goals")
 	theirs = {}
 	check(await until(func() -> bool: return g.state == Game.State.DEAD, 10.0), "it ends")
-	check(await until(briefed, 5.0) and g.world == null and g.brief.votes.is_empty(), "another briefing, without the old world")
+	check(await until(briefed, 5.0) and g.world == null and g.brief.votes.is_empty(), "other contracts, without the old world")
+	fake.got = {}
+	check(not "fake_rule" in known(), "and no challenge again")
 	press(KEY_LEFT)
 	press(KEY_ENTER)
 	check(await until(func() -> bool: return not theirs.is_empty(), 20.0) and theirs == fake.got and theirs.contract.id == "fake_long", "our vote was the only one")
-	check(await until(func() -> bool: return briefed() and g.brief.offers().is_empty(), 15.0), "a briefing without cards")
-	press(KEY_ENTER)
-	await wait(0.3)
-	check(briefed(), "only the host can go on")
+	theirs = {}
+	check(await until(func() -> bool: return g.state == Game.State.DEAD, 10.0), "over again")
+	check(await until(func() -> bool: return g.state != Game.State.DEAD, 10.0) and g.state == Game.State.PLAY and not g.brief.visible, "nothing to vote on: straight in")
+	check(await until(func() -> bool: return not theirs.is_empty(), 10.0) and theirs == fake.got and theirs.valuables.id == "fake_loot", "and now we know of the valuables")
 	check(await until(func() -> bool: return g.state == Game.State.MENU, 10.0) and g.menu_note != "", "and when the host leaves, so do we")

@@ -44,6 +44,7 @@ static func _other_modes(t: Node) -> void:
 		await t.frames(2)
 		t.check(g.practice.bits() == 0 and not g.practice.folded and not g.hud.practice.visible and not g.practice_page.visible, "no key does anything in mode %d" % mode)
 		t.check(g.pause.items() == PauseUI.ITEMS, "nor is there a page for them")
+		t.check(g.pause.items()[-1] == "LEAVE TO MENU" and not "QUIT GAME" in g.pause.items(), "and leaving for the menu is the last thing on it")
 	g.mode = Game.Mode.PRACTICE # chosen in the menu, and then a lesson is opened
 	for second: bool in [false, true]:
 		g.start_tutorial(second)

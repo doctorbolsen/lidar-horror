@@ -14,7 +14,7 @@ const FLICK := Vector2(0.60, 0.40) ## pushed this far it is an arrow key, and le
 const PULL := 0.45 ## the same for a trigger
 const REPEAT := Vector2(0.40, 0.12) ## seconds before an arrow repeats, and then between them
 const TURN := Vector2(3.3, 2.1) ## radians a second at full tilt, across and up
-const PEEK := 0.25 ## seconds: shorter is a tap
+const HOLD := 0.4 ## seconds: shorter is a tap
 const ARROWS := {JOY_BUTTON_DPAD_UP: KEY_UP, JOY_BUTTON_DPAD_DOWN: KEY_DOWN, JOY_BUTTON_DPAD_LEFT: KEY_LEFT, JOY_BUTTON_DPAD_RIGHT: KEY_RIGHT}
 const MENU_KEYS := {JOY_BUTTON_A: KEY_ENTER, JOY_BUTTON_B: KEY_ESCAPE, JOY_BUTTON_BACK: KEY_TAB}
 
@@ -39,7 +39,7 @@ var _pulled := {} ## trigger -> whether it is in
 var _way := Vector2i.ZERO ## where the left stick points, as an arrow
 var _arrow := KEY_NONE ## the one being held
 var _again := 0.0
-var _peeked := 0 ## when the one that shows the objectives went down
+var _down := -1.0 ## how long the one that also puts the objectives away has been down; below 0 if that is done
 var _talking := false ## what comes in now are our own keys
 
 func _ready() -> void:
@@ -70,6 +70,7 @@ func calm() -> void:
 	crouched = false
 	sprinting = false
 	_arrow = KEY_NONE
+	_down = -1.0
 
 # --- What is on the screen ---
 
@@ -122,7 +123,7 @@ func _button(b: JoyButton, down: bool) -> bool:
 			press(KEY_ESCAPE if away else KEY_ENTER)
 		return true
 	if now == Mode.PLAY and b == JOY_BUTTON_BACK and game.job.any():
-		_peek(down)
+		_view(down)
 		return true
 	if now == Mode.PLAY:
 		if down:
@@ -142,14 +143,13 @@ func _button(b: JoyButton, down: bool) -> bool:
 			press(MENU_KEYS[b])
 	return true
 
-## Held, this button shows the objectives of the run (see JobUI), so that what it is there
-## for otherwise has to wait until it is let go.
-func _peek(down: bool) -> void:
-	if down:
-		_peeked = Time.get_ticks_msec()
-		return
+## Held, this button slides the objectives of the run in or out (see JobUI), so that what it
+## is there for otherwise has to wait until it is let go.
+func _view(down: bool) -> void:
+	var tapped := _down >= 0.0 and not down
+	_down = 0.0 if down else -1.0
 	var action := Settings.pad_button(JOY_BUTTON_BACK)
-	if action == "" or Time.get_ticks_msec() - _peeked > PEEK * 1000.0:
+	if not tapped or action == "":
 		return
 	_tapped(action)
 	for on: bool in [true, false]:
@@ -218,6 +218,13 @@ func _tapped(action: String) -> void:
 func _process(dt: float) -> void:
 	if sprinting and stick(JOY_AXIS_LEFT_X).length() < 0.3 and not Input.is_action_pressed("sprint"):
 		sprinting = false
+	if _down >= 0.0:
+		_down += dt
+		if mode() != Mode.PLAY:
+			_down = -1.0
+		elif _down >= HOLD:
+			_down = -1.0
+			game.job_ui.toggle()
 	if _arrow == KEY_NONE:
 		return
 	if mode() in [Mode.PLAY, Mode.HACK]:

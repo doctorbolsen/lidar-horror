@@ -1,5 +1,5 @@
 extends RefCounted
-## The briefing: alone, with a full house voting, and without contracts.
+## The contracts before a run: alone, with a full house voting, and with a controller.
 const FakeJob := preload("res://tests/fake_job.gd")
 
 static func run(t: Node) -> void:
@@ -21,7 +21,7 @@ static func run(t: Node) -> void:
 	b.game = g
 	g.brief.get_parent().add_child(b)
 	b.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	b.drawn = g.brief.drawn
+	b.offers = g.brief.offers
 	g.brief.visible = false
 	b.visible = true
 	b.left = 21.0
@@ -34,11 +34,11 @@ static func run(t: Node) -> void:
 	await t.snap("b_settled")
 	b.queue_free()
 	g.to_menu()
-	for wants: Dictionary in [{valuables = true, contract = false, challenge = true}, {valuables = true, contract = false, challenge = false}, {valuables = false, contract = true, challenge = false}]:
-		g.choose_wants(wants)
-		g.start()
-		await t.snap("b_only_%d%d%d" % [int(wants.valuables), int(wants.contract), int(wants.challenge)])
-		g.to_menu()
+	Pad.active = true
+	g.start()
+	await t.snap("b_pad")
+	Pad.active = false
+	g.to_menu()
 
 static func _key(k: Key) -> InputEventKey:
 	var e := InputEventKey.new()

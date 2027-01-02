@@ -30,7 +30,7 @@ const PADS := {
 }
 const WALK := {"forward": [JOY_AXIS_LEFT_Y, -1.0], "back": [JOY_AXIS_LEFT_Y, 1.0], "left": [JOY_AXIS_LEFT_X, -1.0], "right": [JOY_AXIS_LEFT_X, 1.0]}
 ## These always do the same thing.
-const RESERVED := [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10, KEY_F11]
+const RESERVED := [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_TAB, KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10, KEY_F11]
 const BUTTONS := {MOUSE_BUTTON_LEFT: "Left mouse", MOUSE_BUTTON_RIGHT: "Right mouse", MOUSE_BUTTON_MIDDLE: "Middle mouse", MOUSE_BUTTON_WHEEL_UP: "Wheel up", MOUSE_BUTTON_WHEEL_DOWN: "Wheel down", MOUSE_BUTTON_XBUTTON1: "Mouse 4", MOUSE_BUTTON_XBUTTON2: "Mouse 5"}
 
 var fullscreen := false
@@ -96,9 +96,19 @@ func load_file(path := FILE) -> void:
 	for id: Variant in best.keys():
 		if not id is int or id < 0 or id % TOGETHER >= Levels.ALL.size() or id >= TOGETHER * 2 or not (best[id] is float) or not is_finite(best[id]) or best[id] <= 0.0:
 			best.erase(id)
+	var lost := []
 	for action: Variant in keys.keys():
 		if not DEFAULTS.has(action) or not keys[action] is int or not bindable(keys[action]):
 			keys.erase(action)
+			lost.append(action)
+	# Tab, say, was not always taken. What has to give it up gets its own key back, or if that
+	# went to something else meanwhile, one that is free
+	for action: Variant in lost:
+		if DEFAULTS.has(action):
+			var used := DEFAULTS.keys().filter(func(a: String) -> bool: return a != action).map(main_code)
+			var free: Array = ([action] + DEFAULTS.keys()).map(func(a: String) -> int: return DEFAULTS[a][0]).filter(func(code: int) -> bool: return code not in used)
+			if free[0] != DEFAULTS[action][0]:
+				keys[action] = free[0]
 	for action: Variant in pads.keys():
 		if not PADS.has(action) or not pads[action] is int or not pad_bindable(pads[action]):
 			pads.erase(action)
