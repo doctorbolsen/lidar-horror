@@ -15,11 +15,6 @@ static func run(t: Node) -> void:
 	g.title.open(Title.Sheet.WANTS)
 	g.title.choice = 1
 	await t.snap("m_wants")
-	g.choose_level(Levels.CUSTOM)
-	g.title.open(Title.Sheet.WANTS)
-	await t.snap("m_wants_custom")
-	g.title.open(Title.Sheet.CUSTOM)
-	await t.snap("m_custom")
 	g.choose_level(Levels.MEDIUM)
 	g.title.open(Title.Sheet.TUTORIAL)
 	await t.snap("m_tutorial")

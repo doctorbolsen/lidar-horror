@@ -78,11 +78,17 @@ func mode() -> Mode:
 		return Mode.MENU
 	if game.warning.visible or game.options.page != OptionsUI.Page.NONE:
 		return Mode.MENU
-	if game.address.visible or game.customise.typing():
+	if game.address.visible or _speller():
 		return Mode.TYPING
 	if game.state != Game.State.PLAY or game.paused or game.tips.holding() or game.board.visible:
 		return Mode.MENU
 	return Mode.HACK if game.hack.visible else Mode.PLAY
+
+## Where a name is being written, if one is: the player's, or a saved building's.
+func _speller() -> Node:
+	if game.customise.typing():
+		return game.customise
+	return game.custom_ui.presets.line if game.custom_ui.presets.typing() else null
 
 # --- What comes in ---
 
@@ -124,8 +130,8 @@ func _button(b: JoyButton, down: bool) -> bool:
 		return false
 	if down:
 		if now == Mode.TYPING and b in [JOY_BUTTON_X, JOY_BUTTON_Y]:
-			if game.customise.typing():
-				game.customise.extra(b == JOY_BUTTON_X)
+			if _speller():
+				_speller().extra(b == JOY_BUTTON_X)
 			else:
 				_paste()
 		elif now == Mode.HACK and b == JOY_BUTTON_A:
@@ -229,8 +235,8 @@ func _hold(k: Key) -> void:
 		_arrowed()
 
 func _arrowed() -> void:
-	if mode() == Mode.TYPING and game.customise.typing():
-		game.customise.spell(_arrow)
+	if mode() == Mode.TYPING and _speller():
+		_speller().spell(_arrow)
 	elif mode() == Mode.TYPING:
 		_spell(_arrow)
 	else:

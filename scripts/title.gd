@@ -4,8 +4,8 @@ extends Control
 
 const TITLE_SIZE := Vector2(1000, 170)
 ## What is on the plates. Three of the first ones open a sheet of their own, and PLAY goes on
-## from MODE to LEVEL, and from there to WANTS or CUSTOM if there is anything left to choose.
-enum Sheet { MAIN, LEVEL, TUTORIAL, CO_OP, MODE, WANTS, CUSTOM }
+## from MODE to LEVEL, and from there to WANTS or the custom page if there is anything left to choose.
+enum Sheet { MAIN, LEVEL, TUTORIAL, CO_OP, MODE, WANTS }
 const ITEMS := ["PLAY", "TUTORIAL", "CO-OP", "ACHIEVEMENTS", "CUSTOMISE", "OPTIONS", "CONTROLS", "QUIT"]
 const NOTES := ["One person", "Induction", "Up to eight, anywhere", "Your record", "Who you are", "", "", ""]
 const MODES := ["ESCAPE", "CONTRACTED", "PRACTICE"] ## as in Game.Mode
@@ -13,7 +13,7 @@ const MODE_NOTES := ["Just get out", "Get out with more", "Nothing counts"]
 const WANTS := ["VALUABLES", "CONTRACTS", "CHALLENGES"] ## as in Game.WANTS, and in that order
 const WANT_NOTES := ["Something to steal", "A job to pick", "A rule to keep"]
 const START := "START"
-const CHANGE := "CHANGE" ## the custom building
+const CHANGE := "CHANGE" ## the custom building, in the lobby
 const LESSONS := ["BASIC", "ADVANCED"]
 const LESSON_NOTES := ["Start here", "The rest of the site"]
 const WAYS := ["HOST", "JOIN"]
@@ -31,6 +31,7 @@ var music: AudioStreamPlayer
 var letters := ColorRect.new()
 var choice := 0
 var sheet := Sheet.MAIN
+var by_page := false ## the briefing was reached from the custom page, and Esc leads back there
 var _last := 0 ## the plate that led to the latest run
 var age := 0.0
 var _mouse := Vector2.ZERO
@@ -73,6 +74,10 @@ func _ready() -> void:
 func sync() -> void:
 	var want := game.state in [Game.State.MENU, Game.State.LOBBY, Game.State.BRIEF]
 	visible = want
+	if by_page and game.state != Game.State.BRIEF:
+		by_page = false
+		if game.state == Game.State.MENU:
+			game.custom_ui.open()
 	if want == (backdrop != null):
 		return
 	if not want:
@@ -153,8 +158,7 @@ func items() -> Array:
 	match sheet:
 		Sheet.MODE: return MODES + [BACK]
 		Sheet.LEVEL: return Levels.NAMES + [Levels.name_of(Levels.CUSTOM), BACK]
-		Sheet.WANTS: return WANTS + ([CHANGE] if game.level == Levels.CUSTOM else []) + [START, BACK]
-		Sheet.CUSTOM: return [START, CHANGE, BACK]
+		Sheet.WANTS: return WANTS + [START, BACK]
 		Sheet.TUTORIAL: return LESSONS + [BACK]
 		Sheet.CO_OP: return WAYS + [BACK]
 	return ITEMS
@@ -165,8 +169,7 @@ func notes() -> Array:
 		Sheet.TUTORIAL: return LESSON_NOTES + [""]
 		Sheet.CO_OP: return WAY_NOTES + [""]
 		Sheet.MODE: return MODE_NOTES + [""]
-		Sheet.WANTS: return WANT_NOTES + (["Your building"] if game.level == Levels.CUSTOM else []) + ["", ""]
-		Sheet.CUSTOM: return ["", "Your building", ""]
+		Sheet.WANTS: return WANT_NOTES + ["", ""]
 	return range(Levels.CUSTOM + 1).map(func(i: int) -> String:
 		var best := best_of(game, i, false)
 		return Levels.note_of(i) + ("     best " + Levels.clock(best) if best > 0.0 else "")) + [""]
@@ -181,12 +184,12 @@ func open(which: Sheet) -> void:
 	match which:
 		Sheet.MODE: choice = Settings.mode
 		Sheet.LEVEL: choice = Settings.level
-		Sheet.WANTS, Sheet.CUSTOM: choice = items().find(START) # what was asked for last time will often do
+		Sheet.WANTS: choice = items().find(START) # what was asked for last time will often do
 		_: choice = 0
 
 ## To the plate that opened this sheet.
 func back() -> void:
-	if sheet in [Sheet.WANTS, Sheet.CUSTOM]:
+	if sheet == Sheet.WANTS:
 		open(Sheet.LEVEL)
 		return
 	if sheet == Sheet.LEVEL:
@@ -261,7 +264,6 @@ func choose() -> void:
 	match items()[choice]:
 		BACK: back()
 		START: game.start()
-		CHANGE: game.custom_ui.open()
 		"PLAY": open(Sheet.MODE)
 		"TUTORIAL": open(Sheet.TUTORIAL)
 		"CO-OP": open(Sheet.CO_OP)
@@ -278,14 +280,12 @@ func choose() -> void:
 ## How hard it is has been chosen: begin, unless there is more to ask.
 func _build(how_hard: int) -> void:
 	game.choose_level(how_hard)
-	if game.mode == Game.Mode.CONTRACTED:
+	if how_hard == Levels.CUSTOM:
+		game.custom_ui.open() # which starts it too
+	elif game.mode == Game.Mode.CONTRACTED:
 		open(Sheet.WANTS)
-	elif how_hard == Levels.CUSTOM:
-		open(Sheet.CUSTOM)
 	else:
 		game.start()
-	if how_hard == Levels.CUSTOM:
-		game.custom_ui.open()
 
 func _keys() -> String:
 	if game.address.visible and Pad.active:
