@@ -71,35 +71,31 @@ static func collar(c: CanvasItem, i: Color, h: Color) -> void:
 
 # --- At the end ---
 
-const WIDE := 400.0
-const ROW := 62.0
+const SIDE := 22.0
+const NAMED := 30.0 ## where the names begin, past the pictures
+const MORE := "More under ACHIEVEMENTS"
+const ROW := 27.0
 
-## What was brought out, and what there is to say about it: a sheet at the bottom right, so tall
-## as it has to be.
-static func notes(on: CanvasItem, size: Vector2, ids: Array[String]) -> void:
+## Where the sheet about them goes: at the bottom right, no bigger than it has to be.
+static func sheet(size: Vector2, ids: Array[String], fresh: Dictionary) -> Rect2:
+	var news := ids.any(func(id: String) -> bool: return fresh.has(id))
+	var wide := MenuRows.width(MORE, Style.SMALL) + 10.0 if news else 0.0
+	for id in ids:
+		wide = maxf(wide, MenuRows.width(Loot.name_of(id), Style.SMALL) + (48.0 if fresh.has(id) else 0.0))
+	var all := Vector2(wide + NAMED + SIDE * 2, ROW * ids.size() + Style.PAD + (Style.LINE if news else 0.0))
+	return Rect2(size - all - Vector2.ONE * Style.MARGIN, all)
+
+## What was brought out, by name. `fresh` has those that were found for the first time.
+static func notes(on: CanvasItem, size: Vector2, ids: Array[String], fresh: Dictionary) -> void:
 	if ids.is_empty():
 		return
-	var tall := ROW * ids.size() + Style.PAD
-	var r := Rect2(size - Vector2(WIDE, tall) - Vector2.ONE * Style.MARGIN, Vector2(WIDE, tall))
+	var r := sheet(size, ids, fresh)
 	Style.panel(on, r, 0.42, 11)
 	for i in ids.size():
-		var at := r.position + Vector2(Style.PAD, Style.PAD / 2.0 + ROW * i)
-		var well := Rect2(at + Vector2(-6, 9), Vector2(44, 44))
-		on.draw_rect(well, Color(0.022, 0.024, 0.023))
-		Style.bevel(on, well, true, 1.5)
-		draw(on, ids[i], well.get_center(), 32.0)
-		MenuRows.words(on, at + Vector2(52, 21), Loot.name_of(ids[i]).to_upper(), 14, MenuRows.AMBER, Style.HEAD)
-		var line := 0
-		for part in folded(Loot.ITEMS[ids[i]].lore, WIDE - Style.PAD * 2 - 52.0):
-			MenuRows.words(on, at + Vector2(52, 38 + line * 16), part, Style.SMALL, MenuRows.PALE)
-			line += 1
-
-static func folded(text: String, wide: float) -> Array[String]:
-	var out: Array[String] = [""]
-	for word in text.split(" "):
-		var longer := word if out[-1] == "" else out[-1] + " " + word
-		if out[-1] != "" and Style.wide_of(longer, Style.SMALL) > wide:
-			out.append(word)
-		else:
-			out[-1] = longer
-	return out
+		var at := r.position + Vector2(SIDE, Style.PAD / 2.0 + ROW * i)
+		draw(on, ids[i], at + Vector2(9, ROW / 2), 20.0)
+		MenuRows.words(on, at + Vector2(NAMED, 18), Loot.name_of(ids[i]), Style.SMALL, MenuRows.PALE)
+		if fresh.has(ids[i]):
+			MenuRows.words(on, Vector2(r.end.x - SIDE - MenuRows.width("NEW", 13, Style.HEAD), at.y + 18), "NEW", 13, MenuRows.AMBER, Style.HEAD)
+	if ids.any(func(id: String) -> bool: return fresh.has(id)):
+		MenuRows.words(on, Vector2(r.position.x + SIDE + NAMED, r.end.y - 14), MORE, Style.SMALL, MenuRows.DIM)
