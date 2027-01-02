@@ -246,3 +246,37 @@ static func o2(c: CanvasItem, i: Color, h: Color) -> void:
 	_line(c, [[-5, 0], [0, -7], [5, 0]], i, 2.5)
 	for s: float in [-1.0, 1.0]:
 		_fill(c, [[s * 4, -6], [s * 10, -11], [s * 16, -2], [s * 18, 10], [s * 15, 17], [s * 5, 12], [s * 4, 4]], h)
+
+# --- To be drawn ---
+
+static func hired(c: CanvasItem, i: Color, h: Color) -> void:
+	_box(c, -14, -14, 28, 28, i, 2.5)
+	_dot(c, 0, 0, 5, h)
+
+static func contractor(c: CanvasItem, i: Color, h: Color) -> void:
+	_box(c, -14, -14, 28, 28, i, 2.5)
+	_dot(c, 0, 0, 5, h)
+
+static func spyware(c: CanvasItem, i: Color, h: Color) -> void:
+	_box(c, -14, -14, 28, 28, i, 2.5)
+	_dot(c, 0, 0, 5, h)
+
+static func collector(c: CanvasItem, i: Color, h: Color) -> void:
+	_box(c, -14, -14, 28, 28, i, 2.5)
+	_dot(c, 0, 0, 5, h)
+
+static func unaided(c: CanvasItem, i: Color, h: Color) -> void:
+	_box(c, -14, -14, 28, 28, i, 2.5)
+	_dot(c, 0, 0, 5, h)
+
+static func itsme(c: CanvasItem, i: Color, h: Color) -> void:
+	_box(c, -14, -14, 28, 28, i, 2.5)
+	_dot(c, 0, 0, 5, h)
+
+static func nobody(c: CanvasItem, i: Color, h: Color) -> void:
+	_box(c, -14, -14, 28, 28, i, 2.5)
+	_dot(c, 0, 0, 5, h)
+
+static func forbidden(c: CanvasItem, i: Color, h: Color) -> void:
+	_box(c, -14, -14, 28, 28, i, 2.5)
+	_dot(c, 0, 0, 5, h)

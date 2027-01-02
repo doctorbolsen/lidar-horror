@@ -26,6 +26,14 @@ const ALL: Array[Array] = [
 	["echolocation", "Echolocation", "Get out without using the radar", "You have ears. So does it."],
 	["ethical", "Ethical Concerns", "Get out without the bypass board or any speakers", "The welfare board thanks you."],
 	["o2", "O2 deprivation", "Hold your breath for more than 3 minutes in one game", "Breathing is a habit like any other."],
+	["hired", "Hired Help", "Get out with 1 star or more. STATION or higher", "You start on a trial basis."],
+	["contractor", "Private Contractor", "Get out with 2 stars or more. FACILITY or higher", "No uniform, no questions, no pension."],
+	["spyware", "Spyware", "Get out of the COMPLEX with 3 stars", "Now you are part of the building."],
+	["collector", "The Collector", "Find every item", "None of it was yours."],
+	["unaided", "??", "Get out in PRACTICE without any cheats", "You had nine keys, and used your legs."],
+	["itsme", "Hey, it's me!", "Name yourself \"drbolsen\"", "No, it's me."],
+	["nobody", "Is Anybody Home?", "Stay 16 metres or more from the entity for 5 minutes", "It was wondering the same."],
+	["forbidden", "The Forbidden Path", "Get out with a frozen tool. STATION or higher", "Your fingers will thank you later."],
 ]
 
 static func known(id: String) -> bool:

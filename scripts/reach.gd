@@ -12,7 +12,7 @@ extends Node
 enum Way { NONE, LOOKING, OPEN, KNOCK, SHUT, HOME } ## how a host can be reached
 enum Kind { HOST, ANSWER } ## what a code is for
 
-const VERSION := "0.27" ## must be the same for everybody in a game
+const VERSION := "0.28" ## must be the same for everybody in a game
 const PORT := 24565
 const TRIES := 8 ## ports from there on, if somebody else has the first
 const CALL_PORT := 24566 ## where hosts listen for calls on the network

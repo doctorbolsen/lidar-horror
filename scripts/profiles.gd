@@ -17,12 +17,27 @@ static var hues: Array[Array] = [
 	["pink", "PINK", Color(1.0, 0.56, 0.82), ""],
 	["cyan", "CYAN", Color(0.30, 0.92, 0.95), ""],
 	["white", "WHITE", Color(0.95, 0.95, 0.92), ""],
+	["electric_blue", "ELECTRIC BLUE", Color(0.10, 0.32, 1.0), "overstimulated"],
+	["electric_yellow", "ELECTRIC YELLOW", Color(0.92, 1.0, 0.05), "radaro"],
+	["light_electric_blue", "LIGHT ELECTRIC BLUE", Color(0.49, 0.98, 1.0), "itsme"],
+]
+## The effects on a name, wherever it is written: id, what it is called, and the achievement
+## that opens it, or "". What they look like is in NameTag.
+static var guises: Array[Array] = [
+	["", "NONE", ""],
+	["glow", "GLOW", "alone"],
+	["frost", "FROST", "tundra"],
+	["outline", "OUTLINE", "undetected"],
+	["dots", "DOTS", "plan"],
+	["fade", "FADE", "spyware"],
 ]
 ## The effects on a route on the map at the end: id, what it is called, and the achievement
 ## that opens it, or "". To add one: a line at the end here, and what it looks like in
 ## shaders/trail_effects.gdshaderinc, under its place in this list (the first after NONE is 1).
 static var trails: Array[Array] = [
 	["", "NONE", ""],
+	["glow", "GLOW", "alone"],
+	["fade", "FADE", "spyware"],
 ]
 
 const HUE := "white" ## for whoever chose nothing, if nobody asks which player they are
@@ -30,10 +45,10 @@ const HUE := "white" ## for whoever chose nothing, if nobody asks which player t
 const UNCHOSEN: Array[String] = ["white", "blue", "yellow", "green", "pink", "orange", "cyan", "red"]
 const LONGEST := 16 ## letters in a name
 const PAUSE := 0.5 ## seconds before somebody's next change is passed on
-const NOBODY := {called = "", hue = "", trail = ""}
+const NOBODY := {called = "", hue = "", guise = "", trail = ""}
 
 var game: Game
-var _who := {} ## peer id -> {called, hue, trail}, as they said
+var _who := {} ## peer id -> {called, hue, guise, trail}, as they said
 var _order: Array[int] = [] ## everybody in the order they are numbered: the host says
 var _sent := {} ## what we last said about ourselves
 var _late := {} ## host: peer id -> what they said, until it is passed on
@@ -60,6 +75,10 @@ func name_of(peer: int) -> String:
 func colour_of(peer: int) -> Color:
 	var id: String = _of(peer).hue
 	return hue(id if id else UNCHOSEN[(number_of(peer) - 1) % UNCHOSEN.size()])
+
+## One of the effects on a name, or "" for none.
+func guise_of(peer: int) -> String:
+	return _of(peer).guise
 
 ## One of the trail effects, or "" for none.
 func trail_of(peer: int) -> String:
@@ -91,6 +110,20 @@ static func hue(id: String) -> Color:
 static func open_to_me(entry: Array) -> bool:
 	return entry[-1] == "" or Feats.has(entry[-1])
 
+## What an achievement opens, as it is called here: "GLOW name", "ELECTRIC BLUE"... Empty for nothing.
+static func granted_by(id: String) -> Array[String]:
+	var out: Array[String] = []
+	for a in hues:
+		if a[-1] == id:
+			out.append(a[1])
+	for a in guises:
+		if a[-1] == id:
+			out.append(a[1] + " name")
+	for a in trails:
+		if a[-1] == id:
+			out.append(a[1] + " trail")
+	return out
+
 ## The colour of somebody who is no more.
 static func faded(c: Color) -> Color:
 	return c.lerp(Color(0.40, 0.38, 0.34), 0.55)
@@ -114,27 +147,31 @@ static func clean(text: String, trim := true) -> String:
 ## Whatever came over the network or out of a file, made into a profile.
 static func checked(said: Variant) -> Dictionary:
 	var out := NOBODY.duplicate()
-	if not said is Array or said.size() != 3 or not said.all(func(v: Variant) -> bool: return v is String):
+	if not said is Array or said.size() != 4 or not said.all(func(v: Variant) -> bool: return v is String):
 		return out
 	out.called = clean(said[0])
 	if _find(hues, said[1]):
 		out.hue = said[1]
-	if _find(trails, said[2]):
-		out.trail = said[2]
+	if _find(guises, said[2]):
+		out.guise = said[2]
+	if _find(trails, said[3]):
+		out.trail = said[3]
 	return out
 
 ## Our own player, as in the settings. What is still locked does not count: others cannot
 ## check that, so it is done here.
 static func mine() -> Dictionary:
-	var out := checked([Settings.called, Settings.hue, Settings.trail])
+	var out := checked([Settings.called, Settings.hue, Settings.guise, Settings.trail])
 	if out.hue and not open_to_me(_find(hues, out.hue)):
 		out.hue = ""
+	if not open_to_me(_find(guises, out.guise)):
+		out.guise = ""
 	if not open_to_me(_find(trails, out.trail)):
 		out.trail = ""
 	return out
 
 static func _packed(who: Dictionary) -> Array:
-	return [who.called, who.hue, who.trail]
+	return [who.called, who.hue, who.guise, who.trail]
 
 # --- Telling each other ---
 

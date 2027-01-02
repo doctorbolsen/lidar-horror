@@ -7,7 +7,7 @@ extends Node
 signal changed
 
 const FILE := "user://settings.cfg"
-const KEPT := ["fullscreen", "volumes", "mouse", "stick", "tips", "keys", "pads", "level", "gfx", "vsync", "best", "book", "mode", "wants", "custom", "called", "hue", "trail"]
+const KEPT := ["fullscreen", "volumes", "mouse", "stick", "tips", "keys", "pads", "level", "gfx", "vsync", "best", "book", "mode", "wants", "custom", "called", "hue", "guise", "trail", "presets"]
 ## The volume controls, in the order to show them. Which sound is on which: Sfx.CHANNEL.
 const CHANNELS := [["master", "Master"], ["ambience", "Ambience"], ["entity", "Entity"], ["tools", "Tools and player"], ["facility", "Facility"], ["interface", "Interface"], ["music", "Music"]]
 const MOUSE_RANGE := Vector2(0.2, 3.0)
@@ -43,7 +43,9 @@ var wants := Game.WANTS.duplicate() ## the optional objectives that are switched
 var custom := CustomRules.DEFAULTS.duplicate() ## the choices for Levels.CUSTOM
 var called := "" ## the player's name; empty for none
 var hue := "" ## the colour of it, and of their trail: an id, see Profiles; empty goes by the player's number
+var guise := "" ## the effect on the name; empty for none
 var trail := "" ## the effect on it; empty for none
+var presets: Array = [] ## custom buildings that were saved: [name, choices], oldest first. See CustomRules.checked_presets
 var gfx := Graphics.HIGH.duplicate() ## what the graphics card has to do: see Graphics
 var vsync := true
 var best := {} ## the quickest way out, in seconds: see best_time
@@ -83,6 +85,7 @@ func load_file(path := FILE) -> void:
 	mode = clampi(mode, 0, Game.Mode.size() - 1)
 	wants = Game.checked_wants(wants)
 	custom = CustomRules.checked(custom)
+	presets = CustomRules.checked_presets(presets)
 	gfx = Graphics.checked(gfx)
 	if not f.has_section_key("settings", "book"): # from when there were three levels, and co-op came right after them
 		for id in [3, 4, 5]:

@@ -344,6 +344,7 @@ func _taken(id: String, by: int) -> void:
 		return
 	_pick_up(id)
 	held[id] = by
+	Feats.find(id)
 	if by == game.player.peer_id:
 		Sfx.play("pickup", -8.0)
 		game.say(name_of(id).to_upper())

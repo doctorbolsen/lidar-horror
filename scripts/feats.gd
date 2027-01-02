@@ -21,6 +21,7 @@ const HARDLY_ANY := 10
 
 var done := {} ## id -> when, in seconds since 1970
 var lessons := {} ## the tutorials finished, one of LESSONS -> true
+var found := {} ## items of Loot.ITEMS that were ever found -> when, as above
 var waiting: Array[String] = [] ## earned, and not shown yet
 
 # This run
@@ -177,6 +178,19 @@ func award(id: String) -> void:
 	waiting.append(id)
 	save()
 
+## Has this item ever been found?
+func knows(item: String) -> bool:
+	return found.has(item)
+
+## Somebody in your game has just taken this item.
+func find(item: String) -> void:
+	if not counts() or not Loot.ITEMS.has(item) or found.has(item):
+		return
+	found[item] = int(Time.get_unix_time_from_system())
+	save()
+	if Loot.ITEMS.keys().all(knows):
+		award("collector")
+
 func load_file(path := FILE) -> void:
 	var f := ConfigFile.new()
 	if (not Settings.persist and path == FILE) or f.load(path) != OK:
@@ -190,6 +204,10 @@ func _add(f: ConfigFile) -> void:
 		var when: Variant = f.get_value("done", id)
 		if when is int and when > 0 and not done.has(id):
 			done[id] = when
+	for id in f.get_section_keys("found") if f.has_section("found") else PackedStringArray():
+		var when: Variant = f.get_value("found", id)
+		if when is int and when > 0 and not found.has(id):
+			found[id] = when
 	for l in LESSONS:
 		if f.get_value("lessons", l, false) is bool and f.get_value("lessons", l, false):
 			lessons[l] = true
@@ -203,6 +221,8 @@ func save(path := FILE) -> void:
 	f = ConfigFile.new()
 	for id: String in done:
 		f.set_value("done", id, done[id])
+	for id: String in found:
+		f.set_value("found", id, found[id])
 	for l: String in lessons:
 		f.set_value("lessons", l, true)
 	# In one go, or a crash halfway would cost everything

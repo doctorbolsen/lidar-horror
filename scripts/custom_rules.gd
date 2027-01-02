@@ -70,6 +70,19 @@ static func beside(panels: int) -> int:
 static func most(id: String) -> int:
 	return {size = SIZES.size() - 1, temper = TEMPERS.size() - 1, wits = WITS.size() - 1, rain = MOST.panels.max() - 1}.get(id, MOST[id].max() if MOST.has(id) else 0)
 
+const PRESETS := 12 ## that can be saved
+const PRESET_NAME := 16 ## letters in the name of one
+
+## The saved buildings as they may be used, whatever is in the file: [[name, choices], ...]
+static func checked_presets(list: Array) -> Array:
+	var out := []
+	for p: Variant in list:
+		if out.size() < PRESETS and p is Array and p.size() == 2 and p[0] is String and p[1] is Dictionary:
+			var called := Profiles.clean(p[0]).left(PRESET_NAME)
+			if called and not out.any(func(o: Array) -> bool: return o[0] == called):
+				out.append([called, checked(p[1])])
+	return out
+
 ## Every choice there is, and nothing else, each within its limits. Never trust a file or
 ## another computer.
 static func checked(choices: Dictionary) -> Dictionary:
