@@ -412,6 +412,11 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1)
 	monster.fac = facility
 	monster.position = facility.cell_pos(facility.lair)
 	world.add_child(monster)
+	tracks = null
+	if rules.tricks.has("tracks") and not tutorial:
+		tracks = Tracks.new()
+		tracks.game = self
+		world.add_child(tracks)
 	tracker_uses = Tuning.TRACKER_USES
 	var spot := facility.tracker_spot
 	if not tutorial:
@@ -780,6 +785,8 @@ func _monster_moved(pos: Vector3, yaw: float, s: int, surface: int, rears: bool,
 
 # --- Sound and noise ---
 
+var tracks: Tracks ## wet footprints, where the entity knows what to do with them
+
 ## Tell the host's entity that this player made a noise.
 func report_noise(pos: Vector3, radius: float) -> void:
 	if unseen:
@@ -972,6 +979,7 @@ func _hacked(index: int, success: bool) -> void:
 		_panel_down.rpc(index, false)
 		return
 	_panel_failed.rpc(index)
+	monster.wits.hack_failed(index)
 	NoiseBus.emit_noise(facility.panels[index].global_position, Tuning.NOISE_HACK_FAIL, true)
 	_maybe_break(Tuning.BREAK_CHANCE_HACK_FAIL)
 

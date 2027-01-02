@@ -39,6 +39,8 @@ var gnaws := false
 var gnaw := 0.0 ## 1 with its chest up against something, tearing at it with its teeth
 var sniffs := false
 var sniff := 0.0 ## 1 with its face to the floor, following a smell
+var listens := false
+var hark := 0.0 ## 1 dead still, its head as high as it goes
 var hangs := false
 var hang := 0.0 ## 1 when it has gone quite still
 var frozen := false
@@ -216,6 +218,7 @@ func walk(moved: float, dt: float, wants_fury: bool, wants_creep: bool) -> bool:
 	gnaw = move_toward(gnaw, 1.0 if gnaws else 0.0, dt * 1.6)
 	sniff = move_toward(sniff, 1.0 if sniffs else 0.0, dt * 2.0)
 	hang = move_toward(hang, 1.0 if hangs else 0.0, dt)
+	hark = move_toward(hark, 1.0 if listens else 0.0, dt * 1.8)
 	cold = move_toward(cold, 1.0 if frozen else 0.0, dt * 0.7)
 	flesh.set_shader_parameter("fury", fury)
 	flesh.set_shader_parameter("frost", cold)
@@ -307,10 +310,11 @@ func _crawl_pose(moving: float) -> void:
 	# shape the lidar finds at the end of a hall: somebody, on hands and knees, looking back
 	var alert := (1.0 - 0.75 * moving) * (1.0 - fury) * (1.0 - creep) * (1.0 - squeeze) * (1.0 - maxf(maxf(sniff, gnaw), maxf(daze, cold)))
 	alert *= 1.0 - maxf(jump.x, maxf(jump.y, jump.z))
+	low += 0.06 * hark
 	low = lerpf(low, 0.37 + 0.03 * sin(clock * 19.0), daze)
 	low = lerpf(low - 0.12 * cold, 0.47, curl)
 	skel.set_bone_pose_position(bone.hips, Vector3(0.045 * roll, low, 0.48 + 0.12 * jump.x + 0.07 * wrench))
-	_bend("hips", -1.28 + 0.40 * alert - 0.16 * jump.x + 0.10 * jump.y - 0.12 * daze + 0.42 * gnaw + 0.08 * creep * (1.0 - moving) + 0.16 * bound + shiver * 0.012, 0.10 * roll, 0.10 * roll)
+	_bend("hips", -1.28 + 0.40 * alert + 0.16 * hark - 0.16 * jump.x + 0.10 * jump.y - 0.12 * daze + 0.42 * gnaw + 0.08 * creep * (1.0 - moving) + 0.16 * bound + shiver * 0.012, 0.10 * roll, 0.10 * roll)
 	_bend("spine", -0.22 + breath * 0.02 - 0.02 * curl + 0.20 * wrench - 0.22 * bound + 0.12 * jump.y + shiver * 0.02, -0.05 * roll, -0.10 * roll + 0.28 * sin(clock * 6.3) * daze)
 	_bend("chest", 0.08 + breath * 0.03 - 0.06 * curl - 0.12 * bound + 0.10 * jump.y + shiver * 0.03, -0.14 * roll, -0.13 * roll)
 	# The neck folds right back so the face points where it is going. On the
@@ -318,7 +322,7 @@ func _crawl_pose(moving: float) -> void:
 	var crane := 0.35 * smoothstep(2.2, 3.0, absf(climb)) * maxf(creep, hang)
 	var sway := sniff * 0.55 * sin(clock * 1.9)
 	var bob := sniff * 0.05 * sin(clock * 17.0)
-	_turn("neck", 0.78 + 0.26 * alert + crane - 0.50 * sniff - 0.20 * gnaw - 1.21 * curl + 0.22 * daze + 0.40 * wrench + 0.12 * bound - 0.26 * creep + _head_turn.x * 0.4 + shiver * 0.05, _head_turn.z * 0.4 + sway * 0.5, _head_turn.y * 0.5 - 0.06 * roll)
+	_turn("neck", 0.78 + 0.26 * alert + 0.14 * hark + crane - 0.50 * sniff - 0.20 * gnaw - 1.21 * curl + 0.22 * daze + 0.40 * wrench + 0.12 * bound - 0.26 * creep + _head_turn.x * 0.4 + shiver * 0.05, _head_turn.z * 0.4 + sway * 0.5, _head_turn.y * 0.5 - 0.06 * roll)
 	_turn("head", 0.52 - 0.66 * alert + crane - 0.10 * sniff + bob - 0.15 * gnaw + 0.56 * curl + 0.15 * wrench + 0.06 * bound + 0.22 * creep + _head_turn.x + shiver * 0.06, _head_turn.z * 0.5 + sway * 0.5 + 0.10 * grind, _head_turn.y * 0.7 + 0.35 * gnaw * sin(clock * 4.1) + shiver * 0.05)
 	for limb: Array in LIMBS:
 		var arm: bool = limb[0].begins_with("uparm")

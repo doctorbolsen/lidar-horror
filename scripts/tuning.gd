@@ -599,3 +599,52 @@ const DROWN_TIME := 4.2 ## seconds from the last of your air until all is black 
 ## the share of their light that is left at the dimmest.
 const CRAWL_BREATH := 8.0
 const CRAWL_DIM := 0.14
+
+# --- Tricks: see Wits, and `tricks` in Levels ---
+
+const THREAT_TRICKS := 0.3 ## the ones in the middle of a chase only from here on
+## Stopping dead to listen. Seconds between two times, and how long; how many times as far it
+## then hears, and the moment before that in which you can still stop what you are doing.
+const LISTEN_REST := Vector2(35.0, 70.0)
+const LISTEN_TIME := 4.5
+const LISTEN_KEEN := 2.0
+const LISTEN_HUSH := 0.9
+## Looking into corners: after losing people that way so many times (once where it knows it
+## best), so many corners of the room. Metres at which it smells even who keeps quite still,
+## while it has its nose down there, and the share of its echo that is left meanwhile.
+const CORNERS_AFTER := 2
+const CORNERS := 4
+const CORNERS_NOSE := 2.2
+const CORNERS_ECHO := 0.7
+## Leaving, only to come back. It turns round after so many seconds at the latest, so many
+## metres of corridor away (from, to).
+const PLAN_OFF := 11.0
+const PLAN_AWAY := Vector2(16.0, 36.0)
+## Waiting over a panel: for so long at most, so often in a run at most (once below the top),
+## seconds after the failed hack that it still thinks of it, and metres from there.
+const LURK_TIME := 40.0
+const LURKS := 2
+const LURK_GRUDGE := 60.0
+const LURK_NEAR := 30.0
+const FEINT_REST := Vector2(90.0, 160.0)
+## Wet feet: seconds until they are dry, and until a print is. It comes across one within so
+## many metres, follows them this fast (from, to) and for so long at most.
+const TRACK_WET := 20.0
+const TRACK_LIFE := 30.0
+const TRACK_FIND := 2.5
+const TRACK_SPEED := Vector2(2.3, 2.9)
+const TRACK_LONGEST := 25.0
+const TRACK_REST := Vector2(25.0, 50.0)
+## Round the other way: metres at most, cells ahead of them that it makes for, seconds at
+## most, its speed compared with a chase, and seconds until the next time.
+const CUT_LONGEST := 56.0
+const CUT_AHEAD := 4
+const CUT_TIME := 9.0
+const CUT_SPEED := 1.1
+const CUT_REST := Vector2(40.0, 80.0)
+## Bringing down a blast door: seconds from the blow to when it falls, until the next one,
+## how many of them stay down at a time, and cells that the way round has at most.
+const SLAM_AFTER := 0.6
+const SLAM_REST := Vector2(45.0, 90.0)
+const SLAMS := 2
+const SLAM_ROUND := 24
