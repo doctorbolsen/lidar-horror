@@ -326,16 +326,18 @@ func _kill() -> void:
 	for s: Array in Ambience.SOUNDS:
 		amb.sound(s)
 	check(g.world.get_child_count() == before + Ambience.SOUNDS.size() and heard.is_empty(), "background noises play, and the entity ignores them")
-	# God mode
+	# Practice: part_practice.gd has the rest
 	m.set_physics_process(true)
-	press(KEY_F2)
-	check(not g.bright, "F2 does nothing without god mode")
 	press(KEY_F1)
 	press(KEY_F2)
-	check(g.god and g.bright and g.sun.visible and not f.lights_on, "F1 god mode, F2 lights")
+	check(not g.god and not g.bright, "the function keys do nothing in an ordinary run")
+	g.mode = Game.Mode.PRACTICE
+	press(KEY_F1)
+	press(KEY_F2)
+	check(g.god and g.bright and g.sun.visible and not f.lights_on, "F1 invincible, F2 lights")
 	m.global_position = g.player.global_position + Vector3(0, 0, -2.0)
 	m._told[g.player] = [9.0, 0.0] # no warning needed here
-	check(await until(func() -> bool: return g.kill_clock >= 0.0, 3.0), "it still catches you in god mode")
+	check(await until(func() -> bool: return g.kill_clock >= 0.0, 3.0), "it still catches you when invincible")
 	check(await until(func() -> bool: return g.kill_clock < 0.0 and not g.player.busy, 5.0) and g.state == Game.State.PLAY and g.player.alive and m.global_position.distance_to(g.player.global_position) > 20.0, "but you walk away")
 	press(KEY_F3)
 	m.global_position = g.player.global_position + Vector3(0, 0, -2.0)
@@ -344,7 +346,11 @@ func _kill() -> void:
 	await frames(30)
 	check(g.unseen and m.state != Monster.S.CHASE and g.kill_clock < 0.0, "F3 unseen")
 	press(KEY_F1)
-	check(not g.god and not g.bright and not g.unseen and not g.sun.visible, "F1 again turns it all off")
+	check(not g.god and g.bright and g.unseen, "F1 again turns only itself off")
+	press(KEY_F2)
+	press(KEY_F3)
+	check(not g.bright and not g.unseen and not g.sun.visible, "and so do the others")
+	g.mode = Game.Mode.ESCAPE
 	# For real
 	for n in Sfx.get_children(): # the last kill may still be ringing: sound runs in real time, the test does not
 		n.free()
@@ -1466,7 +1472,7 @@ func _tracker() -> void:
 	g.escaping = false
 	g.god = true
 	g._tracker_pressed.rpc_id(1)
-	check(g.tracker_uses == 2 and g.tracker_left > 0.0, "god mode never runs out")
+	check(g.tracker_uses == 1 and g.tracker_left > 0.0, "being invincible saves none of its uses")
 	g.god = false
 	# Late requests, once the run is over
 	g.tracker_left = 0.0

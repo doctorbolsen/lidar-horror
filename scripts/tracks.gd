@@ -97,7 +97,7 @@ func step(p: Player, dt: float) -> void:
 func near(from: Vector3, reach: float) -> Dictionary:
 	for i in range(prints.size() - 1, -1, -1):
 		var it := prints[i]
-		if is_instance_valid(it.who) and it.who.alive and it.who.safe <= 0.0 and not (it.who == game.player and game.unseen) and from.distance_to(it.at) < reach:
+		if is_instance_valid(it.who) and it.who.alive and it.who.safe <= 0.0 and not game.unnoticed(it.who) and from.distance_to(it.at) < reach:
 			return it
 	return {}
 

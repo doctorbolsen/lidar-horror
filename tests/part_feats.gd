@@ -109,13 +109,13 @@ static func _out(t) -> void:
 	g = begin(t)
 	g.god = true
 	g._player_out.rpc()
-	t.check(Feats.has("mawson"), "god mode switched on by a test alone does not show")
+	t.check(Feats.has("mawson"), "what does not count is the mode, not the switch")
 	g.god = false
+	g.mode = Game.Mode.PRACTICE
 	g = begin(t)
-	t.press(KEY_F1)
-	t.press(KEY_F1)
 	g._player_out.rpc()
-	t.check(Feats.done.is_empty(), "but by its key it spoils the run, even switched off again")
+	g.mode = Game.Mode.ESCAPE
+	t.check(Feats.done.is_empty(), "practice earns nothing, even with nothing switched on")
 	# The cradle
 	for lv: int in [Levels.EASY, Levels.MEDIUM]:
 		g = begin(t, lv)

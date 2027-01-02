@@ -113,11 +113,13 @@ static func run(t: Node) -> void:
 	g._finish(false)
 	t.check(Settings.best_time(Levels.MEDIUM, false) == 300.0, "nor is dying quickly")
 	await t.fresh()
-	t.press(KEY_F1)
-	t.press(KEY_F1)
+	g.to_menu()
+	g.mode = Game.Mode.PRACTICE
+	await t.fresh()
 	g.run_time = 100.0
 	await _out(t, g)
-	t.check(not g.god and Settings.best_time(Levels.MEDIUM, false) == 300.0, "god mode does not count, even switched off again")
+	g.mode = Game.Mode.ESCAPE
+	t.check(not g.god and Settings.best_time(Levels.MEDIUM, false) == 300.0, "practice does not count, even with nothing switched on")
 	await t.fresh()
 	g.together = true
 	g.run_time = 150.0

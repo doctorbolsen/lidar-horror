@@ -364,7 +364,7 @@ func _draw() -> void:
 	MenuRows.row(self, _row(ACTIONS.size()), "Reset to defaults", choice == ACTIONS.size(), "", -1.0, 17)
 	MenuRows.row(self, _row(ACTIONS.size() + 1), "Back", choice == ACTIONS.size() + 1, "", -1.0, 17)
 	MenuRows.words(self, Vector2(on.position.x + Style.PAD, on.end.y - Style.PAD - Style.LINE), note, 16, MenuRows.AMBER)
-	MenuRows.foot(self, on, ["[%s] cancel" % Pad.name_of(JOY_BUTTON_START) if taking != "" and Pad.active else "[Esc] cancel" if taking != "" else "[Enter] on a line to change its button     [Esc] back     Tap to crouch or sprint     Always:  [%s] pause" % Pad.name_of(JOY_BUTTON_START) if Pad.active else "[Enter] or click a line to change its key     [Esc] back     Always:  [Esc] pause   [F11] fullscreen   [F1] god mode, for testing"])
+	MenuRows.foot(self, on, ["[%s] cancel" % Pad.name_of(JOY_BUTTON_START) if taking != "" and Pad.active else "[Esc] cancel" if taking != "" else "[Enter] on a line to change its button     [Esc] back     Tap to crouch or sprint     Always:  [%s] pause" % Pad.name_of(JOY_BUTTON_START) if Pad.active else "[Enter] or click a line to change its key     [Esc] back     Always:  [Esc] pause   [F11] fullscreen"])
 
 func _draw_option(i: int) -> void:
 	var r := _row(i)
