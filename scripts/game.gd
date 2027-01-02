@@ -363,7 +363,7 @@ static func checked_wants(from: Dictionary) -> Dictionary:
 
 var _opening := false ## the next run starts with the opening scene
 
-## Host (or solo): on to the next run, by way of the briefing if anything is asked for.
+## Host (or solo): on to the next run, by way of the contracts if there are any to choose from.
 func start() -> void:
 	tutorial = false
 	reach.shut()
