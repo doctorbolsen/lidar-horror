@@ -79,7 +79,11 @@ static func _inkling(t: Node) -> void:
 		m._think_where()
 		apart[m.inkling] = true
 		furthest = maxf(furthest, maxf(absf(m.inkling.x - at.x), absf(m.inkling.z - at.z)))
-	t.check(apart.size() > 15 and furthest > 12.0 and furthest <= (Tuning.INKLING_ASTRAY + 0.5) * Facility.CELL, "it only has an idea of which part of the building you are in (%d guesses, up to %.0f m off)" % [apart.size(), furthest])
+	# Sixty guesses come by most of the cells around, however many of those this building has
+	var r := roundi(Tuning.INKLING_ASTRAY / g.rules.scent)
+	var c := f.cell_of(at)
+	var near := f.cells.filter(func(o: Vector2i) -> bool: return absi(o.x - c.x) <= r and absi(o.y - c.y) <= r).size()
+	t.check(near > 4 and apart.size() > near * 0.7 and furthest > 7.0 and furthest <= (Tuning.INKLING_ASTRAY / g.rules.scent + 1.0) * Facility.CELL, "it only has an idea of which part of the building you are in (%d guesses in %d cells, up to %.0f m off)" % [apart.size(), near, furthest])
 	# Where its rounds take it from the same place, with an idea and without
 	var mean := {}
 	for lean: bool in [false, true]:

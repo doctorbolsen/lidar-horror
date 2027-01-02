@@ -8,7 +8,7 @@ static func _forgiving(t: Node) -> void:
 	await t.fresh()
 	var g: Game = t.g
 	var got := []
-	for lv in 3:
+	for lv in 4:
 		g.level = lv
 		await t.fresh()
 		var m := g.monster
@@ -51,5 +51,10 @@ static func _forgiving(t: Node) -> void:
 	t.check(got[0].speed < Tuning.SPRINT_SPEED and got[1].speed > Tuning.SPRINT_SPEED and got.all(func(o: Dictionary) -> bool: return o.race > Tuning.SPRINT_SPEED and o.race < Tuning.SPRINT_SPEED * 1.1), "you can outrun it, until the escape: there it is a little faster")
 	t.check(got[0].warning > got[1].warning and got[0].tired > got[1].tired and not got[0].heard and got[1].heard, "it warns you longer, rests longer and hears less")
 	t.check(got[1] == got[2], "on hard it is no faster, and no less fair, than on medium")
-	for sense: String in ["hearing", "echo"]:
-		t.check(Levels.ALL[Levels.HARD][sense] > Levels.ALL[Levels.MEDIUM][sense] and Levels.ALL[Levels.HARD][sense] <= 1.08, "its %s is a touch sharper there, and no more" % sense)
+	t.check(got[3].speed == got[2].speed and got[3].race == got[2].race and got[3].warning < got[2].warning and got[3].warning > got[2].warning * 0.8 and got[3].tired < got[2].tired, "in the complex it is no faster either, but warns you a little less and rests less")
+	# Its senses go with the size of the building: on the big ones it hardly met anybody
+	for sense: Array in [["hearing", 1.4, 1.7], ["echo", 1.2, 1.3]]:
+		var by: Array = Levels.ALL.map(func(l: Dictionary) -> float: return l[sense[0]])
+		t.check(by[0] < by[1] and by[1] < by[2] and by[2] < by[3] and by[2] <= sense[1] and by[3] <= sense[2], "its %s is sharper in each building than in the last, up to a point" % sense[0])
+	for more: String in ["scent", "pace", "crawl", "burrows"]:
+		t.check(Levels.ALL[0][more] == 1.0 and Levels.ALL[1][more] == 1.0 and Levels.ALL[2][more] > 1.0 and Levels.ALL[3][more] > Levels.ALL[2][more], "and so is its %s, in the two big ones" % more)

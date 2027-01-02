@@ -75,13 +75,16 @@ run still ends when nobody is left alive inside, even with somebody in the tank.
 PLAY asks where to, which is how hard it will be. In co-op the host chooses in the lobby, with the arrow
 keys or the mouse. The game remembers the last one.
 
-| | OUTPOST (easy) | STATION (normal) | FACILITY (hard) |
-| --- | --- | --- | --- |
-| Building | small, without the generator hall | medium | large |
-| Panels | 3 | 4 | 5 |
-| Security offices | 1 | 1 | 2 |
-| With one panel left | nothing more | the sprinklers come on | the sprinklers come on |
-| The entity | hears and reaches less, warns you longer, can always be outrun, never breaks doors down | as described below | searches the rooms one after another, more often in the part of the building where somebody is, keeps passing the panels, and hears and reaches a touch further |
+| | OUTPOST (easy) | STATION (normal) | FACILITY (hard) | COMPLEX (unfair) |
+| --- | --- | --- | --- | --- |
+| Building | small, without the generator hall | medium | large | vast |
+| Panels | 3 | 4 | 5 | 8 |
+| Security offices | 1 | 1 | 2 | 3 |
+| Echo test chambers, lidar test rooms | 1 of each | 1 of each | 1 of each | 2 of each |
+| Hatches to the tunnels | 3 | 4 | 4 | 12 |
+| The sprinklers come on | never | after the 3rd panel | after the 4th panel | after the 6th panel |
+| What it has learned (see below) | nothing | a little | most of it | everything |
+| The entity | hears and reaches less, warns you longer, can always be outrun, never breaks doors down | as described below | searches the rooms one after another, more often in the part of the building where somebody is, keeps passing the panels, and hears and reaches further | the same, but sharper, sooner and faster, above all through the tunnels; it warns you a little less |
 
 Everything that differs is in `scripts/levels.gd`.
 
@@ -181,8 +184,8 @@ stops dead, and gnaws at the vats in the coolant bay. Any noise puts an end to t
 If the vats get enough of it they burst, and for a minute the cold leaves it curled
 up and harmless.
 
-In the STATION and the FACILITY the sprinklers come on everywhere once one panel is left,
-and stay on until the last one goes. The water covers some of every other sound, yours as well, but it puts the
+Everywhere but in the OUTPOST the sprinklers come on once enough panels are gone: with one left,
+or two in the COMPLEX. They stay on until the last one goes. The water covers some of every other sound, yours as well, but it puts the
 entity on edge: from then on it never really calms down. Puddles form little by little.
 Stepping in one is loud, even crouched, but there is always a dry way round. In the dark
 the lidar now and then catches a drop as it falls.
@@ -197,6 +200,24 @@ a little faster than you, on every difficulty, and it still hears you run: it re
 screams, and comes to where the noise was. So listen where it is. While it throws itself
 about in a room it notices less, and it finds nobody where you no longer are.
 
+### What it has learned
+
+In the bigger buildings it is cleverer. Each of these can be noticed, and each has an answer:
+
+- It stops dead, goes silent and listens. Keep still until it moves again.
+- If you keep hiding from it in rooms, it starts to sniff along their corners. It is slow then: slip out behind it.
+- After a failed hack it may leave with a growl, come back quietly and hang over that panel. It
+  rattles, and the radar shows it. A noise elsewhere draws it off.
+- It follows wet footprints, sniffing. They dry, and a shut blast door ends the trail.
+- It brings a blast door down behind it. There is always another way round, and the door can be cranked open.
+- It drops out of a chase to come at you from the front. Its steps fade, then it clicks ahead of you: turn back. (COMPLEX)
+- It pretends to give up. But it clicks once more as it goes, so be somewhere else soon. (COMPLEX)
+
+In co-op it leaves whoever it has killed alone for a while, so that the others can fetch them: longest in the
+OUTPOST, hardly at all in the COMPLEX.
+
+### Speakers
+
 A speaker lures it if it is close enough to place the sound; further off it
 rampages instead. Leave one on for two minutes and it goes straight there from
 anywhere and destroys it.
@@ -210,12 +231,12 @@ and is noisy. It does nothing once the exit is open.
 
 ## The echo test chamber
 
-It lets no sound in or out. The entity cannot hear or echo-locate you there, only
+The COMPLEX has two of them. It lets no sound in or out. The entity cannot hear or echo-locate you there, only
 bump into you, but you cannot hear it coming either.
 
 ## The lidar test room
 
-Every building has one: a black room with charts on the walls and a cradle under an
+Every building has one, and the COMPLEX two: a black room with charts on the walls and a cradle under an
 old projector. Put the lidar in the cradle (E) and the screen comes down and shows every
 dot it still remembers: the whole plan, a closer look at what is around the room, then
 all of it at an angle, with an amber mark where you are. The lidar slowly charges and
@@ -249,9 +270,9 @@ last panel is down. Without one, or if the tank is not done, being caught is the
 
 ## Panels and offices
 
-The security offices (two in the FACILITY, otherwise one) share the speakers and blast doors. Most panels
+The security offices (two in the FACILITY, three in the COMPLEX, otherwise one) share the speakers and blast doors. Most panels
 have a speaker beside them, so the entity can be lured into smashing them. One panel
-(two in the FACILITY) is nowhere near a speaker, and the entity cannot break it:
+(two in the FACILITY, three in the COMPLEX) is nowhere near a speaker, and the entity cannot break it:
 somebody has to hack it.
 
 The lockdown has shut nearly everything down, and the office screen shows what little is
@@ -278,6 +299,9 @@ above. You go on hands and knees: faster than a walk, but loud, or quietly and s
 Ctrl held. There is no room to use anything, and no need of the lidar, for there are lamps.
 You can drag a teammate's remains through. You are not the only one who knows the way, and
 the other one is at home there.
+
+Under the COMPLEX lies nearly a kilometre of them, with twelve hatches, and signs at the forks say where
+they lead. It goes that way often, and races through as long as nobody is inside.
 
 Once the sprinklers are on, the water has to go somewhere, and it takes about three and a half
 minutes. It makes every move louder, then slower, and in the end there is no air left. From
@@ -315,6 +339,12 @@ the time, with your route and the entity's.
 Panels blink red while they hold. Hacked ones shine a steady green; ones the
 entity smashed are dark.
 
+## Achievements
+
+There are 22. ACHIEVEMENTS on the title lists them, with what to do for each, and a small note comes up in the
+corner when you earn one. They are kept on your own computer, in co-op too. Runs with god mode do not
+count, and the tutorials count only towards "Lidar Certified!".
+
 ## Testing cheats (solo, or as the host)
 
 F1 turns god mode on: gear never runs out, and being caught plays the whole
@@ -323,7 +353,7 @@ stops the entity from noticing you. F1 again turns everything off.
 
 ## Where things are
 
-- `scripts/levels.gd`: the three difficulties
+- `scripts/levels.gd`: the four difficulties
 - `scripts/tuning.gd`: every other balance number (speeds, noise radii, chances, timers)
 - `scripts/game.gd`: menus, networking, winning and losing
 - `scripts/title.gd`, `scripts/intro.gd`: the title screen and the opening scene
@@ -343,6 +373,10 @@ stops the entity from noticing you. F1 again turns everything off.
 - `scripts/furniture.gd`, `scripts/kit.gd`: every object in the building, modelled in code
 - `scripts/hack_ui.gd`: the six panel locks
 - `scripts/monster.gd`: entity behaviour
+- `scripts/wits.gd`: the tricks it has learned
+- `scripts/tracks.gd`, `shaders/footprint.gdshader`: wet footprints
+- `scripts/achievements.gd`: the list of achievements; `scripts/feats.gd`: when they are earned
+- `scripts/feat_note.gd`, `scripts/feats_ui.gd`, `scripts/feat_icons.gd`: the note, the list and the icons
 - `scripts/entity_body.gd`, `shaders/flesh.gdshader`: how the entity looks and moves (`SIZE` is how big it is)
 - `tools/make_entity.py`: sculpts the entity into `models/` (needs numpy)
 - `scripts/thief.gd`, `shaders/thief.gdshader`: what the players look like to each other, how they move, what they hold, and how they end
@@ -379,11 +413,13 @@ stops the entity from noticing you. F1 again turns everything off.
 
 ## Checks
 
-`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session, a full game of eight with a ninth at the door, one that players drop out of, one where somebody is caught and grown again and one where somebody drowns.
+`tests/run.sh` (and `tests/nat.sh`, which joins games through pretend home routers) runs everything, including a three-player co-op session, a full game of eight with a ninth at the door, one that players drop out of, one where somebody is caught and grown again, one where somebody drowns and one about the achievements.
 A finished build can be tried with `Detection.x86_64 -- --start`, which skips the menu.
 Frame rates: `godot --path . res://tests/shots.tscn -- /tmp fps`, with nothing else running.
 `tests/shots.tscn` and `tests/model.tscn` take screenshots of the game and the entity.
 `tests/danger.py run FILE --seeds 40`, then `show FILE`, measures how dangerous the entity is on each difficulty.
+`tests/crew.py run FILE` does so for groups: one or four simulated people play whole runs and fetch each other. `--loud` makes them beginners.
+`tests/mapstat.tscn` measures the buildings: size, tunnels and how long they take to make.
 `tests/tank.tscn` measures how often the entity is at the cloning tank when somebody steps out.
 `tests/escape.py FILE` does the same for the run to the exit.
 `tests/sheet.tscn` makes contact sheets of the entity in every pose, by light and by lidar.

@@ -28,7 +28,7 @@ var ways: Crawlways ## null on the first tutorial map, and then none of this eve
 var stage := ABOVE
 var t := 0.0 ## seconds into that
 # On the host
-var rest := randf_range(Tuning.CRAWL_FIRST.x, Tuning.CRAWL_FIRST.y) ## seconds until it may take them on a whim
+var rest := 0.0 ## seconds until it may take them on a whim
 var since := 0.0 ## seconds since it was last in there
 var hunt_rest := 0.0 ## seconds until it will come in after somebody
 var touring := false ## it means to go through them for its own sake
@@ -55,8 +55,29 @@ var _roar := 0.0
 func _init(of: Monster) -> void:
 	m = of
 	ways = of.fac.crawl
+	rest = randf_range(Tuning.CRAWL_FIRST.x, Tuning.CRAWL_FIRST.y) / often()
 	if ways:
 		ways.beast = self
+
+## How much more often than elsewhere it takes them in this building.
+func often() -> float:
+	return m.game.rules.burrows
+
+## Its speed along the bore: see `crawl` in Levels. After somebody in there it is no
+## faster than anywhere else, or there would be no getting away.
+func top_speed(hunting := false) -> float:
+	return Tuning.ENTITY_CRAWL * ways.drag() * (1.0 if hunting else m.game.rules.crawl)
+
+var _apart: Array[PackedFloat32Array] = [] ## metres from ladder to ladder; they never move
+
+func _between_ladders(i: int, j: int) -> float:
+	if _apart.is_empty():
+		for a in ways.ladders:
+			var row := PackedFloat32Array()
+			for b in ways.ladders:
+				row.append(ways.distance(a.global_position, b.global_position))
+			_apart.append(row)
+	return _apart[i][j]
 
 func on() -> bool:
 	return stage != ABOVE
@@ -141,7 +162,7 @@ func _allowed(into: bool) -> bool:
 	if touring and m.state == Monster.S.WANDER:
 		return true
 	# On its rounds only now and then. With a purpose, more often
-	return rest <= 0.0 if m.state in [Monster.S.WANDER, Monster.S.SEARCH] else since > Tuning.CRAWL_AGAIN and m.state != Monster.S.CHASE
+	return rest <= 0.0 if m.state in [Monster.S.WANDER, Monster.S.SEARCH] else since > Tuning.CRAWL_AGAIN / often() and m.state != Monster.S.CHASE
 
 ## Monster is about to go somewhere. If there is a much quicker way through here, or if
 ## that is where it has to be, this does the walking and returns true.
@@ -176,11 +197,15 @@ func _choose(p: Vector3, pace: float) -> bool:
 		return false
 	var me := m.global_position
 	var above := INF if into else _walk(me, p) / pace
-	if above < Tuning.CRAWL_WORTH:
+	if above < Tuning.CRAWL_WORTH / sqrt(often()):
 		return false
-	var rush := Tuning.ENTITY_CRAWL * ways.drag()
+	var rush := top_speed(into)
 	var best := INF
 	var in_there := 0.0
+	var on_from := PackedFloat32Array() # from each hatch to where it is going
+	if not into:
+		for h in ways.hatches:
+			on_from.append(_walk(h.global_position, p) / pace)
 	for i in ways.hatches.size():
 		var to := _walk(me, ways.hatches[i].global_position) / pace
 		if into:
@@ -193,15 +218,17 @@ func _choose(p: Vector3, pace: float) -> bool:
 		for j in ways.hatches.size():
 			if i == j:
 				continue
-			var under := Tuning.ENTITY_KNOCK * 2.0 + Tuning.ENTITY_CRAWL_TIME * 2.0 + CLIMB + ways.distance(ways.ladders[i].global_position, ways.ladders[j].global_position) / rush
-			var all := to + under + _walk(ways.hatches[j].global_position, p) / pace
+			var under := Tuning.ENTITY_KNOCK * 2.0 + Tuning.ENTITY_CRAWL_TIME * 2.0 + CLIMB + _between_ladders(i, j) / rush
+			var all := to + under + on_from[j]
 			if all < best:
 				best = all
 				at = i
 				in_there = to + under
 	if best == INF or in_there + Tuning.CRAWL_MARGIN > _dry_for():
 		return false
-	return into or best < above * (1.3 if touring else Tuning.CRAWL_GAIN)
+	if touring: # for the sake of it; where it is at home down there, even at a loss
+		return best < above * 1.3 + 4.0 * (often() - 1.0)
+	return into or best < above * minf(0.95, Tuning.CRAWL_GAIN + 0.1 * (often() - 1.0))
 
 ## On its rounds: now and then it makes for the other side of the building this way.
 func tour() -> bool:
@@ -214,7 +241,7 @@ func tour() -> bool:
 		if d < INF and d * randf_range(0.6, 1.0) > far:
 			far = d * randf_range(0.6, 1.0)
 			to = h.global_position
-	if far < 24.0:
+	if far < (24.0 if often() <= 1.0 else 16.0):
 		return false
 	m.target = m.fac.cell_pos(m.fac.random_cell_near(m.fac.cell_of(to), 2))
 	if m.game.rules.rounds: # its rounds go on over there, at the nearest panel that is still up
@@ -309,7 +336,7 @@ func run(dt: float) -> void:
 				m.global_position -= m.global_basis.z * LONG / 2
 				stage = ABOVE
 				touring = false
-				rest = randf_range(Tuning.CRAWL_REST.x, Tuning.CRAWL_REST.y)
+				rest = randf_range(Tuning.CRAWL_REST.x, Tuning.CRAWL_REST.y) / often()
 				hunt_rest = maxf(hunt_rest, Tuning.CRAWL_HUNT_REST * randf_range(0.7, 1.3))
 				_going = false
 				_think = 0.0
@@ -340,7 +367,7 @@ func _must_leave() -> bool:
 	if m.docile > 0.0 or ways.flooded():
 		return true
 	var l := ways.nearest(m.global_position)
-	return m.game.raining and l != null and ways.distance(m.global_position, l.global_position) / (Tuning.ENTITY_CRAWL * ways.drag()) + 10.0 > _dry_for()
+	return m.game.raining and l != null and ways.distance(m.global_position, l.global_position) / top_speed() + 10.0 > _dry_for()
 
 func _along(dt: float) -> void:
 	if not ways.bore.has(Vector2i(floori(m.global_position.x / Facility.CELL), floori(m.global_position.z / Facility.CELL))):
@@ -373,7 +400,7 @@ func _along(dt: float) -> void:
 		if Crawlways.inside(p.global_position) and p.global_position.distance_to(m.global_position) < 1.6 and not ways.in_niche(p.global_position) and not m._fair(p):
 			speed = 0.0
 			return
-	var top := Tuning.ENTITY_CRAWL * ways.drag()
+	var top := top_speed(Crawlways.inside(goal) and Crawlways.inside(_goal()) or _anybody_below())
 	if m.docile > 0.0:
 		top = Tuning.DOCILE_SPEED * 2.0
 	var left := ways.distance(m.global_position, goal)
@@ -381,7 +408,7 @@ func _along(dt: float) -> void:
 	var bend := _to_bend(goal)
 	if bend < 1.6:
 		top = minf(top, Tuning.ENTITY_CRAWL * 0.6)
-	speed = top if speed > top else move_toward(speed, top, dt * Tuning.ENTITY_CRAWL_GAIN)
+	speed = top if speed > top else move_toward(speed, top, dt * Tuning.ENTITY_CRAWL_GAIN * m.game.rules.crawl)
 	if not _go(goal, speed * dt):
 		return
 	if Crawlways.inside(_goal()) and not leaving and m.state != Monster.S.CHASE:
@@ -390,6 +417,9 @@ func _along(dt: float) -> void:
 		at = out
 		begin(POUNDING)
 		speed = 0.0
+
+func _anybody_below() -> bool:
+	return m._quarry().any(func(p: Player) -> bool: return Crawlways.inside(p.global_position))
 
 ## After somebody down here. Where to, or INF if it stays where it is for the moment.
 func _hunt(dt: float) -> Vector3:
@@ -421,7 +451,7 @@ func _choose_out() -> void:
 	var best := INF
 	out = 0
 	for i in ways.ladders.size():
-		var d := ways.distance(m.global_position, ways.ladders[i].global_position) / Tuning.ENTITY_CRAWL + _walk(ways.hatches[i].global_position, _out_for) / 3.0
+		var d := ways.distance(m.global_position, ways.ladders[i].global_position) / top_speed() + _walk(ways.hatches[i].global_position, _out_for) / 3.0
 		if d < best:
 			best = d
 			out = i
