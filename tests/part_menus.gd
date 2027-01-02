@@ -134,9 +134,10 @@ static func run(t: Node) -> void:
 		for note: String in g.title.notes():
 			bare = bare and digits.search(note.get_slice("best ", 0)) == null
 	g.title.sheet = Title.Sheet.MAIN
-	t.check(bare and Levels.NAMES == ["OUTPOST", "STATION", "FACILITY"] and Levels.NOTES == ["Easy", "Normal", "Hard"], "no note gives away a number, but for the best time")
+	t.check(bare and Levels.NAMES == ["OUTPOST", "STATION", "FACILITY", "COMPLEX"] and Levels.NOTES == ["Easy", "Normal", "Hard", "Unfair"], "no note gives away a number, but for the best time")
 	g.state = Game.State.LOBBY
 	g.reach.way = Reach.Way.HOME
+	g.choose_level(Levels.EASY)
 	t.press(KEY_RIGHT)
 	t.press(KEY_RIGHT)
 	t.check(g.level == Levels.HARD, "the arrows choose in the lobby")

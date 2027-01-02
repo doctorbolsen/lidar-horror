@@ -37,7 +37,7 @@ static func run(t: Node) -> void:
 	# Kept, and nonsense thrown out
 	var file := OS.get_temp_dir().path_join("detection-gfx-%d.cfg" % OS.get_process_id())
 	Settings.gfx = Graphics.PRESETS[0].duplicate()
-	Settings.best = {0: 100.5, 4: 250.0}
+	Settings.best = {0: 100.5, 101: 250.0}
 	Settings.save(file)
 	Settings.gfx = Graphics.HIGH.duplicate()
 	Settings.best = {}
@@ -45,10 +45,10 @@ static func run(t: Node) -> void:
 	t.check(Graphics.preset(Settings.gfx) == 0 and Settings.best_time(0, false) == 100.5 and Settings.best_time(1, true) == 250.0, "saved and loaded again")
 	var bad := ConfigFile.new()
 	bad.set_value("settings", "gfx", {"scale": 0.0, "haze": "no", "other": 3})
-	bad.set_value("settings", "best", {9: 3.0, "x": 1.0, 1: -4.0, 2: 77.0})
+	bad.set_value("settings", "best", {9: 3.0, "x": 1.0, 1: -4.0, 2: 77.0, 4: 88.0})
 	bad.save(file)
 	Settings.load_file(file)
-	t.check(Settings.gfx.scale == Graphics.LEAST and Settings.gfx.haze == true and Settings.gfx.size() == Graphics.HIGH.size() and Settings.best == {2: 77.0}, "nonsense in the file is ignored")
+	t.check(Settings.gfx.scale == Graphics.LEAST and Settings.gfx.haze == true and Settings.gfx.size() == Graphics.HIGH.size() and Settings.best == {2: 77.0, 101: 88.0}, "nonsense in the file is ignored, and co-op times from before COMPLEX are kept")
 	DirAccess.remove_absolute(file)
 	Settings.gfx = Graphics.HIGH.duplicate()
 	Settings.best = {}

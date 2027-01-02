@@ -7,7 +7,7 @@ extends Node
 signal changed
 
 const FILE := "user://settings.cfg"
-const KEPT := ["fullscreen", "volumes", "mouse", "stick", "tips", "keys", "pads", "level", "gfx", "vsync", "best"]
+const KEPT := ["fullscreen", "volumes", "mouse", "stick", "tips", "keys", "pads", "level", "gfx", "vsync", "best", "book"]
 ## The volume controls, in the order to show them. Which sound is on which: Sfx.CHANNEL.
 const CHANNELS := [["master", "Master"], ["ambience", "Ambience"], ["entity", "Entity"], ["tools", "Tools and player"], ["facility", "Facility"], ["interface", "Interface"], ["music", "Music"]]
 const MOUSE_RANGE := Vector2(0.2, 3.0)
@@ -41,6 +41,8 @@ var level: int = Levels.MEDIUM ## the difficulty last played
 var gfx := Graphics.HIGH.duplicate() ## what the graphics card has to do: see Graphics
 var vsync := true
 var best := {} ## the quickest way out, in seconds: see best_time
+var book := 2 ## how those are numbered
+const TOGETHER := 100 ## the co-op ones begin here
 var tips := true ## explain the tools at the start of a run
 var keys := {} ## action -> its key, as in DEFAULTS, only where it differs from the default
 var pads := {} ## the same for the controller, as in PADS
@@ -73,8 +75,14 @@ func load_file(path := FILE) -> void:
 	stick = clampf(stick, MOUSE_RANGE.x, MOUSE_RANGE.y)
 	level = clampi(level, 0, Levels.ALL.size() - 1)
 	gfx = Graphics.checked(gfx)
+	if not f.has_section_key("settings", "book"): # from when there were three levels, and co-op came right after them
+		for id in [3, 4, 5]:
+			if best.has(id):
+				best[id - 3 + TOGETHER] = best[id]
+				best.erase(id)
+	book = 2
 	for id: Variant in best.keys():
-		if not id is int or id < 0 or id >= Levels.ALL.size() * 2 or not (best[id] is float) or not is_finite(best[id]) or best[id] <= 0.0:
+		if not id is int or id < 0 or id % TOGETHER >= Levels.ALL.size() or id >= TOGETHER * 2 or not (best[id] is float) or not is_finite(best[id]) or best[id] <= 0.0:
 			best.erase(id)
 	for action: Variant in keys.keys():
 		if not DEFAULTS.has(action) or not keys[action] is int or not bindable(keys[action]):
@@ -141,9 +149,9 @@ func _input(e: InputEvent) -> void:
 
 # --- Best times ---
 
-## Alone and with others are different things: the second half is for co-op.
+## Alone and with others are different things.
 static func _which(how_hard: int, together: bool) -> int:
-	return how_hard + (Levels.ALL.size() if together else 0)
+	return how_hard + (TOGETHER if together else 0)
 
 ## The quickest anybody got out on this computer, or 0.
 func best_time(how_hard: int, together: bool) -> float:

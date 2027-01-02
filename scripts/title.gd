@@ -6,7 +6,7 @@ const TITLE_SIZE := Vector2(1000, 170)
 ## What is on the plates. Three of the first ones open a sheet of their own.
 enum Sheet { MAIN, LEVEL, TUTORIAL, CO_OP }
 const ITEMS := ["PLAY", "TUTORIAL", "CO-OP", "OPTIONS", "CONTROLS", "QUIT"]
-const NOTES := ["One person", "Induction", "Up to four, anywhere", "", "", ""]
+const NOTES := ["One person", "Induction", "Up to eight, anywhere", "", "", ""]
 const LESSONS := ["BASIC", "ADVANCED"]
 const LESSON_NOTES := ["Start here", "The rest of the site"]
 const WAYS := ["HOST", "JOIN"]

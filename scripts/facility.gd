@@ -138,7 +138,7 @@ func build() -> void:
 	Ranging.furnish(self)
 	CloneLab.furnish(self)
 	_dress_halls()
-	if rules.sprinklers and (not tutorial or advanced):
+	if rules.sprinklers > 0 and (not tutorial or advanced):
 		Deluge.fit_heads(self)
 	_place_red_lights()
 	if crawl:
@@ -1306,7 +1306,7 @@ func _populate() -> void:
 			avoid.append(c)
 		var panel := Panel3D.new()
 		panel.index = i
-		panel.puzzle = puzzles[i]
+		panel.puzzle = puzzles[i % puzzles.size()]
 		_mount(panel, c, 1.3, -0.5)
 		panels.append(panel)
 		panel.lone = alone

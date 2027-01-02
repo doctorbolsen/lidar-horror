@@ -8,7 +8,7 @@ static func run(t: Node) -> void:
 	g.title._out_for = 1.0
 	await t.snap("m_title2")
 	g.title.open(Title.Sheet.LEVEL)
-	Settings.best = {1: 754.0, 4: 1190.0}
+	Settings.best = {1: 754.0, 101: 1190.0}
 	await t.snap("m_level")
 	g.title.open(Title.Sheet.TUTORIAL)
 	await t.snap("m_tutorial")

@@ -544,6 +544,9 @@ func _let_fall(away: Vector3, over: float) -> void:
 	visible = true
 	var space := get_world_3d().direct_space_state
 	var at := who.game.floor_under(who.global_position)
+	var left: Remains = who.game.remains.get(who.peer_id)
+	if left and not left.bagged: # the host's word on where that was
+		at = who.game.floor_under(left.global_position)
 	var first := atan2(-away.x, -away.z) # the head end goes first
 	var facing := first
 	var best := -1.0

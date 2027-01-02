@@ -993,7 +993,7 @@ func _panel_down(index: int, smashed: bool) -> void:
 	lock_sign.show_left(panels_left)
 	if panels_left > 0:
 		cues.panel_down()
-		if panels_left == 1 and rules.sprinklers and not tutorial and multiplayer.is_server():
+		if rules.sprinklers > 0 and facility.panels.size() - panels_left == rules.sprinklers and not tutorial and multiplayer.is_server():
 			break_system("sprinklers")
 		return
 	# Everything goes out at once. Each computer counts the hush down for itself, but it
@@ -1657,19 +1657,24 @@ func catch_player(p: Player) -> void:
 	_lose_tracker(p)
 	_empty_dock(p)
 	_drop_remains(p)
-	_player_caught.rpc(p.peer_id)
+	_player_caught.rpc(p.peer_id, p.global_position)
 	_check_over()
 
 @rpc("authority", "call_local", "reliable")
-func _player_caught(id: int) -> void:
+func _player_caught(id: int, at: Vector3) -> void:
 	var p: Player = players.get(id)
 	if p == null or not p.alive:
 		return
+	# They lie where the host saw them, for everybody. Each computer's own idea of that is a
+	# moment old, and by a hatch a moment is the difference between two floors.
+	if p != player:
+		p.global_position = at
+		p.net_pos = at
 	record.gone(p, false, run_time)
 	p.alive = false
 	p.remove_from_play()
 	if co_op() and facility.clone_lab:
-		_lay_remains(id, p.global_position, false)
+		_lay_remains(id, at, false)
 	if p != player:
 		say("PLAYER %d DOWN" % p.number)
 		return

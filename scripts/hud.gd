@@ -88,7 +88,7 @@ func _draw_lobby() -> void:
 	_levels.clear()
 	if joined: # how hard it will be: the host's to choose, and everybody's to see
 		for i in Levels.NAMES.size():
-			_levels.append(Rect2(r.position + Vector2((r.size.x - 440) / 2 + i * 150, y), Vector2(140, 32)))
+			_levels.append(Rect2(r.position + Vector2((r.size.x - 518) / 2 + i * 131, y), Vector2(125, 32)))
 			MenuRows.row(self, _levels[i], Levels.NAMES[i], i == game.level, "", -1.0, 18)
 			var best := Settings.best_time(i, true)
 			MenuRows.words(self, _levels[i].position + Vector2(MenuRows.IN, 50), Levels.NOTES[i], Style.SMALL, MenuRows.PALE)
