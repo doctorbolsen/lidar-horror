@@ -23,6 +23,7 @@ static func run(t: Node) -> void:
 	await t.snap("progress")
 	g.job.challenge = Job.State.FAILED
 	g.job.contract = Job.State.DONE
+	g.job.now = 60
 	await t.wait(0.5)
 	await t.snap("changed")
 	g.set_paused(true)
@@ -43,6 +44,7 @@ static func run(t: Node) -> void:
 	await t.snap("recap")
 	# Every combination of stars, and the longest words there are
 	await go(t, {id = "hack", count = 4}, {id = "alive", alone = true})
+	g.job.goals.valuables = {any = 2}
 	g.end_hush()
 	g._player_out.rpc()
 	g.job.challenge = Job.State.FAILED

@@ -1,6 +1,6 @@
 extends RefCounted
 ## Contracts and challenges: what is drawn for which building, and every one of them met and
-## not met, on all four levels.
+## not met. The levels are in part_jobs_small.gd and part_jobs_big.gd.
 
 const OPEN := Job.State.OPEN
 const DONE := Job.State.DONE
@@ -10,14 +10,18 @@ static func run(t: Node) -> void:
 	await t.fresh()
 	_draw(t)
 	_strange(t)
-	for level in Levels.ALL.size():
-		await _contracts(t, level)
-		await _challenges(t, level)
 	await _fits(t)
 	await _scan(t)
 	await _ends(t)
 	await _screen(t)
 	_plain(t)
+
+## Everything on two of the levels: part_jobs_small.gd and part_jobs_big.gd.
+static func levels(t: Node, which: Array) -> void:
+	await t.fresh()
+	for level: int in which:
+		await _contracts(t, level)
+		await _challenges(t, level)
 
 ## A run with these goals. Nothing moves in it but what we move.
 static func go(t: Node, level: int, contract := {}, challenge := {}, ids := [1]) -> void:
@@ -29,6 +33,12 @@ static func go(t: Node, level: int, contract := {}, challenge := {}, ids := [1])
 	g.events.timer = 1e9
 	g.player.set_physics_process(false)
 	await t.frames(3)
+
+## Other goals in the same building.
+static func ask(t: Node, contract := {}, challenge := {}) -> void:
+	t.g.record = RunLog.new()
+	t.g.player.global_position = t.g.facility.cell_pos(t.g.facility.exit_cell)
+	t.g.job.begin({valuables = {}, contract = contract, challenge = challenge})
 
 static func look(t: Node) -> void:
 	await t.frames(16) # it looks five times a second
@@ -114,43 +124,22 @@ static func _contracts(t: Node, level: int) -> void:
 	var name: String = Levels.NAMES[level]
 	var all := Levels.ALL[level]
 	var soft: int = Job.smashable(all)
-	# Panels
-	await go(t, level, {id = "hack", count = all.panels})
-	var f := g.facility
-	t.check(f.panels.filter(func(p: Panel3D) -> bool: return not p.lone).size() == soft, "%s: %d panels can be smashed, as the rules say" % [name, soft])
-	g.report_hack(0, true)
-	var ok := await _is(t, OPEN, 1)
-	for i in f.panels.size():
-		g.report_hack(i, true)
-	t.check(ok and await _is(t, DONE), "%s: hack them all" % name)
-	await go(t, level, {id = "hack", count = all.panels})
-	g.entity_broke_panel(0)
-	t.check(await _is(t, FAILED), "but not if it smashes one")
-	await go(t, level, {id = "smash", count = soft})
-	for i in soft:
-		ok = await _is(t, OPEN, i)
-		g.entity_broke_panel(i)
-	t.check(ok and await _is(t, DONE), "%s: have it smash %d" % [name, soft])
-	await go(t, level, {id = "smash", count = soft})
-	g.report_hack(soft, true) # one of the lone ones
-	ok = await _is(t, OPEN)
-	g.report_hack(0, true)
-	t.check(ok and await _is(t, FAILED), "impossible once too few are left")
-	# The entity
 	await go(t, level, {id = "entity"})
+	var f := g.facility
+	# The entity
 	g.report_scan(g.player.global_position, 20)
-	ok = await _is(t, OPEN, 13)
+	var ok := await _is(t, OPEN, 13)
 	g.report_scan(g.player.global_position, 999999)
 	ok = ok and await _is(t, OPEN)
 	for i in 5:
 		g.report_scan(g.player.global_position, 22)
 	t.check(ok and await _is(t, DONE), "%s: scan the entity" % name)
-	await go(t, level, {id = "collar"})
+	ask(t, {id = "collar"})
 	g.request_tracker()
 	ok = g.tracker_holder == 1 and await _is(t, OPEN)
 	g.press_tracker()
 	t.check(ok and await _is(t, DONE), "%s: set off its collar" % name)
-	await go(t, level, {id = "flash"})
+	ask(t, {id = "flash"})
 	g.monster.global_position = g.player.global_position + Vector3(0, 0, -Job.NEAR_IT - 1.0)
 	g.use_flash()
 	ok = await _is(t, OPEN)
@@ -162,14 +151,9 @@ static func _contracts(t: Node, level: int) -> void:
 	g.monster.global_position = g.player.global_position + Vector3(0, 0, -Job.NEAR_IT + 1.0)
 	g.use_flash()
 	t.check(ok and await _is(t, DONE), "%s: the bypass, close to it and on the same floor" % name)
-	for id: String in ["collar", "flash", "smash"]:
-		await go(t, level, {id = id, count = 1})
-		for i in g.facility.panels.size():
-			g.report_hack(i, true)
-		t.check(await _is(t, FAILED), "%s is impossible once the lockdown is off" % id)
 	# Places
-	await go(t, level, {id = "crawl"})
-	var hatch := func(i: int) -> Vector2i: return g.facility.cell_of(g.facility.crawl.hatches[i].global_position)
+	ask(t, {id = "crawl"})
+	var hatch := func(i: int) -> Vector2i: return f.cell_of(f.crawl.hatches[i].global_position)
 	stand(t, hatch.call(0), true)
 	await look(t)
 	stand(t, hatch.call(0))
@@ -180,22 +164,23 @@ static func _contracts(t: Node, level: int) -> void:
 	ok = ok and await _is(t, OPEN)
 	stand(t, hatch.call(1))
 	t.check(ok and await _is(t, DONE), "%s: crawl, but to another hatch" % name)
-	await go(t, level, {id = "crawl"})
+	ask(t, {id = "crawl"})
 	stand(t, hatch.call(0), true)
 	await look(t)
-	g.facility.crawl.level = 1.0
+	f.crawl.level = 1.0
 	ok = await _is(t, OPEN)
 	stand(t, hatch.call(0))
 	t.check(ok and await _is(t, FAILED), "impossible in full tunnels, but not for somebody who is in them")
+	f.crawl.level = 0.0
 	if all.offices > 1:
-		await go(t, level, {id = "offices", count = all.offices})
-		var offices := g.facility.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SECURITY)
+		ask(t, {id = "offices", count = all.offices})
+		var offices := f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SECURITY)
 		for i in offices.size():
 			ok = await _is(t, OPEN, i)
 			stand(t, offices[i].rect.position)
 		t.check(ok and await _is(t, DONE), "%s: %d offices" % [name, offices.size()])
-	await go(t, level, {id = "dock"})
-	var r := g.facility.rangings[-1]
+	ask(t, {id = "dock"})
+	var r := f.rangings[-1]
 	for i in 60:
 		g.player.lidar._fire()
 	g.player.global_position = r.to_global(Vector3(0, 0, 2.2)) * Vector3(1, 0, 1)
@@ -203,15 +188,41 @@ static func _contracts(t: Node, level: int) -> void:
 	g.request_dock(true)
 	t.check(ok and g.docked(r.index) == 1 and await t.until(func() -> bool: return g.job.contract == DONE, Job.WATCH + 8.0), "%s: watch the picture" % name)
 	# Mapping, as the map at the end has it
-	await go(t, level, {id = "map", share = 20})
-	for i in g.facility.cells.size() / 4:
+	ask(t, {id = "map", share = 20})
+	for i in f.cells.size() / 4:
 		for k in Recap.ENOUGH:
-			g.log_dot(g.facility.cell_pos(g.facility.cells[i]) + Vector3(k * 0.3 - 0.8, 1.0, 0.1), RunLog.WALL)
+			g.log_dot(f.cell_pos(f.cells[i]) + Vector3(k * 0.3 - 0.8, 1.0, 0.1), RunLog.WALL)
 	ok = await _is(t, DONE)
 	g.recap.log = g.record
-	g.recap._survey(g.facility)
+	g.recap._survey(f)
 	t.check(ok and g.job.now == roundi(g.recap.share * 100.0), "%s: map a part of it, counted as at the end (%d%%)" % [name, g.job.now])
 	g.recap.log = null
+	# Panels
+	t.check(f.panels.filter(func(p: Panel3D) -> bool: return not p.lone).size() == soft, "%s: %d panels can be smashed, as the rules say" % [name, soft])
+	ask(t, {id = "hack", count = all.panels})
+	g.report_hack(0, true)
+	ok = await _is(t, OPEN, 1)
+	for i in f.panels.size():
+		g.report_hack(i, true)
+	t.check(ok and await _is(t, DONE), "%s: hack them all" % name)
+	ok = true
+	for id: String in ["collar", "flash", "smash"]:
+		ask(t, {id = id, count = 1})
+		ok = ok and await _is(t, FAILED)
+	t.check(ok, "the collar, the bypass and smashing are impossible once the lockdown is off")
+	await go(t, level, {id = "hack", count = all.panels})
+	g.entity_broke_panel(0)
+	t.check(await _is(t, FAILED), "hacking them all is, once it has smashed one")
+	ask(t, {id = "smash", count = soft})
+	for i in range(1, soft):
+		ok = ok and await _is(t, OPEN, i)
+		g.entity_broke_panel(i)
+	t.check(ok and await _is(t, DONE), "%s: have it smash %d" % [name, soft])
+	await go(t, level, {id = "smash", count = soft})
+	g.report_hack(soft, true) # one of the lone ones
+	ok = await _is(t, OPEN)
+	g.report_hack(0, true)
+	t.check(ok and await _is(t, FAILED), "impossible once too few are left")
 
 ## All the rooms it can ask for are there, whatever level.
 static func _scan(t: Node) -> void:
@@ -259,29 +270,35 @@ static func _rule(t: Node, state: int) -> bool:
 static func _challenges(t: Node, level: int) -> void:
 	var g: Game = t.g
 	var name: String = Levels.NAMES[level]
+	await go(t, level, {}, {}, [1, 7])
+	var spent := [0]
 	var broken := {
-		"alive": func() -> void: g.catch_player(g.players[7]),
 		"tunnels": func() -> void: stand(t, g.facility.cell_of(g.facility.crawl.hatches[0].global_position), true),
-		"bypass": func() -> void: g.use_flash(),
+		"bypass": func() -> void:
+			g.overload_left = 0.0
+			g.use_flash(),
 		"boards": func() -> void: g.open_board(g.facility.boards[0]),
-		"frozen": _freeze.bind(t),
 		"radar": func() -> void: g.player.radar.tick(0.1, true),
 		"hacks": func() -> void: g.report_hack(0, false),
 		"speakers": func() -> void: g.request_speaker(0, true),
-		"batteries": func() -> void: g.request_battery(0),
+		"batteries": func() -> void:
+			spent[0] += 1
+			g.request_battery(spent[0] % g.facility.batteries.size()),
 		"chamber": func() -> void: stand(t, g.facility.lair),
+		"frozen": _freeze.bind(t),
+		"alive": func() -> void: g.catch_player(g.players[7]),
 	}
 	var open := true
 	var all := true
-	for id: String in Job.CHALLENGES:
-		await go(t, level, {}, {id = id}, [1, 7] if id == "alive" else [1])
-		var before := await _rule(t, OPEN)
+	for id: String in broken:
+		ask(t, {}, {id = id})
 		for other: String in broken:
-			if other != id and other not in ["alive", "boards"] and not (id == "frozen" and other == "chamber"):
+			if other != id and other not in ["alive", "frozen"] and (other != "batteries" or spent[0] < 7):
 				broken[other].call()
 				await t.frames(14)
 				g.player.global_position = g.facility.cell_pos(g.facility.exit_cell)
-		if not before or not await _rule(t, OPEN):
+				g.board.close()
+		if not await _rule(t, OPEN):
 			print("  broken by something else: ", id)
 			open = false
 		broken[id].call()
@@ -289,7 +306,7 @@ static func _challenges(t: Node, level: int) -> void:
 			print("  not broken: ", id)
 			all = false
 		g.board.close()
-	t.check(open, "%s: no challenge is broken by what it does not forbid" % name)
+	t.check(broken.size() == Job.CHALLENGES.size() and open, "%s: no challenge is broken by what it does not forbid" % name)
 	t.check(all, "%s: and each by what it does" % name)
 
 static func _freeze(t: Node) -> void:
@@ -358,7 +375,9 @@ static func _ends(t: Node) -> void:
 	g.catch_player(g.player)
 	t.check(g.state == Game.State.PLAY and g.job.challenge == FAILED, "a second life is one too many")
 	await go(t, Levels.EASY, {id = "entity"}, {})
+	await look(t)
 	g.catch_player(g.player)
+	await t.frames(3)
 	t.check(g.state == Game.State.DEAD and not g.job_ui.visible, "nobody got out: no stars")
 
 # --- On the screen ---
