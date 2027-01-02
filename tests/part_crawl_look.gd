@@ -9,9 +9,9 @@ static func run(t: Node) -> void:
 	var puddled := 0
 	var floored := 0
 	var known := {} # the same few meshes, over and over
-	for go in 3:
+	for go in Levels.ALL.size():
 		if t.g:
-			t.g.choose_level(go % 3)
+			t.g.choose_level(go)
 		await t.fresh()
 		var g: Game = t.g
 		var f := g.facility

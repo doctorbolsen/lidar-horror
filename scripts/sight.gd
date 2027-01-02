@@ -18,6 +18,7 @@ var _views := PackedInt32Array() ## for each of them, how many of its cells are 
 var _layers := PackedInt32Array() ## what a mesh without a shadow had
 var _from := Vector3.INF
 var _holes := PackedByteArray() ## for each cell, which of its four sides can be seen through
+var _grid := Rect2i() ## the cells in there: all there can be, and one more on every side
 
 func _ready() -> void:
 	process_priority = 100 # once everybody has moved
@@ -176,7 +177,6 @@ func _count(id: int, by: int) -> void:
 ## Walk rays over the floor plan until each comes to a wall.
 func _survey(p: Vector2, start: Vector2i) -> void:
 	var hit := {start: true}
-	var wide := Facility.GW + 2
 	for i in RAYS:
 		var way := Vector2.from_angle(TAU * (i + 0.5) / RAYS)
 		var x := start.x
@@ -187,7 +187,7 @@ func _survey(p: Vector2, start: Vector2i) -> void:
 		var side_x := 1 if step.x > 0 else 4 # the bits of _holes, in the order of DIRS
 		var side_y := 2 if step.y > 0 else 8
 		for n in FAR:
-			var holes := _holes[(y + 1) * wide + x + 1]
+			var holes := _holes[_at(x, y)]
 			if next.x < next.y:
 				if not holes & side_x:
 					break
@@ -202,7 +202,7 @@ func _survey(p: Vector2, start: Vector2i) -> void:
 	var out := {}
 	for c: Vector2i in hit: # a step further, for what lies between two rays
 		out[_id(c)] = true
-		var holes := _holes[(c.y + 1) * wide + c.x + 1]
+		var holes := _holes[_at(c.x, c.y)]
 		for i in 4:
 			if holes & (1 << i):
 				out[_id(c + Facility.DIRS[i])] = true
@@ -225,7 +225,7 @@ func shadow_seen(at: Vector3, steps := 4) -> bool:
 		for a in edge:
 			if seen.has(_id(a)):
 				return true
-			var holes := _holes[(a.y + 1) * (Facility.GW + 2) + a.x + 1]
+			var holes := _holes[_at(a.x, a.y)]
 			var ways: Array = fac.diagonals.get(a, []).duplicate()
 			for i in 4:
 				if holes & (1 << i):
@@ -238,13 +238,18 @@ func shadow_seen(at: Vector3, steps := 4) -> bool:
 	return false
 
 func _find_holes() -> void:
-	for y in range(-1, Facility.GH + 1):
-		for x in range(-1, Facility.GW + 1):
+	_grid = fac.grid.grow(1)
+	for y in range(_grid.position.y, _grid.end.y):
+		for x in range(_grid.position.x, _grid.end.x):
 			var bits := 0
 			for i in 4:
 				if _through(Vector2i(x, y), Vector2i(x, y) + Facility.DIRS[i]):
 					bits |= 1 << i
 			_holes.append(bits)
+
+## Where this cell is in _holes.
+func _at(x: int, y: int) -> int:
+	return (y - _grid.position.y) * _grid.size.x + x - _grid.position.x
 
 func _room(c: Vector2i) -> int:
 	return fac.room_of.get(c, fac.voids.get(c, -9))

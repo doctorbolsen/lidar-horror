@@ -28,7 +28,7 @@ static func _rooms(t: Node) -> void:
 	var willing := Willing.new()
 	for go in 42:
 		if t.g:
-			t.g.level = go % 3
+			t.g.level = go % Levels.ALL.size()
 		await t.fresh()
 		var g: Game = t.g
 		var f := g.facility

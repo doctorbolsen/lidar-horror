@@ -15,54 +15,56 @@ static func _rooms(t: Node) -> void:
 	var ok := true
 	var nearest := INF
 	var blank := 0
+	var rooms := 0
 	var turns := {}
 	for go in 42:
 		if t.g:
-			t.g.level = go % 3
+			t.g.level = go % Levels.ALL.size()
 		await t.fresh()
 		var g: Game = t.g
 		var f := g.facility
 		g.monster.set_physics_process(false)
 		g.player.set_physics_process(false)
 		var cells := f.cells.filter(func(c: Vector2i) -> bool: return f.kind_at(c) == Facility.Kind.RANGING)
-		if cells.size() != 6 or f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.RANGING).size() != 1 or f.ranging == null:
+		if cells.size() != 6 * g.rules.tests or f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.RANGING).size() != g.rules.tests or f.rangings.size() != g.rules.tests:
 			ok = false
 			print("  %d cells" % cells.size())
 			continue
-		var r := f.ranging
-		turns[roundi(rad_to_deg(r.rotation.y))] = true
-		var start := f.cell_pos(f.exit_cell)
-		nearest = minf(nearest, f.path_distance(start, f.cell_pos(cells[0])))
-		# Nothing opens in the wall behind the screen
-		var d := Vector2i(roundi(-r.global_basis.z.x), roundi(-r.global_basis.z.z))
-		var front := [f.cell_of(r.to_global(Vector3(-2, 0, -2))), f.cell_of(r.to_global(Vector3(2, 0, -2)))]
-		if front.all(func(c: Vector2i) -> bool: return cells.has(c) and f.wall_dirs(c).has(d)):
-			blank += 1
-		var space := g.get_world_3d().direct_space_state
-		var me := CapsuleShape3D.new()
-		me.radius = 0.35
-		me.height = 1.7
-		var q := PhysicsShapeQueryParameters3D.new()
-		q.shape = me
-		q.collision_mask = 1
-		for c: Vector2i in cells:
-			if f.path_cells(start, f.cell_pos(c)).is_empty():
-				ok = false
-				print("  cut off")
-			for n in f.ways(c):
-				for step in 21:
-					q.transform = Transform3D(Basis(), f.cell_pos(c).lerp(f.cell_pos(n), step / 20.0) + Vector3.UP * 0.87)
-					var hits := space.intersect_shape(q, 2).filter(func(h: Dictionary) -> bool: return not h.collider is BlastDoor)
-					if not hits.is_empty():
-						ok = false
-						print("  blocked at ", r.to_local(q.transform.origin), " by ", hits[0].collider)
-						break
+		for r in f.rangings:
+			rooms += 1
+			turns[roundi(rad_to_deg(r.rotation.y))] = true
+			var start := f.cell_pos(f.exit_cell)
+			nearest = minf(nearest, f.path_distance(start, r.to_global(Vector3(-2, 0, -2))))
+			# Nothing opens in the wall behind the screen
+			var d := Vector2i(roundi(-r.global_basis.z.x), roundi(-r.global_basis.z.z))
+			var front := [f.cell_of(r.to_global(Vector3(-2, 0, -2))), f.cell_of(r.to_global(Vector3(2, 0, -2)))]
+			if front.all(func(c: Vector2i) -> bool: return cells.has(c) and f.wall_dirs(c).has(d)):
+				blank += 1
+			var space := g.get_world_3d().direct_space_state
+			var me := CapsuleShape3D.new()
+			me.radius = 0.35
+			me.height = 1.7
+			var q := PhysicsShapeQueryParameters3D.new()
+			q.shape = me
+			q.collision_mask = 1
+			for c: Vector2i in cells:
+				if f.path_cells(start, f.cell_pos(c)).is_empty():
+					ok = false
+					print("  cut off")
+				for n in f.ways(c):
+					for step in 21:
+						q.transform = Transform3D(Basis(), f.cell_pos(c).lerp(f.cell_pos(n), step / 20.0) + Vector3.UP * 0.87)
+						var hits := space.intersect_shape(q, 2).filter(func(h: Dictionary) -> bool: return not h.collider is BlastDoor)
+						if not hits.is_empty():
+							ok = false
+							print("  blocked at ", r.to_local(q.transform.origin), " by ", hits[0].collider)
+							break
 		if f.panels.any(func(p: Panel3D) -> bool: return cells.has(f.cell_of(p.global_position))):
 			ok = false
 			print("  a panel in there")
 	t.g.level = Levels.MEDIUM
-	t.check(ok, "42 maps, easy to hard: one lidar test room each, reachable, with nothing in the way")
-	t.check(blank == 42, "always a blank wall for the screen (%d)" % blank)
+	t.check(ok, "42 maps, easy to hard: the lidar test rooms they should have, reachable, with nothing in the way")
+	t.check(blank == rooms, "always a blank wall for the screen (%d)" % blank)
 	t.check(nearest >= 24.0, "never close to the exit (%d m at the nearest)" % nearest)
 	t.check(turns.size() == 4, "and it faces every way")
 	seed(77) # the same map twice

@@ -33,6 +33,7 @@ const MARK := Color(1.0, 0.66, 0.22)
 const PLAN_FAR := Facility.GH * Facility.CELL + 1.0 ## dots past the hatch do not count for the framing
 
 var game: Game
+var index := 0 ## its place in Facility.rangings
 var cradle := Cradle.new()
 var stand := Cradle.new()
 var on := false ## the projector runs: either of them is in
@@ -89,10 +90,11 @@ class Cradle extends StaticBody3D:
 	var other: Cradle ## they stand side by side: the one you look at more squarely has the say
 
 	func _holder() -> int:
-		return room.game.radar_holder if radar else room.game.dock_holder
+		return room.game.docked(room.index, radar)
 
 	func _offers() -> bool:
-		return _holder() in [0, room.game.player.peer_id]
+		var p := room.game.player
+		return _holder() == p.peer_id or _holder() == 0 and (p.has_radar() if radar else p.has_lidar())
 
 	func _squarely() -> float:
 		var p := room.game.player
@@ -127,7 +129,8 @@ static func furnish(f: Facility) -> void:
 		f.add_child(r)
 		r.position = f._corner_pos(spot[0])
 		r.rotation.y = atan2(-spot[1].x, -spot[1].y)
-		f.ranging = r
+		r.index = f.rangings.size()
+		f.rangings.append(r)
 		_shell(f, room.rect)
 		_stand_round(f, room.rect, spot[0], spot[1])
 		seed(after)

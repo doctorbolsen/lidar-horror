@@ -5,16 +5,16 @@ static func run(t: Node) -> void:
 	var ok := true
 	var nearest := INF
 	var most := 0
-	var fives := 0
+	var many := 0
 	for go in 42:
 		if t.g:
-			t.g.level = go % 3
+			t.g.level = go % Levels.ALL.size()
 		await t.fresh()
 		var rules: Dictionary = t.g.rules
 		var f: Facility = t.g.facility
 		var lone := f.panels.filter(func(p: Panel3D) -> bool: return p.lone)
-		var want := 2 if f.panels.size() == 5 else 1
-		fives += want - 1
+		var want: int = {5: 2, 8: 3}.get(f.panels.size(), 1)
+		many += 1 if want > 1 else 0
 		if f.rooms.filter(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.SECURITY).size() != rules.offices or f.boards.size() != rules.offices or lone.size() != want:
 			ok = false
 			print("  offices %d, lone panels %d of %d" % [f.boards.size(), lone.size(), f.panels.size()])
@@ -40,7 +40,7 @@ static func run(t: Node) -> void:
 		if wired.size() != f.speakers.size() or not f.speakers.all(func(s: Speaker) -> bool: return wired.has(s)) or doors.size() != rules.doors:
 			ok = false
 			print("  something is not wired to a board")
-	t.check(ok, "42 maps: the offices share every speaker and door; 1 lone panel, or 2 of 5 (%d times)" % fives)
+	t.check(ok, "42 maps: the offices share every speaker and door; 1 lone panel, 2 of 5 or 3 of 8 (%d times)" % many)
 	t.check(nearest >= 0.0, "no speaker too near a lone panel (%d m to spare at the closest)" % nearest)
 	t.check(most <= 9, "a board never needs more than the 9 number keys (%d)" % most)
 	# The entity cannot do that one for you

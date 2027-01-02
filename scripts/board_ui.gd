@@ -36,7 +36,7 @@ const TEAL := Color(0.5, 0.9, 0.85)
 const RED := Color(1.0, 0.36, 0.26)
 const AMBER := Color(1.0, 0.75, 0.25)
 const GREY := Color(0.4, 0.42, 0.42)
-const LETTERS := "ABCDEFGHIJ"
+const LETTERS := "ABCDEFGHIJKLMNOP"
 const GONE := Color(0.62, 0.68, 0.67) ## shut down on purpose: no fault, and no colour
 const ROWS := 6 ## lines in each half of the log
 const TYPING := 26.0 ## letters a second
@@ -115,7 +115,7 @@ func _watch() -> void:
 	for d in game.facility.blast_doors:
 		if d.broken and not _wrecked.has(d.index):
 			_wrecked[d.index] = true
-			_note("AIRLOCK DOOR WRECKED" if d.airlock >= 0 else "DOOR %s WRECKED" % LETTERS[d.index % 10])
+			_note("AIRLOCK DOOR WRECKED" if d.airlock >= 0 else "DOOR %s WRECKED" % LETTERS[d.index % LETTERS.length()])
 
 	if game.sample != _sample:
 		_sample = game.sample
@@ -310,7 +310,7 @@ func _draw_controls(o: Vector2) -> void:
 		var d := board.doors[i]
 		var col := GREY if d.broken else (RED if d.closed else AMBER)
 		_pick(o + Vector2(6, 44 + i * 27), board.speakers.size() + i)
-		_write(o + Vector2(12, 44 + i * 27), "[%d]  DOOR %s" % [board.speakers.size() + i + 1, LETTERS[d.index % 10]], 18, col)
+		_write(o + Vector2(12, 44 + i * 27), "[%d]  DOOR %s" % [board.speakers.size() + i + 1, LETTERS[d.index % LETTERS.length()]], 18, col)
 		_write(o + Vector2(160, 44 + i * 27), "WRECKED" if d.broken else ("CLOSED" if d.closed else "OPEN"), 15, col)
 
 ## The switch that a controller is on.
@@ -362,10 +362,15 @@ func _draw_map(map: Rect2) -> void:
 			var mid := origin + (Vector2(cell) + Vector2(0.5, 0.5) + Vector2(d) * 0.5) * px
 			var half := Vector2(d.y, d.x) * px * 0.5
 			draw_line(mid - half, mid + half, TEAL * 0.6, 1.0)
-	for room in fac.rooms:
+	for i in fac.rooms.size():
+		var room := fac.rooms[i]
 		var c := origin + (Vector2(room.rect.position) + Vector2(room.rect.size) / 2) * px
-		var label := Facility.KIND_NAMES[room.kind]
-		_write(c - Vector2(Style.wide_of(label, 10, Style.DIAL) / 2, -3), label, 10, RED if room.kind == Facility.Kind.CONTAINMENT else TEAL * 0.5)
+		var label := Facility.KIND_NAMES[room.kind] + fac.number_of(i)
+		var lines := PackedStringArray([label])
+		if " " in label and Style.wide_of(label, 10, Style.DIAL) > room.rect.size.x * px + 12: # or it runs into the next one
+			lines = PackedStringArray([label.get_slice(" ", 0), label.substr(label.find(" ") + 1)])
+		for l in lines.size():
+			_write(c - Vector2(Style.wide_of(lines[l], 10, Style.DIAL) / 2, 5 * lines.size() - 8 - l * 10), lines[l], 10, RED if room.kind == Facility.Kind.CONTAINMENT else TEAL * 0.5)
 	for a in fac.airlocks:
 		var c := origin + (Vector2(a[0]) + Vector2(0.5, 0.5)) * px
 		_write(c - Vector2(7, -4), "AL", 10, AMBER * 0.8)

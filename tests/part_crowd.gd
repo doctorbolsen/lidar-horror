@@ -9,7 +9,7 @@ static func run(t) -> void:
 	var ok := true
 	var stood := {}
 	for go in 36:
-		g._begin(600 + go, all, false, go % 3)
+		g._begin(600 + go, all, false, go % Levels.ALL.size())
 		g.set_physics_process(false)
 		g.monster.set_physics_process(false)
 		await t.frames(1)

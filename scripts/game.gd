@@ -350,8 +350,8 @@ func _clear_world() -> void:
 	tracker_uses = 0
 	tracker_left = 0.0
 	overload_left = 0.0
-	dock_holder = 0
-	radar_holder = 0
+	lidar_docks = {}
+	radar_docks = {}
 	frozen = false
 	cold = null
 	raining = false
@@ -391,8 +391,8 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1)
 	world.add_child(facility)
 	facility.build()
 	randomize()
-	if facility.ranging:
-		facility.ranging.game = self
+	for r in facility.rangings:
+		r.game = self
 	if facility.clone_lab:
 		facility.clone_lab.game = self
 	# You start at the locked exit, so you know what you have to get back to.
@@ -1221,10 +1221,23 @@ func _tracker_dropped(pos: Vector3) -> void:
 	if tracker_uses > 0: # a dead one is not worth finding
 		_lay_tracker(pos)
 
-# --- The lidar test room ---
+# --- The lidar test rooms ---
 
-var dock_holder := 0 ## peer id of whoever has their lidar in the cradle, or 0
-var radar_holder := 0 ## and of whoever has their radar on the stand beside it
+var lidar_docks := {} ## test room, by its place in Facility.rangings -> peer id of whoever has their lidar in the cradle there
+var radar_docks := {} ## and of whoever has their radar on the stand beside it
+var dock_holder: int: ## the same for the first of them, which is all there is on most maps; 0 for nobody
+	get: return docked(0)
+var radar_holder: int:
+	get: return docked(0, true)
+
+## Whose lidar, or radar, is in this test room. 0 for nobody's.
+func docked(room: int, radar := false) -> int:
+	return (radar_docks if radar else lidar_docks).get(room, 0)
+
+## The test room this player has left their lidar in, or their radar; null if they have it on them.
+func dock_of(peer: int, radar := false) -> Ranging:
+	var room: Variant = (radar_docks if radar else lidar_docks).find_key(peer)
+	return null if room == null else facility.rangings[room]
 
 ## Put the lidar in the cradle, or the radar on its stand, or take it back out.
 func request_dock(on: bool, radar := false) -> void:
@@ -1235,30 +1248,33 @@ func request_dock(on: bool, radar := false) -> void:
 @rpc("any_peer", "call_local", "reliable")
 func _dock_wanted(on: bool, radar: bool) -> void:
 	var p: Player = players.get(multiplayer.get_remote_sender_id())
-	if state != State.PLAY or facility.ranging == null or p not in living():
+	if state != State.PLAY or p not in living():
 		return
-	var holder := radar_holder if radar else dock_holder
-	if on and holder == 0 and p.global_position.distance_to(facility.ranging.cradle.global_position) < 4.0:
-		_dock_set.rpc(p.peer_id, radar)
-	elif not on and holder == p.peer_id:
-		_dock_set.rpc(0, radar)
+	var at := dock_of(p.peer_id, radar)
+	if at and not on:
+		_dock_set.rpc(0, radar, at.index)
+	elif on and not at:
+		for r in facility.rangings:
+			if docked(r.index, radar) == 0 and p.global_position.distance_to(r.cradle.global_position) < 4.0:
+				_dock_set.rpc(p.peer_id, radar, r.index)
+				return
 
 ## Host only: nothing of this player's is docked any more, if it was.
 func _empty_dock(p: Player) -> void:
-	if state == State.PLAY and dock_holder == p.peer_id:
-		_dock_set.rpc(0, false)
-	if state == State.PLAY and radar_holder == p.peer_id:
-		_dock_set.rpc(0, true)
+	for radar: bool in [false, true]:
+		var at := dock_of(p.peer_id, radar)
+		if state == State.PLAY and at:
+			_dock_set.rpc(0, radar, at.index)
 
 @rpc("authority", "call_local", "reliable")
-func _dock_set(by: int, radar: bool) -> void:
-	var was := radar_holder if radar else dock_holder
+func _dock_set(by: int, radar: bool, room := 0) -> void:
+	var was := docked(room, radar)
+	var docks := radar_docks if radar else lidar_docks
+	docks[room] = by
 	if radar:
-		radar_holder = by
-		facility.ranging.dock_radar(by)
+		facility.rangings[room].dock_radar(by)
 	else:
-		dock_holder = by
-		facility.ranging.dock(by)
+		facility.rangings[room].dock(by)
 	var tool := Player.Tool.RADAR if radar else Player.Tool.LIDAR
 	if by == player.peer_id and player.tool == tool:
 		player.next_tool()
@@ -1271,8 +1287,9 @@ func radar_echo(pos: Vector3, kind: int) -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func _radar_echoed(pos: Vector3, kind: int) -> void:
-	if world and facility.ranging and radar_holder != 0 and multiplayer.get_remote_sender_id() == radar_holder:
-		facility.ranging.echo(pos, clampi(kind, 0, Radar.LOOKS.size() - 1))
+	var at := dock_of(multiplayer.get_remote_sender_id(), true) if world else null
+	if at:
+		at.echo(pos, clampi(kind, 0, Radar.LOOKS.size() - 1))
 
 ## And when its battery is empty, or is not any more.
 func radar_flat(flat: bool) -> void:
@@ -1280,8 +1297,9 @@ func radar_flat(flat: bool) -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func _radar_ran_down(flat: bool) -> void:
-	if world and facility.ranging and radar_holder != 0 and multiplayer.get_remote_sender_id() == radar_holder:
-		facility.ranging.radar_dead = flat
+	var at := dock_of(multiplayer.get_remote_sender_id(), true) if world else null
+	if at:
+		at.radar_dead = flat
 
 ## Which dots our docked lidar has lost: everyone else only knows what it scanned.
 func share_lost(of: int, bits: PackedByteArray) -> void:
@@ -1289,8 +1307,9 @@ func share_lost(of: int, bits: PackedByteArray) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _dock_lost(of: int, data: PackedByteArray) -> void:
-	if world and facility.ranging and of >= 0 and of <= Tuning.LIDAR_MAX_DOTS:
-		facility.ranging.told_lost(multiplayer.get_remote_sender_id(), of, data.decompress((of + 7) >> 3, FileAccess.COMPRESSION_DEFLATE))
+	if world and of >= 0 and of <= Tuning.LIDAR_MAX_DOTS:
+		for r in facility.rangings: # only the one with theirs in it listens
+			r.told_lost(multiplayer.get_remote_sender_id(), of, data.decompress((of + 7) >> 3, FileAccess.COMPRESSION_DEFLATE))
 
 # --- Secondary systems and faults ---
 

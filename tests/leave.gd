@@ -8,6 +8,7 @@ const ORDER := ["escape", "quit", "crash"] ## who docks, and leaves, one after t
 const SLOWEST := 35.0 ## seconds until a computer that went silent is given up on
 var g := Game.new()
 var failures := 0
+var room := 1 ## the second of the two lidar test rooms there
 var who := OS.get_cmdline_user_args()[0]
 
 func check(ok: bool, what: String) -> void:
@@ -38,8 +39,8 @@ func _ready() -> void:
 		g.state = Game.State.LOBBY
 		check(await until(func() -> bool: return g.lobby_size() == 4, 15.0), "three friends joined")
 		await wait(0.5)
-		g.choose_level(Levels.HARD)
 		g.choose_level(Levels.EASY)
+		g.choose_level(Levels.COMPLEX)
 		g.start()
 	else:
 		await wait(1.0)
@@ -47,9 +48,9 @@ func _ready() -> void:
 	check(await until(func() -> bool: return g.state == Game.State.PLAY and g.players.size() == 4, 25.0), "the run begins with four")
 	g.events.timer = 1e9
 	g.monster.set_physics_process(false)
-	g.monster.global_position = g.facility.ranging.global_position + Vector3(20, 0, 0)
+	g.monster.global_position = g.facility.rangings[room].global_position + Vector3(20, 0, 0)
 	g.monster.net_pos = g.monster.global_position
-	check(g.level == Levels.EASY and g.facility.panels.size() == 3, "on easy, as the host chose")
+	check(g.level == Levels.COMPLEX and g.facility.panels.size() == 8 and g.facility.rangings.size() == 2, "in the biggest building, as the host chose")
 	if who == "host":
 		await _host()
 	else:
@@ -61,11 +62,11 @@ func _end() -> void:
 	get_tree().quit(1 if failures else 0)
 
 func _free() -> bool:
-	var r := g.facility.ranging
-	return g.dock_holder == 0 and g.radar_holder == 0 and not r.on and not r._unit.visible and not r._scope.visible
+	var r := g.facility.rangings[room]
+	return g.docked(room) == 0 and g.docked(room, true) == 0 and not r.on and not r._unit.visible and not r._scope.visible
 
 func _go_to_cradle() -> void:
-	g.player.global_position = g.facility.ranging.to_global(Vector3(0, 0, 2.2)) * Vector3(1, 0, 1)
+	g.player.global_position = g.facility.rangings[room].to_global(Vector3(0, 0, 2.2)) * Vector3(1, 0, 1)
 	await wait(0.4) # the host has to see us there
 
 func _host() -> void:
@@ -73,11 +74,11 @@ func _host() -> void:
 	for i in g.facility.panels.size():
 		g.report_hack(i, true)
 	for id: String in ORDER:
-		check(await until(func() -> bool: return g.dock_holder > 1 and g.radar_holder == g.dock_holder, 20.0), "%s has docked both" % id)
-		var by := g.dock_holder
+		check(await until(func() -> bool: return g.docked(room) > 1 and g.docked(room, true) == g.docked(room), 20.0), "%s has docked both" % id)
+		var by := g.docked(room)
 		var p: Player = g.players[by]
-		check(await until(func() -> bool: return g.facility.ranging.echoes.any(func(e: Dictionary) -> bool: return e.kind == Radar.PULSE), 8.0), "what their radar finds is on the screen")
-		check(g.facility.ranging.shown > 50, "their dots are on the screen (%d)" % g.facility.ranging.shown)
+		check(await until(func() -> bool: return g.facility.rangings[room].echoes.any(func(e: Dictionary) -> bool: return e.kind == Radar.PULSE), 8.0), "what their radar finds is on the screen")
+		check(g.facility.rangings[room].shown > 50, "their dots are on the screen (%d)" % g.facility.rangings[room].shown)
 		var t := Time.get_ticks_msec()
 		check(await until(_free, SLOWEST), "the cradle is free after: " + id)
 		print("  %s: free after %.1f s" % [id, (Time.get_ticks_msec() - t) / 1000.0])
@@ -93,7 +94,7 @@ func _host() -> void:
 		await wait(1.5)
 	await _go_to_cradle()
 	g.request_dock(true)
-	check(await until(func() -> bool: return g.dock_holder == 1 and g.facility.ranging.on, 2.0), "the host can use it afterwards")
+	check(await until(func() -> bool: return g.docked(room) == 1 and g.facility.rangings[room].on, 2.0), "the host can use it afterwards")
 	await wait(1.0)
 	g.request_dock(false)
 	await wait(0.5)
@@ -107,13 +108,13 @@ func _guest() -> void:
 		g.player.lidar._fire()
 	# Everybody sees each of those before us come and go.
 	for id: String in ORDER.slice(0, ORDER.find(who)):
-		check(await until(func() -> bool: return g.dock_holder != 0 and g.facility.ranging.on, 20.0), "sees %s dock" % id)
+		check(await until(func() -> bool: return g.docked(room) != 0 and g.facility.rangings[room].on, 20.0), "sees %s dock" % id)
 		check(await until(_free, SLOWEST), "sees the cradle free after: " + id)
 	await wait(1.0)
 	await _go_to_cradle()
 	g.request_dock(true)
 	g.request_dock(true, true)
-	check(await until(func() -> bool: return g.dock_holder == g.player.peer_id and not g.player.has_lidar() and not g.player.has_radar(), 3.0), "docked")
+	check(await until(func() -> bool: return g.docked(room) == g.player.peer_id and not g.player.has_lidar() and not g.player.has_radar(), 3.0), "docked")
 	await wait(6.5) # a whole turn of the radar
 	match who:
 		"escape":
@@ -122,7 +123,7 @@ func _guest() -> void:
 			check(await until(func() -> bool: return g.player.escaped, 3.0), "got out")
 			check(await until(_free, 3.0), "the cradle let go")
 			for id in ["quit", "crash"]:
-				check(await until(func() -> bool: return g.dock_holder != 0, 20.0), "from outside, sees %s dock" % id)
+				check(await until(func() -> bool: return g.docked(room) != 0, 20.0), "from outside, sees %s dock" % id)
 				check(await until(_free, SLOWEST), "and the cradle free after: " + id)
 			check(await until(func() -> bool: return g.state == Game.State.WON, 15.0), "sees the win")
 		"quit":
@@ -131,7 +132,7 @@ func _guest() -> void:
 			check(g.state == Game.State.MENU, "back in the menu")
 			g.start()
 			await wait(1.5)
-			check(g.state == Game.State.PLAY and g.dock_holder == 0 and g.player.has_lidar(), "and a run alone starts with a lidar")
+			check(g.state == Game.State.PLAY and g.docked(room) == 0 and g.player.has_lidar(), "and a run alone starts with a lidar")
 		"crash":
 			print("RESULT %s: %d failure(s)" % [who, failures])
 			await wait(0.1)

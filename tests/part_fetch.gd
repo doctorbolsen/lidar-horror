@@ -6,8 +6,8 @@ static func run(t) -> void:
 	var g: Game = t.g
 	var bad := {}
 	var all := 0
-	for go in 6:
-		g._begin(900 + go, PackedInt32Array([1, 2, 3]), false, go % 3)
+	for go in 8:
+		g._begin(900 + go, PackedInt32Array([1, 2, 3]), false, go % Levels.ALL.size())
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		g.events.timer = 1e9
 		g.tips.close()

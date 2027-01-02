@@ -10,7 +10,7 @@ static func run(t: Node) -> void:
 	for i in 120:
 		seed(i * 31 + 5)
 		var f := Facility.new()
-		f.rules = Levels.ALL[i % 3]
+		f.rules = Levels.ALL[i % Levels.ALL.size()]
 		while not f._layout():
 			pass
 		for r in f.rooms:
