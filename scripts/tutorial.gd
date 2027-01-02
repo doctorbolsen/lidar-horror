@@ -326,6 +326,7 @@ static func words(text: String) -> String:
 	return text
 
 func _process(_dt: float) -> void:
+	game.message_left = 0.0 # the page has said it, and lies over where that would be
 	paper.queue_redraw()
 
 func _draw_page() -> void:

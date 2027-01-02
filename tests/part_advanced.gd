@@ -79,6 +79,32 @@ static func _under(t: Node) -> void:
 	key(t, "interact")
 	t.check(await P.at(t, "panel", 4.0) and p.global_position.y == 0.0 and m.docile == 0.0 and not m.burrow.on() and m.global_position.x < f.cell_pos(Vector2i(14, 20)).x + 2.1, "up on the far side of the gate, with the entity behind it")
 
+## The valuable in the acoustic room: seen first, then taken, and none of it counts.
+static func _steal(t: Node) -> void:
+	var g: Game = t.g
+	var p := g.player
+	var found := Feats.found.duplicate()
+	await t.frames(5)
+	var it: Valuable = g.loot.lying.get(AdvancedTutorial.LOOT)
+	t.check(it != null and g.in_dead_air() and g.facility.kind_at(g.facility.cell_of(it.global_position)) == Facility.Kind.ANECHOIC, "something lies in the acoustic room")
+	var lies := it.global_position * Vector3(1, 0, 1)
+	# From the door, with the lidar as it is, until there is enough amber on it
+	await face(t, g.facility.cell_pos(Vector2i(11, 5)), lies)
+	t.check(p.tool == Player.Tool.LIDAR and p.find_interactable() != it, "not to be taken before it has been seen")
+	var began := g.run_time
+	p.cam.look_at(it.global_position)
+	Input.action_press("use_tool")
+	t.check(await t.until(func() -> bool: return it.is_in_group("interactable"), 25.0), "the lidar finds it, from %.1f m (%.1f s)" % [p.global_position.distance_to(lies), g.run_time - began])
+	Input.action_release("use_tool")
+	p.cam.rotation.x = 0.0
+	t.check(g.record.amber.values().has(true) and g.lesson.now() == "worth", "in amber")
+	await face(t, lies + Vector3.LEFT * 1.2, lies) # the chair is on the other side
+	t.check(p.find_interactable() == it and it.prompt().contains(Settings.key("interact")), "and it can be taken, from %.1f m" % p.global_position.distance_to(lies))
+	key(t, "interact")
+	t.check(await P.at(t, "dock", 2.0) and g.loot.lying.is_empty() and not g.record.amber.values().has(true), "it is taken, and the amber goes with it")
+	await t.frames(3)
+	t.check(Feats.found == found and g.loot.held.is_empty() and g.loot.out.is_empty() and not g.job.any(), "but it was only for show: nothing is found, held or asked for")
+
 static func run(t: Node) -> void:
 	var g := Game.new()
 	t.g = g
@@ -113,8 +139,9 @@ static func run(t: Node) -> void:
 	await P.walk(t, f.cell_pos(Vector2i(8, 5)))
 	t.check(await P.at(t, "silence"), "the airlock")
 	await P.walk(t, f.cell_pos(Vector2i(11, 5)))
-	t.check(await P.at(t, "wind") and g.in_dead_air(), "the acoustics room")
-	t.check(await P.hold(t, "crank", "dock", 14.0), "winding the lidar in there")
+	t.check(await P.at(t, "wind") and g.in_dead_air(), "the acoustic room")
+	t.check(await P.hold(t, "crank", "worth", 14.0), "winding the lidar in there")
+	await _steal(t)
 	# The lidar test room
 	await t.frames(100)
 	var r := f.ranging
@@ -191,6 +218,7 @@ static func run(t: Node) -> void:
 		Input.action_release("sprint")
 		await t.until(func() -> bool: return g.kill_clock < 0.0, 5.0)
 	t.check(out, "out through the hatch, at attempt %d" % goes)
+	t.check(g.loot.brought().is_empty() and g.job.results().all(func(r: Dictionary) -> bool: return r.state != Job.State.DONE), "with nothing that counts")
 	await t.frames(30)
 	t.press(KEY_ENTER)
 	await t.frames(3)

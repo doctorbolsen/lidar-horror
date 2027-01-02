@@ -278,7 +278,7 @@ func _tend_ice(dt: float, can_use: bool) -> bool:
 			game.shared_sound("ice_crackle", global_position, -9.0)
 			if not told_smack:
 				told_smack = true
-				game.say("[{smack}] BEAT THE ICE OFF".format(Settings.names()), 5.0)
+				game.say("{smack}  BEAT THE ICE OFF".format(Settings.names()), 5.0)
 	for t: int in _ice.keys():
 		var held := t == tool and cold
 		if (_ice[t] < 1.0 and not held) or _warm >= Tuning.THAW_TIME:
