@@ -462,6 +462,8 @@ func let_go() -> void:
 	prey = null
 	trail.clear()
 	burrow.settle()
+	burrow.rest = maxf(burrow.rest, 10.0) # not straight back down, if this is by a hatch
+	burrow.hunt_rest = maxf(burrow.hunt_rest, 10.0)
 	target = global_position
 	timer = 0.0
 	state = S.SEARCH if game.escaping else S.WANDER
