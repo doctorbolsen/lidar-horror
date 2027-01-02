@@ -7,21 +7,21 @@ extends Node
 ## a wall. Places are worked out from what the building is made of, never by asking the physics,
 ## so that they are the same on every computer; and nothing is added to the building itself.
 
-## name: what players call it. lore: for whoever brought it out. home: its kind of room, or -1
+## name: what players call it. hint: for whoever never found it. home: its kind of room, or -1
 ## for the maintenance tunnels. rules: what in a level's rules says whether there is such a
 ## room, the first of these that it has; nothing if there always is. maybe: ordinary rooms,
 ## which a building may turn out to have none of, so nobody is sent for it by name.
 const ITEMS := {
-	"documents": {name = "classified documents", home = Facility.Kind.LOBBY, lore = "Every line is blacked out but one: do not answer it."},
-	"blood": {name = "entity's blood work", home = Facility.Kind.CLONING, lore = "Nine tries at a second one. The labels all end in the same word: no."},
-	"blueprints": {name = "lidar blueprints", home = Facility.Kind.RANGING, rules = ["measured", "tests"], lore = "The cradle is drawn twice. The second hand added a switch."},
-	"interface": {name = "experimental lidar interface", home = Facility.Kind.CONTAINMENT, lore = "Made to give it eyes. The needles go on the inside."},
-	"coolant": {name = "experimental coolant", home = Facility.Kind.COOLANT, rules = ["bays"], lore = "One breath, and the occupant goes quiet. So would you."},
-	"tapes": {name = "audio tapes", home = Facility.Kind.ANECHOIC, rules = ["silent", "tests"], lore = "Six hours of an empty room. Near the end, it is not."},
-	"usb": {name = "USB key", home = Facility.Kind.SECURITY, rules = ["offices"], lore = "One folder, named DO NOT OPEN. Opened 41 times."},
-	"pda": {name = "broken PDA", home = -1, rules = ["hatches"], lore = "One note, never sent: it learns too fast, I have seen to the cradle."},
-	"drive": {name = "server drive", home = Facility.Kind.SERVERS, maybe = true, lore = "A map of every room it has been in. It has been in all of them."},
-	"collar": {name = "spare collar", home = Facility.Kind.STORAGE, maybe = true, lore = "One size up from the last. So was the last."},
+	"documents": {name = "classified documents", home = Facility.Kind.LOBBY, hint = "Left at the front desk."},
+	"blood": {name = "entity's blood work", home = Facility.Kind.CLONING, hint = "Where the spares are grown."},
+	"blueprints": {name = "lidar blueprints", home = Facility.Kind.RANGING, rules = ["measured", "tests"], hint = "On a bench, where lidars are tested."},
+	"interface": {name = "experimental lidar interface", home = Facility.Kind.CONTAINMENT, hint = "In its chamber. Knock first."},
+	"coolant": {name = "experimental coolant", home = Facility.Kind.COOLANT, rules = ["bays"], hint = "Strapped to something very cold."},
+	"tapes": {name = "audio tapes", home = Facility.Kind.ANECHOIC, rules = ["silent", "tests"], hint = "In the quietest room there is."},
+	"usb": {name = "USB key", home = Facility.Kind.SECURITY, rules = ["offices"], hint = "On a desk in a security office."},
+	"pda": {name = "broken PDA", home = -1, rules = ["hatches"], hint = "Dropped by somebody who crawled."},
+	"drive": {name = "server drive", home = Facility.Kind.SERVERS, maybe = true, hint = "Where the racks hum."},
+	"collar": {name = "spare collar", home = Facility.Kind.STORAGE, maybe = true, hint = "In storage, on top of the cases."},
 }
 
 ## Where there is room on what stands in those rooms: [what, its variant or -1, and then places
@@ -46,6 +46,7 @@ var spots := {} ## id -> where each lay at first
 var lying := {} ## id -> its Valuable
 var held := {} ## id -> who has it, by peer id
 var out := {} ## id -> who got out with it
+var fresh := {} ## those that were never found before this run -> true
 var _solids := {} ## cell -> what stands on the floor there, as rectangles
 
 # --- Before a run ---
@@ -144,6 +145,7 @@ func clear() -> void:
 	lying = {} # they go with the world
 	held = {}
 	out = {}
+	fresh = {}
 	_solids = {}
 
 ## What cannot lie at home, or the challenge could not be kept.
@@ -344,7 +346,10 @@ func _taken(id: String, by: int) -> void:
 		return
 	_pick_up(id)
 	held[id] = by
+	var known := Feats.knows(id)
 	Feats.find(id)
+	if Feats.knows(id) and not known:
+		fresh[id] = true
 	if by == game.player.peer_id:
 		Sfx.play("pickup", -8.0)
 		game.say(name_of(id).to_upper())

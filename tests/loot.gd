@@ -78,7 +78,10 @@ func _ready() -> void:
 		await _host(ids, home)
 	else:
 		await _guest(ids, home)
-	print("AFTER ", hash([g.loot.state(), g.loot.progress(), g.loot.brought()]))
+	var found := Feats.found.keys()
+	found.sort()
+	check(Feats.knows(ids[0]) and Feats.knows(ids[1]) and g.loot.brought().all(Feats.knows) and g.loot.brought().all(func(id: String) -> bool: return g.loot.fresh.has(id)), "whoever took them, both are found here as well")
+	print("AFTER ", hash([g.loot.state(), g.loot.progress(), g.loot.brought(), found]))
 	await wait(1.5)
 	print("RESULT %s: %d failure(s)" % [who, failures])
 	get_tree().quit(1 if failures else 0)
