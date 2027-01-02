@@ -5,9 +5,12 @@ var end_time := 0.0
 var font: Font
 var _levels: Array[Rect2] = [] ## where the difficulties are in the lobby
 var gauges := Gauges.new() ## the instruments, drawn over this
+var practice := PracticeHud.new()
 
 func _ready() -> void:
 	font = get_theme_default_font()
+	practice.game = game
+	add_child(practice)
 	gauges.game = game
 	add_child(gauges)
 
@@ -243,12 +246,10 @@ func _stamp(s: String, y: float, px: int, col: Color) -> void:
 
 func _draw_play() -> void:
 	var p := game.player
-	if game.kill_clock >= 0.0: # god mode: the scene plays, then lets you go
+	if game.kill_clock >= 0.0: # practice: the scene plays, then lets you go
 		if KillScene.black(game.kill_clock, game.kill_slow):
 			draw_rect(Rect2(Vector2.ZERO, size), Color.BLACK)
 		return
-	if game.god:
-		_draw_god()
 	var c := size / 2
 	for contact in p.radar.contacts:
 		var fade: float = 1.0 - contact.age / contact.life
@@ -284,13 +285,6 @@ func _prompt(text: String, y: float) -> void:
 	else:
 		draw_string_outline(Style.BODY, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, 6, Color.BLACK)
 		draw_string(Style.BODY, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, Color(Style.BONE, 0.9))
-
-func _draw_god() -> void:
-	var m := game.monster
-	var yellow := Color(1, 0.9, 0.3)
-	draw_string(font, Vector2(Style.MARGIN, 66), "GOD MODE     [F1] off     [F2] lights %s     [F3] unseen %s" % ["on" if game.bright else "off", "on" if game.unseen else "off"], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, yellow)
-	draw_string(font, Vector2(Style.MARGIN, 88), "Entity: %s   %.0f m   aggression %.2f   next stalk %.0f s   dread %.2f   %d fps" % [Monster.S.keys()[m.state], game.player.global_position.distance_to(m.global_position), m.aggression, maxf(0.0, m.stalk_rest), game.dread, Engine.get_frames_per_second()], HORIZONTAL_ALIGNMENT_LEFT, -1, 15, yellow)
-	_marker(m.global_position + Vector3.UP * 2.9, yellow, "entity")
 
 func _marker(world_pos: Vector3, col: Color, label: String) -> void:
 	var cam := game.player.cam

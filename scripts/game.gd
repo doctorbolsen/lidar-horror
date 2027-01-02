@@ -42,6 +42,7 @@ var hud := Hud.new()
 var hack := HackUI.new()
 var board := BoardUI.new()
 var pause := PauseUI.new()
+var practice_page := PracticePage.new()
 var options := OptionsUI.new()
 var feats := FeatsUI.new() ## the list of achievements; Feats has the rules
 var feat_note := FeatNote.new()
@@ -102,13 +103,13 @@ var drown_clock := -1.0 ## seconds since your lungs gave out in the tunnels; bel
 var drown_from := Transform3D()
 var hunted := 0.0 ## seconds it has been after somebody, fading once it is not
 var held_breath := 0.0 ## 1 while it has you: every other sound is gone
-# Cheats, for testing. Solo or host only.
-var god := false
+# Practice: see there. In co-op the host's count for everybody.
+var god := false ## being caught is a scene and no more, and nobody drowns
 var fair := true ## this run counts, for best times and achievements: not in practice, or on a custom level
 var new_best := false ## and it was the quickest yet
 var graphics := Graphics.new()
 var warning := WarningUI.new()
-var unseen := false
+var unseen := false ## the entity has no idea that you are there: see unnoticed
 var bright := false
 var look_env: Environment
 var sun := DirectionalLight3D.new()
@@ -157,7 +158,7 @@ func _ready() -> void:
 		add_child(part[1])
 	layer.name = "Layer"
 	brief.name = "Brief"
-	for ui: Control in [title, hud, lobby, brief, hack, board, recap, tips, pause, custom_ui, customise, options, feats, feat_note]:
+	for ui: Control in [title, hud, lobby, brief, hack, board, recap, tips, pause, practice_page, custom_ui, customise, options, feats, feat_note]:
 		ui.set("game", self)
 		layer.add_child(ui)
 		ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -397,8 +398,7 @@ func _clear_world() -> void:
 	watched = null
 	intro = null
 	quiet = 0.0
-	if not bright: # the opening scene may have been cut short with the lights on
-		look_env.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED
+	look_env.ambient_light_source = Environment.AMBIENT_SOURCE_DISABLED # the opening scene may have been cut short with the lights on
 	if world:
 		remove_child(world)
 		world.queue_free()
@@ -407,6 +407,7 @@ func _clear_world() -> void:
 	players = {}
 	player = null
 	kill_clock = -1.0
+	spared = 0
 	dread = 0.0
 	rush = 0.0
 	learned = -1
@@ -596,7 +597,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if not (e is InputEventKey and e.pressed and not e.echo):
 		return
-	if _cheat_key(e.keycode):
+	if practice.key(e.keycode):
 		return
 	var enter: bool = e.keycode in [KEY_ENTER, KEY_KP_ENTER]
 	var back: bool = e.is_action_pressed("pause")
@@ -880,7 +881,7 @@ func report_scan(pos: Vector3, beams: int) -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func _scanned(pos: Vector3, beams: int) -> void:
-	if state == State.PLAY and not lifted():
+	if state == State.PLAY and not lifted() and not unnoticed(players.get(multiplayer.get_remote_sender_id())):
 		monster.feel_scan(pos, beams)
 
 ## A sound made by this player that teammates can hear too.
@@ -1035,6 +1036,9 @@ func _ping() -> void:
 # --- Panels, speakers, batteries ---
 
 func open_hack(p: Panel3D) -> void:
+	if practice.instant:
+		report_hack(p.index, true)
+		return
 	player.busy = true
 	hack.open(p)
 
@@ -1270,7 +1274,7 @@ func _tracker_pressed() -> void:
 		return
 	if monster.state == Monster.S.KILL:
 		return
-	_tracker_sounds.rpc(tracker_uses - (0 if god and p == player else 1))
+	_tracker_sounds.rpc(tracker_uses - 1)
 
 @rpc("authority", "call_local", "reliable")
 func _jammed() -> void:
@@ -1756,10 +1760,16 @@ func _empty_tank() -> void:
 # --- Dying, escaping, leaving ---
 
 func catch_player(p: Player) -> void:
-	if (god or tutorial) and p == player:
+	if god or tutorial: # the whole scene, but you walk away from it
 		p.stop_climbing()
-		_grab() # the whole scene, but you walk away from it
+		if god and not tutorial: # the lesson puts both of you back itself
+			spared = p.peer_id
+		if p == player:
+			_grab()
+		else:
+			_seized.rpc_id(p.peer_id)
 		return
+	spared = 0
 	_lose_tracker(p)
 	_empty_dock(p)
 	_drop_remains(p)
@@ -1786,6 +1796,26 @@ func _player_caught(id: int, at: Vector3) -> void:
 		return
 	dead_for = 0.0
 	_grab()
+
+var spared := 0 ## host only: peer id of whoever it has hold of and will have to let go
+
+## For a guest who will walk away from it: only on their own computer. For the others
+## nothing has happened, and the host's entity lets go by itself.
+@rpc("authority", "call_remote", "reliable")
+func _seized() -> void:
+	if state != State.PLAY or not player.alive or player.escaped or kill_clock >= 0.0:
+		return
+	player.stop_climbing()
+	_grab()
+
+## It cannot know about this one: what F3 does in practice, for everybody, and what the
+## tutorials do to you.
+func unnoticed(p: Player) -> bool:
+	return unseen and (p == player or practice.active())
+
+## It has them already.
+func held(p: Player) -> bool:
+	return p == player and kill_clock >= 0.0 or p.peer_id == spared
 
 # --- Drowning ---
 # In the tunnels, once they are full to the roof: see Crawlways and Player._drown. No
@@ -1816,7 +1846,7 @@ func _drowned_wanted() -> void:
 
 ## Host only.
 func drown_player(p: Player) -> void:
-	if god and p == player:
+	if god:
 		return
 	_lose_tracker(p)
 	_empty_dock(p)
@@ -1990,7 +2020,7 @@ func _play_kill(dt: float) -> void:
 	kill_clock += dt
 	var k := kill_clock
 	if k > Tuning.KILL_TIME:
-		if (god or tutorial) and player.alive and player.busy and before <= Tuning.KILL_TIME:
+		if player.alive and player.busy and before <= Tuning.KILL_TIME: # spared, even if that is over by now
 			_let_go()
 		elif is_instance_valid(kill_lamp):
 			kill_lamp.queue_free()
@@ -2060,10 +2090,9 @@ func _let_go() -> void:
 	if tutorial:
 		lesson.put_back()
 		return
-	monster.global_position = facility.cell_pos(facility.lair)
-	monster.state = Monster.S.WANDER
-	monster.target = monster.global_position
-	say("God mode: you would have died there.", 3.0)
+	if multiplayer.is_server() and spared == player.peer_id:
+		monster.let_go()
+	say("YOU WOULD HAVE DIED THERE", 3.0)
 
 ## Tunnel vision, shaking hands and hard breathing as the entity gets close.
 func _feel_fear(dt: float) -> void:
@@ -2120,29 +2149,18 @@ func _feel_fear(dt: float) -> void:
 
 # --- Cheats ---
 
-## F1 god mode; with it on, F2 lights and F3 unseen. True if the key was used.
+## What a function key does in practice, whatever the mode. The player's own keys go
+## through Practice.key, which asks for the mode first.
 func _cheat_key(k: Key) -> bool:
-	if state != State.PLAY or not multiplayer.is_server() or k not in [KEY_F1, KEY_F2, KEY_F3]:
-		return false
-	if k == KEY_F1:
-		god = not god
-		fair = false
-	elif not god:
-		return false
-	elif k == KEY_F2:
-		bright = not bright
-	else:
-		unseen = not unseen
-	if not god:
-		bright = false
-		unseen = false
-	# Plain white light for you alone. The entity's eyesight does not change.
+	return practice.flip(k)
+
+## Plain white light for you alone, or not. The entity's eyesight does not change.
+func light_up() -> void:
 	sun.visible = bright
 	look_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if bright else Environment.AMBIENT_SOURCE_DISABLED
 	look_env.ambient_light_color = Color.WHITE
 	look_env.ambient_light_energy = 0.55
 	graphics.apply()
-	return true
 
 @rpc("any_peer", "call_local", "reliable")
 func _player_out() -> void:

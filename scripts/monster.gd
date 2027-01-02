@@ -239,7 +239,7 @@ func _on_speaker(s: Speaker) -> void:
 func look() -> Player:
 	var best: Player = null
 	for p in game.living():
-		if p.safe > 0.0 or p == game.player and (game.unseen or game.kill_clock >= 0.0):
+		if p.safe > 0.0 or game.unnoticed(p) or game.held(p):
 			continue
 		if can_see(p) and _fair(p) and (best == null or global_position.distance_to(p.global_position) < global_position.distance_to(best.global_position)):
 			best = p
@@ -303,7 +303,7 @@ func _sense(dt: float) -> Player:
 			game.world_sound("click" if angry else "clicks", mouth_pos(), -5.0 if angry else -14.0, 16.0 if angry else 9.0, randf_range(0.88, 1.12))
 		return found
 	for p in game.living():
-		if p.safe > 0.0 or p == game.player and (game.unseen or game.kill_clock >= 0.0):
+		if p.safe > 0.0 or game.unnoticed(p) or game.held(p):
 			continue
 		if global_position.distance_to(p.global_position) < (minf(Tuning.CLOSE_TOUCH, echo_reach(p) * game.rules.echo) if p.holding else Tuning.CLOSE_TOUCH) and _clear_to(p) and _fair(p):
 			return p
@@ -313,7 +313,7 @@ func _sense(dt: float) -> Player:
 
 ## The living it may know about.
 func _quarry() -> Array:
-	return game.living().filter(func(p: Player) -> bool: return p.safe <= 0.0 and not (p == game.player and game.unseen))
+	return game.living().filter(func(p: Player) -> bool: return p.safe <= 0.0 and not game.unnoticed(p))
 
 ## Close by, its weight and its breath give it away. Stalking, only at the last moment.
 func _tell(dt: float) -> void:
@@ -447,6 +447,29 @@ func _keep_away(secs: float) -> void:
 	if state != S.WANDER or _people_by(target) < Tuning.AWAY_FROM:
 		state = S.WANDER
 		_new_wander()
+
+## Practice: whoever it had walks away from it, and it carries on somewhere well away from
+## them. At home, unless that is where they are.
+func let_go() -> void:
+	var them: Player = game.players.get(game.spared)
+	game.spared = 0
+	global_position = fac.cell_pos(fac.lair)
+	if them and burrow.between(global_position, them.global_position) < Tuning.WAKE_DISTANCE:
+		global_position = _far_off()
+	net_pos = global_position
+	leap = -1.0
+	warning = 0.0
+	prey = null
+	trail.clear()
+	burrow.settle()
+	target = global_position
+	timer = 0.0
+	state = S.SEARCH if game.escaping else S.WANDER
+	if stun_next:
+		stun_next = false
+		stun(Tuning.ESCAPE_STUN)
+	elif docile > 0.0:
+		_go_docile()
 
 ## It has killed somebody, and others are still about. It leaves the body to them, with a
 ## growl, and for `body` seconds (see Levels) it stays well away from there.
@@ -623,7 +646,9 @@ func _physics_process(dt: float) -> void:
 	if state == S.KILL:
 		timer -= dt
 		_animate(dt)
-		if timer <= 0.0:
+		if timer <= 0.0 and game.spared != 0:
+			let_go()
+		elif timer <= 0.0:
 			state = S.SEARCH
 			target = global_position
 			timer = Tuning.ESCAPE_SEARCH if game.escaping else 6.0
@@ -1265,8 +1290,8 @@ func chase_speed() -> float:
 ## Go quiet and head for somewhere right beside a survivor.
 func _start_stalk() -> bool:
 	stalk_rest = 5.0 # nobody in range: try again soon
-	var near := game.living().filter(func(p: Player) -> bool: return not Crawlways.inside(p.global_position) and fac.path_distance(global_position, p.global_position) < Tuning.STALK_RANGE)
-	if near.is_empty() or game.unseen or rage > 0.0 or passive or tired > 0.0 or leaving > 0.0 or grace() or threat() < Tuning.THREAT_STALK:
+	var near := game.living().filter(func(p: Player) -> bool: return not game.unnoticed(p) and not Crawlways.inside(p.global_position) and fac.path_distance(global_position, p.global_position) < Tuning.STALK_RANGE)
+	if near.is_empty() or rage > 0.0 or passive or tired > 0.0 or leaving > 0.0 or grace() or threat() < Tuning.THREAT_STALK:
 		return false
 	var p: Player = near.pick_random()
 	target = _beside(p, 1)
@@ -1337,7 +1362,7 @@ func _think_where() -> void:
 	inkling = Vector3.INF
 	if leaving > 0.0:
 		return
-	var choices := game.living().filter(func(p: Player) -> bool: return p != game.player or not game.unseen)
+	var choices := game.living().filter(func(p: Player) -> bool: return not game.unnoticed(p))
 	if game.rules.rounds and not passive and not grace() and not choices.is_empty():
 		inkling = fac.cell_pos(fac.random_cell_near(fac.cell_of(burrow.ground(choices.pick_random().global_position)), roundi(Tuning.INKLING_ASTRAY / game.rules.scent)))
 
@@ -1429,7 +1454,7 @@ func _pick_target() -> void:
 		return
 	if _plan_habit():
 		return
-	var choices := game.living().filter(func(p: Player) -> bool: return p != game.player or not game.unseen)
+	var choices := game.living().filter(func(p: Player) -> bool: return not game.unnoticed(p))
 	if game.rules.rounds:
 		if randf() < _now(Tuning.WANDER_BIAS) and not choices.is_empty():
 			target = fac.cell_pos(fac.random_cell_near(fac.cell_of(burrow.ground(choices.pick_random().global_position)), 4))

@@ -268,8 +268,6 @@ func slowed(t: int) -> float:
 ## Gas gets at the tool in your hands. You can beat the ice off it, which is loud, or
 ## stay out of the cold. Returns true while you are hitting it.
 func _tend_ice(dt: float, can_use: bool) -> bool:
-	if game.god:
-		_ice.clear()
 	var cold := game.is_cold(global_position)
 	_warm = 0.0 if cold else _warm + dt
 	if cold and swap_left <= 0.0:
@@ -321,14 +319,13 @@ func _physics_process(dt: float) -> void:
 	if game.kill_clock >= 0.0:
 		holding = false
 		return # in its hands
-	if game.god:
+	if game.practice.charge:
 		lidar.charge = 1.0
 		lidar.heat = 0.0
 		radar.battery = 1.0
 		flash_charge = 1.0
-		stamina = 1.0
-		winded = false
-		air = 1.0
+		if not Input.is_action_pressed("use_tool"): # or holding it down would ping without end
+			ping_cool = 0.0
 	swap_left = maxf(0.0, swap_left - dt)
 	bump_cool = maxf(0.0, bump_cool - dt)
 	ping_cool = maxf(0.0, ping_cool - dt * slowed(Tool.PINGER))
@@ -571,7 +568,7 @@ func _drown(dt: float) -> void:
 	_begged = maxf(0.0, _begged - dt)
 	if not under() or game.god:
 		_surface()
-		air = minf(1.0, air + dt / Tuning.CRAWL_AIR_BACK)
+		air = 1.0 if under() else minf(1.0, air + dt / Tuning.CRAWL_AIR_BACK)
 		return
 	if not _was_under:
 		_was_under = true
@@ -634,7 +631,7 @@ func _move(dt: float) -> void:
 	if not busy and not still and not game.paused:
 		input = Input.get_vector("left", "right", "forward", "back")
 	crouching = (Input.is_action_pressed("crouch") or Pad.crouched) and not busy
-	if game.escaping: # adrenaline: nothing tires you now
+	if game.escaping or game.practice.sprint: # adrenaline: nothing tires you now
 		stamina = 1.0
 		winded = false
 	var sprinting := (Input.is_action_pressed("sprint") or Pad.sprinting) and not crouching and not crawling() and not winded and input.length() > 0.1
@@ -646,7 +643,7 @@ func _move(dt: float) -> void:
 		stamina = minf(1.0, stamina + dt / Tuning.STAMINA_TIME * Tuning.STAMINA_REGEN * lerpf(1.0, 0.2, tight()))
 		if stamina > 0.35:
 			winded = false
-	var speed := _crawl_speed() if crawling() else Tuning.CROUCH_SPEED if crouching else (Tuning.SPRINT_SPEED if sprinting else Tuning.WALK_SPEED)
+	var speed := _crawl_speed() if crawling() else Tuning.CROUCH_SPEED if crouching else (Tuning.SPRINT_SPEED * (2.0 if game.practice.sprint else 1.0) if sprinting else Tuning.WALK_SPEED)
 	var wish := (global_basis * Vector3(input.x, 0, input.y)) * speed
 	velocity = velocity.move_toward(wish, Tuning.ACCEL * (0.6 if crawling() else 1.0) * dt)
 	velocity.y = 0

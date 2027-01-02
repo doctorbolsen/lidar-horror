@@ -536,7 +536,7 @@ func sense(dt: float) -> Player:
 	var best: Player = null
 	var near := INF
 	for p: Player in m._quarry():
-		if stage != INSIDE or p == m.game.player and m.game.kill_clock >= 0.0 or not Crawlways.inside(p.global_position):
+		if stage != INSIDE or m.game.held(p) or not Crawlways.inside(p.global_position):
 			continue
 		var still: bool = p.holding or m._stood.has(p) and p.global_position.distance_to(m._stood[p]) < 0.1
 		if clicks:
