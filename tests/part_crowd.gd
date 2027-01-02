@@ -37,7 +37,7 @@ static func run(t) -> void:
 			looks[p.thief.number] = true
 			g.recap.colour(p.peer_id)
 	t.check(looks.size() == 7, "seven others, all different")
-	t.check(Recap.FRIENDS.size() == 8, "with a colour each on the map at the end")
+	t.check(Profiles.hues.size() >= 8, "and colours enough on the map at the end")
 	var gloves := {}
 	for h: Array in Research.HANDS:
 		gloves[h[2]] = true

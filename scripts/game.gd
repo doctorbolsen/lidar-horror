@@ -280,6 +280,7 @@ func to_menu(note := "") -> void:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	_clear_world()
+	profiles.clear()
 	get_tree().paused = false
 	paused = false
 	state = State.MENU
@@ -443,6 +444,7 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1,
 	_built.clear()
 	_say_built.call_deferred()
 	_clear_world()
+	profiles.begin(ids)
 	Pad.calm()
 	if how_hard >= 0:
 		level = clampi(how_hard, 0, Levels.CUSTOM)
@@ -1016,9 +1018,9 @@ func ping_team() -> void:
 	make_ping_noise()
 	for p in living():
 		if p != player:
-			player.radar.mark(p.global_position + Vector3.UP * (0.5 if p.crawling() else 1.2), Tuning.PINGER_DOT_LIFE, Color(0.45, 0.7, 1.0), "Player %d" % p.number)
+			player.radar.mark(p.global_position + Vector3.UP * (0.5 if p.crawling() else 1.2), Tuning.PINGER_DOT_LIFE, profiles.colour_of(p.peer_id), profiles.name_of(p.peer_id))
 	for id: int in remains: # theirs still answers. Whoever is being carried is where the carrier is
-		player.radar.mark(remains[id].global_position, Tuning.PINGER_DOT_LIFE, Color(0.72, 0.68, 0.58), "Player %d, remains" % players[id].number)
+		player.radar.mark(remains[id].global_position, Tuning.PINGER_DOT_LIFE, Profiles.faded(profiles.colour_of(id)), profiles.name_of(id) + ", remains")
 		shared_sound("chirp", remains[id].global_position, -10.0)
 
 ## Both ends chirp: the device you use, and the ones that answer.
@@ -1526,7 +1528,7 @@ func clone_prompt() -> String:
 		return "[%s] LEAVE A BLOOD SAMPLE" % Settings.key("interact")
 	if state != State.PLAY or in_tank != 0 or player not in living() or not carried.has(player.peer_id):
 		return ""
-	return "[%s] PUT THEM IN" % Settings.key("interact")
+	return "[%s] PUT %s IN" % [Settings.key("interact"), profiles.name_of(carried[player.peer_id])]
 
 ## Put the remains you are carrying into the machine.
 func request_clone() -> void:
@@ -1598,7 +1600,7 @@ func _clone_steps_out(id: int) -> void:
 	if p == player:
 		_own_eyes()
 	else:
-		say("PLAYER %d BACK" % p.number)
+		say(profiles.name_of(p.peer_id) + "  BACK")
 
 ## Alive again: nothing is left of dying, or of looking through somebody else's eyes.
 func _own_eyes() -> void:
@@ -1782,7 +1784,7 @@ func _player_caught(id: int, at: Vector3) -> void:
 	if co_op() and facility.clone_lab:
 		_lay_remains(id, at, false)
 	if p != player:
-		say("PLAYER %d DOWN" % p.number)
+		say(profiles.name_of(id) + "  DOWN")
 		return
 	dead_for = 0.0
 	_grab()
@@ -1853,7 +1855,7 @@ func _player_drowned(id: int, out: Vector3) -> void:
 		Sfx.play("drown", -3.0)
 	else:
 		Sfx.play_at("drown", world, p.global_position, -8.0, 14.0)
-		say("PLAYER %d DOWN" % p.number)
+		say(profiles.name_of(id) + "  DOWN")
 	if co_op(): # alone, your body comes up if there is a second life: see _lay_old_body
 		p.global_position = out
 		p.net_pos = out
@@ -2155,7 +2157,7 @@ func _player_out() -> void:
 		Feats.got_out() # before anything of theirs is put away
 	p.remove_from_play()
 	if co_op() and p != player:
-		say("PLAYER %d OUT" % p.number)
+		say(profiles.name_of(p.peer_id) + "  OUT")
 	if multiplayer.is_server():
 		_empty_dock(p)
 		_drop_remains(p)
@@ -2175,7 +2177,7 @@ func _on_peer_left(id: int) -> void:
 func _player_gone(id: int) -> void:
 	var p: Player = players.get(id)
 	if p:
-		say("PLAYER %d DISCONNECTED" % p.number)
+		say(profiles.name_of(id) + "  DISCONNECTED")
 		if watched == p:
 			watched = null
 		_clear_remains(id)
