@@ -42,6 +42,9 @@ done
 for who in host guest; do
 	timeout 110 godot --headless --path . res://tests/loot.tscn -- $who >"$out/loot_$who" 2>&1 &
 done
+for who in host guest; do
+	timeout 60 godot --headless --path . res://tests/preset.tscn -- $who >"$out/preset_$who" 2>&1 &
+done
 wait
 # A full house: eight, and one too many. On its own, for that is nine copies of the game.
 timeout 100 godot --headless --path . res://tests/crowd.tscn -- host >"$out/crowd_host" 2>&1 &
@@ -60,12 +63,14 @@ done
 slow="crawl_beast custom mixed jobs jobs_big jobs_small loot practice rounds advanced remains cloning ranging deluge maps hunt layout puzzles careless_late chamber careless opening entity crawl opening_skip building systems"
 { echo $slow $parts | tr ' ' '\n' | awk '!seen[$0]++'; } | OUT="$out" xargs -P 10 -I{} sh -c 'timeout 400 godot --headless --fixed-fps 60 --path . res://tests/smoke.tscn -- {} >"$OUT/{}" 2>&1'
 wait
-want=$(($(echo $parts | wc -w) + 38))
+want=$(($(echo $parts | wc -w) + 40))
 grep -hE '^(PASS|FAIL|RESULT|  [a-z])|ERROR|at: .*gd' "$out"/*
 echo "Same map, puddles, cold rooms and dots on the test room's screen for all three players (expect 3 of each):"
 grep -hE '^(MAP|PUDDLES|COLD|SCREEN)' "$out"/coop_* | sort | uniq -c
 echo "And the same custom building for both (expect 2):"
 grep -hE '^MAP' "$out"/slow_* | sort | uniq -c
+echo "And the same saved building and objectives (expect 2 of each):"
+grep -hE '^(MAP|GOALS)' "$out"/preset_* | sort | uniq -c
 echo "And the same tunnels, and the drowned washed up at the same spot, for both (expect 2 of each):"
 grep -hE '^(TUNNELS|ASHORE)' "$out"/tunnel_* | sort | uniq -c
 echo "And the same stars (expect 2 of each):"
