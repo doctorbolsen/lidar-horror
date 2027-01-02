@@ -70,9 +70,10 @@ dots but a nearly empty lidar, and the entity does not notice them for six secon
 whoever carries the remains is caught, leaves or gets out, the remains stay behind. The
 run still ends when nobody is left alive inside, even with somebody in the tank.
 
-The lobby lists who is in it, by name. CUSTOMISE on the title sets yours (up to 16 letters), its colour, and
-the trail you leave on the map at the end. Teammates see name and colour on the pinger, in messages and on that
-map. Whoever chooses no colour gets one by their number.
+The lobby lists who is in it, by name. CUSTOMISE on the title sets yours (up to 16 letters), its colour, an
+effect on it, and the trail you leave on the map at the end. Some of these have to be unlocked with an achievement.
+Teammates see your name as you want it on the pinger, in the lobby and on that map. Whoever chooses no colour gets one
+by their number.
 
 ## Three ways to play
 
@@ -80,8 +81,9 @@ PLAY asks how, and then how hard. In co-op the host chooses both in the lobby, w
 mouse. The game remembers the last choice.
 
 - **ESCAPE**: get out. Nothing else is asked of you.
-- **CONTRACTED**: get out, and earn up to three stars on the way. Hold Tab (View on a controller) to see how it is going.
-- **PRACTICE**: try things out, with the function keys. No achievements and no best times.
+- **CONTRACTED**: choose a contract, get out, and earn up to three stars on the way. What else is asked of you, you
+  learn inside. Tab (hold View on a controller) slides the list away and back.
+- **PRACTICE**: try things out, with the function keys. No best times, and but one achievement.
 
 ### Contracted
 
@@ -89,8 +91,8 @@ Each of the three can be switched off before the run. Getting out without stars 
 times and achievements count.
 
 - **Valuables**: bring out any few of those lying about, or one in particular. Each has a kind of room where it
-  belongs. Your lidar shows them in amber; take them with E. Whoever is caught drops theirs on the spot. What you
-  bring out has something to say at the end.
+  belongs. Your lidar shows them in amber; take them with E. Whoever is caught drops theirs on the spot. What
+  anybody in your game has ever taken is kept under ACHIEVEMENTS, on the page ITEMS, with more to read about it.
 - **A contract**: something to do in there, such as scanning most of a room, hacking every panel, having the entity
   smash some, scanning the entity itself, or crawling from one hatch to another. You choose one of three. In co-op
   everybody votes: the count comes when all have voted, or 30 seconds after the first vote, and chance settles a tie.
@@ -131,8 +133,9 @@ Everything that differs is in `scripts/levels.gd`.
 
 **CUSTOM** is a building of your own: its size, how many panels, offices, coolant bays, lidar and acoustic rooms, how
 far the tunnels reach, how aggressive and how cunning the entity is, when the sprinklers come on, and how many batteries,
-speakers and blast doors there are. Start from any of the four, and change what you like. A small building
-has room for less. No achievements or best times there.
+speakers and blast doors there are. Start from any of the four, change what you like, and press PLAY
+on the same page. SAVE PRESET keeps up to twelve buildings under names of their own, and LOAD PRESET brings one back, in
+the co-op lobby too. A small building has room for less. No achievements or best times there, and no new items.
 
 ## The controls
 
@@ -152,7 +155,7 @@ These are the keys to begin with; the CONTROLS page changes them.
 | R | Crank the lidar or the bypass board (noisy) |
 | F | Hold to beat the ice off a frozen tool (loud) |
 | Mouse wheel | Width of the lidar beam |
-| Tab | Hold: the objectives of a contracted run |
+| Tab | Slide the objectives of a contracted run away, or back |
 
 ### With a controller
 
@@ -171,7 +174,7 @@ CONTROLS page changes the buttons too, if a controller opened it.
 | D-pad left, right | Lidar, radar |
 | Y | Emergency bypass board |
 | Right stick, pressed | Tracker |
-| View | Pinger; hold: the objectives of a contracted run |
+| View | Pinger; hold: slide the objectives away, or back |
 | RB | Next tool |
 | X | Hold to beat the ice off a frozen tool |
 | D-pad up, down | Width of the lidar beam |
@@ -185,7 +188,7 @@ A tiny fixed map that teaches the basics one step at a time, in about four minut
 Getting caught there only sends you back a little. `-- --tutorial` starts it directly.
 The steps are in `scripts/tutorial.gd` and the map in `scripts/tutorial_map.gd`.
 
-The advanced tutorial covers the rest: machines on the radar, airlocks, the echo test chamber,
+The advanced tutorial covers the rest: machines on the radar, airlocks, the echo test chamber, a valuable to scan and take,
 the lidar test room with lidar and radar docked, cranking a blast door, a blood sample at the
 cloning tank, the tracker, the coolant bay with its ice, and the maintenance tunnels: the entity comes
 through while you lie in a recess, and then the sprinklers flood them. `-- --advanced` starts it directly. It is in
@@ -388,18 +391,20 @@ entity smashed are dark.
 
 ## Achievements
 
-There are 22. ACHIEVEMENTS on the title lists them, with what to do for each, and a small note comes up in the
-corner when you earn one. They are kept on your own computer, in co-op too. Practice and CUSTOM do not
-count, and the tutorials count only towards "Lidar Certified!".
+There are 30. ACHIEVEMENTS on the title lists them, with what to do for each, and a small note comes up in the
+corner when you earn one. They are kept on your own computer, in co-op too. Some
+unlock a colour or an effect, and say so. Practice and CUSTOM do not count, but for "??", which is earned in practice,
+and the tutorials count only towards "Lidar Certified!".
 
 ## Where things are
 
-- `scripts/levels.gd`: the four difficulties; `scripts/custom_rules.gd`, `scripts/custom_ui.gd`: a building of your own
+- `scripts/levels.gd`: the four difficulties; `scripts/custom_rules.gd`, `scripts/custom_ui.gd`, `scripts/preset_ui.gd`: a building of your own, and saved ones; `scripts/name_line.gd`: writing their names
 - `scripts/job.gd`, `scripts/job_ui.gd`: contracts and challenges, how they are judged, and the stars
-- `scripts/loot.gd`, `scripts/valuable.gd`, `scripts/loot_icons.gd`: the valuables
+- `scripts/loot.gd`, `scripts/valuable.gd`, `scripts/loot_icons.gd`: the valuables; `scripts/items_ui.gd`: the page with what was found
+- `lore/`: what LEARN MORE says about each item, in plain text files. An empty line starts a new paragraph; `lore/README.txt` says which is which. Export again after changing them
 - `scripts/brief.gd`, `scripts/lobby.gd`: the briefing with its vote, and the co-op lobby
 - `scripts/practice.gd`, `scripts/practice_hud.gd`, `scripts/practice_page.gd`: the function keys in practice
-- `scripts/profiles.gd`, `scripts/customise_ui.gd`: names, colours and trails, and what unlocks them; `shaders/trail_effects.gdshaderinc`: what trails look like
+- `scripts/profiles.gd`, `scripts/customise_ui.gd`: names, colours, effects and trails, and what unlocks them; `scripts/name_tag.gd`: what the effects look like; `shaders/trail_effects.gdshaderinc`: what trails look like
 - `scripts/tuning.gd`: every other balance number (speeds, noise radii, chances, timers)
 - `scripts/game.gd`: menus, networking, winning and losing
 - `scripts/title.gd`, `scripts/intro.gd`: the title screen and the opening scene
@@ -410,7 +415,7 @@ count, and the tutorials count only towards "Lidar Certified!".
 - `scripts/warning_ui.gd`: the warning when the game starts
 - `scripts/sfx.gd`: playing sounds, and which volume channel each one is on
 - `scripts/cues.gd`, `scripts/lock_sign.gd`: what the building does and shows when something changes, in place of messages
-- `scripts/options_ui.gd`, `scripts/pause_ui.gd`, `scripts/tips_ui.gd`: options and controls, the pause menu, the cards about each tool
+- `scripts/options_ui.gd`, `scripts/pause_ui.gd`, `scripts/tips_ui.gd`: options and controls, the pause menu, the cards about each tool and the objectives
 - `scripts/style.gd`, `scripts/menu_rows.gd`: the steel, the letters, and the distances every screen keeps to
 - `scripts/gauges.gd`, `shaders/plate.gdshader`: the instruments, and the light that runs along them
 - `tools/make_plates.py`: brushes and scratches the steel in `ui/` (needs numpy and pillow)
