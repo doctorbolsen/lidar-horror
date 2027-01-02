@@ -111,9 +111,11 @@ func _draw_spectator() -> void:
 		return
 	var caught := not who.alive or who.escaped
 	var tag := game.profiles.name_of(who.peer_id).to_upper()
-	if caught:
-		tag += "  OUT" if who.escaped else "  DOWN"
-	_stamp(tag, 46.0, 24, Style.BLOOD.lightened(0.15) if caught and not who.escaped else game.profiles.colour_of(who.peer_id))
+	var after := "" if not caught else "  OUT" if who.escaped else "  DOWN"
+	var ink := Color(Style.BLOOD.lightened(0.15) if caught and not who.escaped else game.profiles.colour_of(who.peer_id), 0.9)
+	var at := Vector2((size.x - Style.wide_of(tag + after, 24, Style.HEAD)) / 2, 46)
+	NameTag.write(self, Style.HEAD, at, tag, 24, ink, game.profiles.guise_of(who.peer_id), 8)
+	NameTag.write(self, Style.HEAD, at + Vector2(Style.wide_of(tag, 24, Style.HEAD), 0), after, 24, ink, "", 8)
 	if game.in_tank == game.player.peer_id:
 		_growing()
 	else:
@@ -157,7 +159,7 @@ func _draw_play() -> void:
 	var c := size / 2
 	for contact in p.radar.contacts:
 		var fade: float = 1.0 - contact.age / contact.life
-		_marker(contact.pos, Color(contact.color, fade), "%s %dM" % [contact.label, int(p.global_position.distance_to(contact.pos))])
+		_marker(contact.pos, Color(contact.color, fade), contact.label, contact.get("guise", ""), " %dM" % int(p.global_position.distance_to(contact.pos)))
 	if game.escaping:
 		_marker(game.facility.cell_pos(game.facility.exit_cell) + Vector3(0, 1.5, 2), Color(0.5, 1, 0.6), "EXIT")
 	draw_circle(c, 1.5, Color(1, 1, 1, 0.5))
@@ -190,14 +192,15 @@ func _prompt(text: String, y: float) -> void:
 		draw_string_outline(Style.BODY, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, 6, Color.BLACK)
 		draw_string(Style.BODY, Vector2(0, y), text, HORIZONTAL_ALIGNMENT_CENTER, size.x, 15, Color(Style.BONE, 0.9))
 
-func _marker(world_pos: Vector3, col: Color, label: String) -> void:
+func _marker(world_pos: Vector3, col: Color, label: String, guise := "", after := "") -> void:
 	var cam := game.player.cam
 	if cam.is_position_behind(world_pos):
 		return
-	fix(self, cam.unproject_position(world_pos), col, label)
+	fix(self, cam.unproject_position(world_pos), col, label, guise, after)
 
 ## A bracketed fix with a scored label, like something stamped on the glass.
-static func fix(on: CanvasItem, s: Vector2, col: Color, label: String) -> void:
+## `guise` is the effect on the label, if it is somebody's name; what comes `after` it is plain.
+static func fix(on: CanvasItem, s: Vector2, col: Color, label: String, guise := "", after := "") -> void:
 	var k := 7.0
 	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 		var arms := PackedVector2Array([s + Vector2(corner.x * k, corner.y * 2.5), s + corner * k, s + Vector2(corner.x * 2.5, corner.y * k)])
@@ -206,5 +209,6 @@ static func fix(on: CanvasItem, s: Vector2, col: Color, label: String) -> void:
 	on.draw_rect(Rect2(s - Vector2.ONE * 2.5, Vector2.ONE * 5), Color(0, 0, 0, col.a))
 	on.draw_rect(Rect2(s - Vector2.ONE * 1.5, Vector2.ONE * 3), col)
 	label = label.strip_edges().to_upper()
-	on.draw_string_outline(Style.DIAL, s + Vector2(13, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, 6, Color(0, 0, 0, col.a))
-	on.draw_string(Style.DIAL, s + Vector2(13, 5), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, col)
+	NameTag.write(on, Style.DIAL, s + Vector2(13, 5), label, 14, col, guise, 6)
+	if after:
+		NameTag.write(on, Style.DIAL, s + Vector2(13 + Style.wide_of(label, 14, Style.DIAL), 5), after, 14, col, "", 6)

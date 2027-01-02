@@ -49,13 +49,17 @@ func _ready() -> void:
 	g.name = "Game"
 	add_child(g)
 	g.skip_intro = true
+	Feats.done = {"alone": 1, "overstimulated": 1, "spyware": 1} if who != "plain" else {}
 	match who:
 		"host":
 			Settings.called = "Ada"
 			Settings.hue = "red"
+			Settings.guise = "glow"
 		"named":
 			Settings.called = ODD
-			Settings.hue = "pink"
+			Settings.hue = "electric_blue"
+			Settings.guise = "fade"
+			Settings.trail = "fade"
 	if who == "host":
 		var peer := ENetMultiplayerPeer.new()
 		check(peer.create_server(PORT, Game.MAX_PLAYERS - 1) == OK, "opened a port")
@@ -69,13 +73,19 @@ func _ready() -> void:
 	var other := find(ODD)
 	var plain := nameless()
 	check(g.players.is_empty() and plain > 1 and g.profiles.number_of(plain) in [2, 3] and g.profiles.number_of(1) == 1, "the third is called by number: %s" % g.profiles.name_of(plain))
-	check(g.profiles.colour_of(1) == Profiles.hue("red") and g.profiles.colour_of(other) == Profiles.hue("pink") and g.profiles.colour_of(plain) == Profiles.hue(Profiles.UNCHOSEN[g.profiles.number_of(plain) - 1]), "each in their colour")
+	check(g.profiles.colour_of(1) == Profiles.hue("red") and g.profiles.colour_of(other) == Profiles.hue("electric_blue") and g.profiles.colour_of(plain) == Profiles.hue(Profiles.UNCHOSEN[g.profiles.number_of(plain) - 1]), "each in their colour")
+	check(_dressed(other, plain), "and with their effects")
 	if who == "host":
 		await _host(other, plain)
 	else:
 		await _guest(other, plain)
 	print("RESULT %s: %d failure(s)" % [who, failures])
 	get_tree().quit(1 if failures else 0)
+
+## The effects on everybody's name and trail, as all three should see them.
+func _dressed(other: int, plain: int) -> bool:
+	var p := g.profiles
+	return [p.guise_of(1), p.trail_of(1), p.guise_of(other), p.trail_of(other), p.guise_of(plain), p.trail_of(plain)] == ["glow", "", "fade", "fade", "", ""]
 
 func _host(other: int, plain: int) -> void:
 	var told := [0]
@@ -96,17 +106,18 @@ func _host(other: int, plain: int) -> void:
 func _guest(other: int, plain: int) -> void:
 	if who == "plain":
 		await wait(1.0) # until the others have looked round
-		for bad: Variant in [42, null, [], [1, 2, 3], {"called": "x"}, ["a", "b"], ["\n\u202e\u0007", "", ""], ["x".repeat(200000), "nothing", "nothing"]]:
+		for bad: Variant in [42, null, [], [1, 2, 3], {"called": "x"}, ["a", "b"], ["a", "red", "glow"], ["\n\u202e\u0007", "", "", ""], ["x".repeat(200000), "nothing", "nothing", "nothing"]]:
 			g.profiles._said.rpc_id(1, bad)
 		await wait(1.5)
 		for i in 300:
-			g.profiles._said.rpc_id(1, ["Nr %d" % i, "blue", ""])
+			g.profiles._said.rpc_id(1, ["Nr %d" % i, "blue", "dots", ""])
 		Settings.hue = "green"
+		Settings.guise = "frost" # which is locked, so nobody gets to see it
 		Settings.save()
 	check(await until(func() -> bool: return g.state == Game.State.PLAY, 25.0), "the run begins")
 	await _run(other, plain)
 	if who == "named":
-		await wait(1.0)
+		await wait(2.5) # long enough to have left footprints, even if the others are slow to begin
 		g.to_menu()
 		check(g.profiles.everyone().size() == 1 and g.profiles.name_of(1) == ODD and g.profiles.name_of(plain) == "Player 1", "back in the menu the others are forgotten")
 		return
@@ -118,19 +129,20 @@ func _run(other: int, plain: int) -> void:
 	g.events.timer = 1e9
 	g.monster.set_physics_process(false)
 	check(g.profiles.name_of(1) == "Ada" and g.profiles.name_of(other) == ODD and g.profiles.name_of(plain) == "Player %d" % g.players[plain].number and g.profiles.colour_of(plain) == Profiles.hue("green"), "the same names in the run")
+	check(_dressed(other, plain), "and the same effects")
 	g.ping_team()
 	var marks := g.player.radar.contacts
-	check(marks.size() == 2 and marks.all(func(m: Dictionary) -> bool: return g.players.keys().any(func(id: int) -> bool: return id != g.player.peer_id and m.label == g.profiles.name_of(id) and m.color == g.profiles.colour_of(id))), "the pinger shows them by name, in their colours")
+	check(marks.size() == 2 and marks.all(func(m: Dictionary) -> bool: return g.players.keys().any(func(id: int) -> bool: return id != g.player.peer_id and m.label == g.profiles.name_of(id) and m.color == g.profiles.colour_of(id) and m.guise == g.profiles.guise_of(id))), "the pinger shows them by name, in their colours and with their effects")
 	if who == "named":
 		return
 	check(await until(func() -> bool: return not g.players.has(other), 15.0), "one of them leaves")
 	check(said.any(func(s: String) -> bool: return s == ODD + "  DISCONNECTED"), "and is missed by name")
-	check(g.profiles.name_of(other) == ODD and g.profiles.colour_of(other) == Profiles.hue("pink"), "which is kept")
+	check(g.profiles.name_of(other) == ODD and g.profiles.colour_of(other) == Profiles.hue("electric_blue") and g.profiles.guise_of(other) == "fade", "which is kept")
 	await wait(0.5)
 
 func _over(other: int, plain: int) -> void:
 	check(await until(func() -> bool: return g.state == Game.State.DEAD, 15.0), "it is over")
-	check(g.profiles.name_of(other) == ODD and g.recap.colour(other) == Profiles.hue("pink") and g.record.tracks.has(other) and g.profiles.number_of(plain) == g.players[plain].number, "the map at the end still knows who left")
+	check(g.profiles.name_of(other) == ODD and g.recap.colour(other) == Profiles.hue("electric_blue") and g.record.tracks.has(other) and g.profiles.number_of(plain) == g.players[plain].number, "the map at the end still knows who left")
 	await wait(1.0)
 
 func _again(plain: int) -> void:

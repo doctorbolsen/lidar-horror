@@ -1,6 +1,6 @@
 class_name Profiles
 extends Node
-## Who everybody is: name, colour and trail, by peer id. Each computer tells the host about
+## Who everybody is: name, colour, and the effects on name and trail, by peer id. Each computer tells the host about
 ## its own player, and the host tells everybody about everybody: so the lobby knows them,
 ## long before there are any Player objects. What comes in is checked before it is believed.
 
@@ -17,9 +17,9 @@ static var hues: Array[Array] = [
 	["pink", "PINK", Color(1.0, 0.56, 0.82), ""],
 	["cyan", "CYAN", Color(0.30, 0.92, 0.95), ""],
 	["white", "WHITE", Color(0.95, 0.95, 0.92), ""],
-	["electric_blue", "ELECTRIC BLUE", Color(0.10, 0.32, 1.0), "overstimulated"],
-	["electric_yellow", "ELECTRIC YELLOW", Color(0.92, 1.0, 0.05), "radaro"],
-	["light_electric_blue", "LIGHT ELECTRIC BLUE", Color(0.49, 0.98, 1.0), "itsme"],
+	["electric_blue", "ELECTRIC BLUE", Color(0.08, 0.36, 1.0), "overstimulated"],
+	["electric_yellow", "ELECTRIC YELLOW", Color(0.80, 1.0, 0.0), "radaro"],
+	["light_electric_blue", "LIGHT ELECTRIC BLUE", Color(0.54, 0.82, 1.0), "itsme"],
 ]
 ## The effects on a name, wherever it is written: id, what it is called, and the achievement
 ## that opens it, or "". What they look like is in NameTag.
@@ -106,7 +106,7 @@ static func hue(id: String) -> Color:
 	var a := _find(hues, id)
 	return a[2] if a else _find(hues, HUE)[2]
 
-## May this player choose it? A colour or a trail, as it stands in the list.
+## May this player choose it? A colour or an effect, as it stands in the list.
 static func open_to_me(entry: Array) -> bool:
 	return entry[-1] == "" or Feats.has(entry[-1])
 

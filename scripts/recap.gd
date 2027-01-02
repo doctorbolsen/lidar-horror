@@ -14,6 +14,7 @@ const ENOUGH := 6 ## dots in a cell before it counts as mapped
 const YOU := Color(0.55, 1.0, 0.92)
 const RED := Color(1.0, 0.22, 0.14)
 const TRAIL_WIDE := 1.1 ## metres to either side: REACH in trail_effects.gdshaderinc
+const INSTEAD: Array[String] = ["fade"] ## trail effects that draw the route themselves, for it changes too
 const CLAW := 1.8 ## metres between the cross marks on the entity's route: no player's has any
 
 var game: Game
@@ -190,6 +191,7 @@ func _build_lines(fac: Facility) -> void:
 		var ink := colour(id)
 		var wide := 0.08 if id == RunLog.IT else 0.17
 		var claw := 0.0
+		var own := id != RunLog.IT and game.profiles.trail_of(id) in INSTEAD
 		var up := Vector3.UP * (0.35 if id == RunLog.IT else 0.45)
 		for i in range(1, pts.size()):
 			var way := pts[i] - pts[i - 1]
@@ -200,7 +202,8 @@ func _build_lines(fac: Facility) -> void:
 				continue # carried off, standing, or grown again
 			var side := way.cross(Vector3.UP).normalized() * wide
 			var shade := ink * Color(0.6, 0.6, 0.6) if id == RunLog.IT else ink
-			quad.call(shown(pts[i - 1]) + up, shown(pts[i]) + up, side, when[i - 1], when[i], shade * Color(0.7, 0.7, 0.7) if below else shade)
+			if not own:
+				quad.call(shown(pts[i - 1]) + up, shown(pts[i]) + up, side, when[i - 1], when[i], shade * Color(0.7, 0.7, 0.7) if below else shade)
 			claw += way.length()
 			if id == RunLog.IT and claw > CLAW:
 				claw = 0.0
@@ -236,18 +239,28 @@ func _build_trail(id: int) -> void:
 	var uv := PackedVector2Array()
 	var uv2 := PackedVector2Array()
 	var along := 0.0
+	# Which way across it is between one footprint and the next; zero where it is broken off
+	var sides := PackedVector3Array([Vector3.ZERO])
 	for i in range(1, pts.size()):
 		var way := pts[i] - pts[i - 1]
-		if way.length() > 6.0 or way.length() < 0.01 or i in log.breaks.get(id, []):
+		var broken: bool = way.length() > 6.0 or way.length() < 0.01 or i in log.breaks.get(id, [])
+		sides.append(Vector3.ZERO if broken else way.cross(Vector3.UP).normalized())
+	sides.append(Vector3.ZERO)
+	for i in range(1, pts.size()):
+		if sides[i] == Vector3.ZERO:
 			continue
-		var side := way.cross(Vector3.UP).normalized() * TRAIL_WIDE
-		var a := shown(pts[i - 1]) + Vector3.UP * 0.5
-		var b := shown(pts[i]) + Vector3.UP * 0.5
-		for q: Array in [[a, 0, -1.0], [b, 1, -1.0], [b, 1, 1.0], [a, 0, -1.0], [b, 1, 1.0], [a, 0, 1.0]]:
-			v.append(q[0] + side * q[2])
-			uv.append(Vector2(when[i - 1 + q[1]], 0))
-			uv2.append(Vector2(along + way.length() * q[1], q[2]))
-		along += way.length()
+		var far := pts[i].distance_to(pts[i - 1])
+		var below := Crawlways.inside(pts[i])
+		if not (below and int(when[i] / UNDER) % 2 == 1): # dashes, as the route itself
+			var a := shown(pts[i - 1]) + Vector3.UP * 0.5
+			var b := shown(pts[i]) + Vector3.UP * 0.5
+			var first := _corner(sides[i], sides[i - 1])
+			var last := _corner(sides[i], sides[i + 1])
+			for q: Array in [[a, 0, -1.0, first], [b, 1, -1.0, last], [b, 1, 1.0, last], [a, 0, -1.0, first], [b, 1, 1.0, last], [a, 0, 1.0, first]]:
+				v.append(q[0] + q[3] * TRAIL_WIDE * q[2])
+				uv.append(Vector2(when[i - 1 + q[1]], 1.0 if below else 0.0))
+				uv2.append(Vector2(along + far * q[1], q[2]))
+		along += far
 	if v.is_empty():
 		return
 	var a := []
@@ -258,12 +271,22 @@ func _build_trail(id: int) -> void:
 	var look := ShaderMaterial.new()
 	look.shader = load("res://shaders/recap_trail.gdshader")
 	look.set_shader_parameter("effect", effect)
-	look.set_shader_parameter("ink", colour(id))
+	var ink := colour(id)
+	look.set_shader_parameter("ink", Vector3(ink.r, ink.g, ink.b)) # as a Color it would be turned linear, and the shader does that
 	trail_mats.append(look)
 	_show_mesh(a, Mesh.PRIMITIVE_TRIANGLES, look)
 
+## Across the corner where two pieces of a route meet, so that they neither overlap nor gape.
+static func _corner(side: Vector3, next: Vector3) -> Vector3:
+	var both := (side + next).normalized()
+	var turn := both.dot(side)
+	return both / turn if next != Vector3.ZERO and turn > 0.6 else side
+
 func colour(id: int) -> Color:
 	return RED if id == RunLog.IT else game.profiles.colour_of(id)
+
+func _guise(id: int) -> String:
+	return "" if id == RunLog.IT else game.profiles.guise_of(id)
 
 func _is_you(id: int) -> bool:
 	return game.player != null and id == game.player.peer_id
@@ -331,6 +354,8 @@ func _process(dt: float) -> void:
 	for m: ShaderMaterial in [mat, line_mat] + trail_mats:
 		m.set_shader_parameter("clock", t.x)
 		m.set_shader_parameter("pace", length / PLAY_TIME)
+	for m in trail_mats:
+		m.set_shader_parameter("breath", NameTag.breath())
 	mat.set_shader_parameter("tall", float(view.size.y))
 	for id: int in movers:
 		movers[id].position = shown(where(id, t.y)) + Vector3.UP * 0.5
@@ -353,7 +378,7 @@ func where(id: int, time: float) -> Vector3:
 		return pts[i - 1]
 	return pts[i - 1].lerp(pts[i], inverse_lerp(when[i - 1], when[i], time) if when[i] > when[i - 1] else 1.0)
 
-func _mark(p: Vector3, col: Color, label: String, cross := false, ink := col) -> void:
+func _mark(p: Vector3, col: Color, label: String, cross := false, ink := col, guise := "") -> void:
 	var s := cam.unproject_position(p) * over.size / Vector2(view.size)
 	if cross:
 		for d: Vector2 in [Vector2(7, 7), Vector2(7, -7)]:
@@ -362,12 +387,12 @@ func _mark(p: Vector3, col: Color, label: String, cross := false, ink := col) ->
 	else:
 		over.draw_circle(s, 6, Color.BLACK)
 		over.draw_circle(s, 4, col)
-	_tag(s + Vector2(11, 21 if cross else 5), label, ink)
+	_tag(s + Vector2(11, 21 if cross else 5), label, ink, guise)
 
 var _tags: Array[Rect2] = [] ## where there are words on the map already
 
 ## Words on the map, or below the ones that are there.
-func _tag(at: Vector2, text: String, ink: Color) -> void:
+func _tag(at: Vector2, text: String, ink: Color, guise := "") -> void:
 	if text == "":
 		return
 	var r := Rect2(at - Vector2(0, 12), Vector2(Style.wide_of(text, 15, Style.DIAL), 15))
@@ -377,8 +402,7 @@ func _tag(at: Vector2, text: String, ink: Color) -> void:
 				r.position.y = other.end.y
 	_tags.append(r)
 	at = r.position + Vector2(0, 12)
-	over.draw_string_outline(Style.DIAL, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 8, Color.BLACK)
-	over.draw_string(Style.DIAL, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
+	NameTag.write(over, Style.DIAL, at, text, 15, ink, guise, 8)
 
 ## Whose dot is whose, beside each of them as they go. Yours has a ring round it.
 func _name_movers(time: float) -> void:
@@ -394,7 +418,7 @@ func _name_movers(time: float) -> void:
 		return
 	tags.sort_custom(func(a: Array, b: Array) -> bool: return a[0].y < b[0].y)
 	for t in tags:
-		_tag(t[0] + Vector2(14, 5), "occupant" if t[1] == RunLog.IT else game.profiles.name_of(t[1]), colour(t[1]))
+		_tag(t[0] + Vector2(14, 5), "occupant" if t[1] == RunLog.IT else game.profiles.name_of(t[1]), colour(t[1]), _guise(t[1]))
 
 func _draw_over() -> void:
 	if log == null or not visible:
@@ -410,7 +434,7 @@ func _draw_over() -> void:
 			if now.x >= e.back: # not the last of them
 				_mark(shown(e.pos) + Vector3.UP * 0.5, RED * Color(0.6, 0.6, 0.6), "", true)
 				continue
-			_mark(shown(e.pos) + Vector3.UP * 0.5, RED, "LAST POSITION" if _is_you(e.id) else game.profiles.name_of(e.id), true, RED if _is_you(e.id) else colour(e.id))
+			_mark(shown(e.pos) + Vector3.UP * 0.5, RED, "LAST POSITION" if _is_you(e.id) else game.profiles.name_of(e.id), true, RED if _is_you(e.id) else colour(e.id), "" if _is_you(e.id) else _guise(e.id))
 	_name_movers(now.y)
 	LootIcons.notes(over, over.size, game.loot.brought())
 	var at := Vector2(Style.MARGIN + Style.PAD, 0)
@@ -456,11 +480,15 @@ func _draw_over() -> void:
 			over.draw_rect(Rect2(at + Vector2(2, -7), Vector2(22, 4)), colour(id))
 		if _is_you(id):
 			over.draw_rect(Rect2(at + Vector2(-2, -11), Vector2(30, 12)), Style.BONE, false, 1.5)
-		var who := "occupant" if id == RunLog.IT else game.profiles.name_of(id)
-		if _is_you(id):
-			who = "you" if log.tracks.size() < 3 else who + " (you)"
-		var line := fitted(who, wide, 16)
-		MenuRows.words(over, at + Vector2(36, 0), line[0], line[1], MenuRows.NOTE)
+		at.x += 36
+		if id == RunLog.IT or _is_you(id) and log.tracks.size() < 3:
+			MenuRows.words(over, at, "occupant" if id == RunLog.IT else "you", 16, MenuRows.NOTE)
+			continue
+		var after := " (you)" if _is_you(id) else ""
+		var line := fitted(game.profiles.name_of(id), wide - Style.wide_of(after, 16), 16)
+		NameTag.write(over, Style.BODY, at, line[0], line[1], colour(id), _guise(id), 4)
+		if after:
+			MenuRows.words(over, at + Vector2(Style.wide_of(line[0], line[1]), 0), after, line[1], MenuRows.NOTE)
 	at = top
 	var secs := int(now.y)
 	var bar := Rect2(Vector2(at.x, door.end.y - Style.PAD - 34), Vector2(inner - 58, 8))

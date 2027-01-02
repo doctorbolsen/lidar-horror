@@ -15,7 +15,7 @@ var active := false
 var rake := 0.0 ## where the beam is in your hands: 0 to 1 over the cone, 1 to 2 back again
 var echoes: Array[Dictionary] = [] ## {pos, age, life, kind, strength, closing, id}: what the scope shows
 var nearest := {} ## the echo it is ticking about, or empty
-var contacts: Array[Dictionary] = [] ## {pos, age, life, color, label}: marks in the world, not the radar's own (pinger, tutorial)
+var contacts: Array[Dictionary] = [] ## {pos, age, life, color, label, guise}: marks in the world, not the radar's own (pinger, tutorial)
 var angle := 0.0 ## docked: radians swept since the current turn began
 var _entity_found := false ## docked: already marked during this turn
 var _in: Ranging ## the test room it is docked in, or null: then it sweeps from there by itself
@@ -234,9 +234,9 @@ func _fuzzy(p: Vector3) -> Vector3:
 # --- Besides ---
 
 ## A mark in the world, seen through walls. The radar makes none itself.
-func mark(p: Vector3, secs: float, color: Color, label: String) -> void:
+func mark(p: Vector3, secs: float, color: Color, label: String, guise := "") -> void:
 	contacts = contacts.filter(func(c: Dictionary) -> bool: return c.pos != p)
-	contacts.append({"pos": p, "age": 0.0, "life": secs, "color": color, "label": label})
+	contacts.append({"pos": p, "age": 0.0, "life": secs, "color": color, "label": label, "guise": guise})
 
 ## A fault: for a while it believes there is something here.
 func ping(p: Vector3) -> void:

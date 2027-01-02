@@ -1,26 +1,27 @@
 class_name CustomiseUI
 extends Control
-## A player's own name, the colour of it, and the trail on the map at the end. Opened from
-## the title. What they chose is in Settings: called, hue and trail. What there is to choose
+## A player's own name, its colour and effect, and the trail on the map at the end. Opened from
+## the title. What they chose is in Settings: called, hue, guise and trail. What there is to choose
 ## from, and what is still locked, is in Profiles.
 
-enum Part { NAME, HUE, TRAIL, BACK }
+enum Part { NAME, HUE, GUISE, TRAIL, BACK }
 
 const WIDE := 520.0
 const HEADING := 24.0 ## room for the word above each part
 const FIELD := Vector2(300, 38) ## for the name
-const SWATCH := Vector2(58, 38)
-const ACROSS := 8 ## swatches in a row
+const ACROSS := 6 ## swatches in a row, and effects
+const APART := 8.0
+const SWATCH := Vector2((WIDE - APART * (ACROSS - 1)) / ACROSS, 30)
 const PLATE := Vector2(WIDE, 34) ## the trail
 const GLASS := Vector2(WIDE, 66) ## and the picture of it
-const BETWEEN := 18.0
+const BETWEEN := 16.0
 const BACK := Vector2(160, 28)
 ## What a controller can spell with, and in this order.
 const WHEEL := "abcdefghijklmnopqrstuvwxyz0123456789 -_.'!"
 
 var game: Game
 var part := Part.NAME
-var look := 0 ## the colour or the trail you are looking at. It may be one that is locked
+var look := 0 ## which of them you are looking at, in the part you are in. It may be one that is locked
 var line := LineEdit.new()
 var glass := ColorRect.new()
 var _mouse := Vector2.ZERO
@@ -121,10 +122,18 @@ func extra(capital: bool) -> void:
 # --- Choosing ---
 
 func _list() -> Array[Array]:
-	return Profiles.hues if part == Part.HUE else Profiles.trails
+	return Profiles.hues if part == Part.HUE else Profiles.guises if part == Part.GUISE else Profiles.trails
+
+## What it is called in Settings, and in a profile.
+func _what() -> String:
+	return "hue" if part == Part.HUE else "guise" if part == Part.GUISE else "trail"
+
+## Is there something to choose here with left and right?
+func _choosing() -> bool:
+	return part in [Part.HUE, Part.GUISE, Part.TRAIL]
 
 func _chosen() -> int:
-	var id: String = Profiles.mine().hue if part == Part.HUE else Profiles.mine().trail
+	var id: String = Profiles.mine()[_what()]
 	if id == "" and part == Part.HUE:
 		id = Profiles.HUE
 	for i in _list().size():
@@ -143,7 +152,7 @@ func _go(to: Part) -> void:
 	if to == part:
 		return
 	part = to
-	look = _chosen() if part in [Part.HUE, Part.TRAIL] else 0
+	look = _chosen() if _choosing() else 0
 	MenuRows.tick(self)
 
 ## Look at one. If it is not locked, it is yours.
@@ -153,24 +162,24 @@ func _look_at(i: int) -> void:
 		MenuRows.tick(self)
 	look = i
 	if Profiles.open_to_me(_list()[i]):
-		_choose("hue" if part == Part.HUE else "trail", _list()[i][0])
+		_choose(_what(), _list()[i][0])
 
+## Up and down go from part to part, past both rows of colours: looking at one takes it, so
+## on the way to something else you would lose your own.
 func _step(d: Vector2i) -> void:
 	if d.y != 0:
-		if part == Part.HUE and look + d.y * ACROSS >= 0 and look + d.y * ACROSS < Profiles.hues.size():
-			_look_at(look + d.y * ACROSS)
-		else:
-			_go(posmod(part + d.y, Part.size()) as Part)
-	elif part in [Part.HUE, Part.TRAIL]:
+		_go(posmod(part + d.y, Part.size()) as Part)
+	elif _choosing():
 		_look_at(look + d.x)
 
 # --- Where things are ---
 
-func _swatch_rows() -> int:
-	return ceili(Profiles.hues.size() / float(ACROSS))
+## How tall so many of them are, in rows.
+static func _rows(many: int) -> float:
+	return ceili(many / float(ACROSS)) * (SWATCH.y + Style.GAP) - Style.GAP
 
 func _sheet() -> Rect2:
-	var tall := MenuRows.HEAD_TALL + 14 + HEADING * 3 + FIELD.y + BETWEEN + _swatch_rows() * (SWATCH.y + Style.GAP) + BETWEEN + PLATE.y + Style.GAP + GLASS.y + 52 + BACK.y
+	var tall := MenuRows.HEAD_TALL + 14 + HEADING * 4 + FIELD.y + _rows(Profiles.hues.size()) + _rows(Profiles.guises.size()) + BETWEEN * 3 + PLATE.y + Style.GAP + GLASS.y + 52 + BACK.y
 	return MenuRows.sheet(size, MenuRows.left(size), Vector2(WIDE, tall))
 
 func _field() -> Rect2:
@@ -178,10 +187,17 @@ func _field() -> Rect2:
 	return Rect2(on.position + Vector2(Style.PAD, Style.PAD + MenuRows.HEAD_TALL + 14 + HEADING), FIELD)
 
 func _swatch(i: int) -> Rect2:
-	return Rect2(Vector2(_field().position.x + i % ACROSS * (SWATCH.x + 8), _field().end.y + BETWEEN + HEADING + i / ACROSS * (SWATCH.y + Style.GAP)), SWATCH)
+	return _cell(_field().end.y, i)
+
+func _guise(i: int) -> Rect2:
+	return _cell(_swatch(Profiles.hues.size() - 1).end.y, i)
+
+## One of a row or two of them, in the part that comes below `y`.
+func _cell(y: float, i: int) -> Rect2:
+	return Rect2(Vector2(_field().position.x + i % ACROSS * (SWATCH.x + APART), y + BETWEEN + HEADING + i / ACROSS * (SWATCH.y + Style.GAP)), SWATCH)
 
 func _plate() -> Rect2:
-	return Rect2(Vector2(_field().position.x, _field().end.y + BETWEEN * 2 + HEADING * 2 + _swatch_rows() * (SWATCH.y + Style.GAP)), PLATE)
+	return Rect2(Vector2(_field().position.x, _guise(Profiles.guises.size() - 1).end.y + BETWEEN + HEADING), PLATE)
 
 func _back() -> Rect2:
 	var on := _sheet()
@@ -200,7 +216,8 @@ func _process(_dt: float) -> void:
 	glass.position = Vector2(_plate().position.x, _plate().end.y + Style.GAP)
 	glass.size = GLASS
 	var me := Profiles.mine()
-	glass.material.set_shader_parameter("ink", Profiles.hue(me.hue))
+	glass.material.set_shader_parameter("ink", _ink(me))
+	glass.material.set_shader_parameter("breath", NameTag.breath())
 	glass.material.set_shader_parameter("effect", place(Profiles.trails[look][0] if part == Part.TRAIL else me.trail)) # locked ones may be looked at
 	if MenuRows.pointer != _mouse:
 		_mouse = MenuRows.pointer
@@ -209,6 +226,10 @@ func _process(_dt: float) -> void:
 				if a[0].has_point(_mouse):
 					_go(a[1])
 	queue_redraw()
+
+## The colour to show everything in: yours, or the one you are looking at, locked or not.
+func _ink(me: Dictionary) -> Color:
+	return Profiles.hues[look][2] if part == Part.HUE else Profiles.hue(me.hue)
 
 ## The number the shaders know an effect by.
 static func place(id: String) -> int:
@@ -266,6 +287,11 @@ func _click(at: Vector2) -> void:
 				_go(Part.HUE)
 				_look_at(i)
 				return
+		for i in Profiles.guises.size():
+			if _guise(i).has_point(at):
+				_go(Part.GUISE)
+				_look_at(i)
+				return
 		if typing():
 			_done(true)
 
@@ -275,7 +301,8 @@ func _draw() -> void:
 	var on := _sheet()
 	MenuRows.door(self, size, on, "CUSTOMISE")
 	var me := Profiles.mine()
-	var ink := Profiles.hue(me.hue)
+	var ink := _ink(me)
+	var guise: String = Profiles.guises[look][0] if part == Part.GUISE else me.guise
 	# The name, and how the pinger shows it
 	var field := _field()
 	_heading(field.position, "NAME", part == Part.NAME)
@@ -289,11 +316,17 @@ func _draw() -> void:
 	draw_rect(shown, Color(0.008, 0.010, 0.012))
 	Style.bevel(self, shown, true, 1.0)
 	var said := Profiles.clean(line.text) if typing() else str(me.called)
-	Hud.fix(self, shown.position + Vector2(20, 19), ink, said if said else "Player 1")
-	# Its colour
+	Hud.fix(self, shown.position + Vector2(20, 19), ink, said if said else "Player 1", guise)
+	# Its colour, and what that is called
 	_heading(_swatch(0).position, "COLOUR", part == Part.HUE)
+	var shade: String = (Profiles.hues[look] if part == Part.HUE else Profiles._find(Profiles.hues, me.hue if me.hue else Profiles.HUE))[1]
+	MenuRows.words(self, Vector2(field.position.x + WIDE - Style.wide_of(shade, 13, Style.HEAD), _swatch(0).position.y - 8), shade, 13, MenuRows.DIM, Style.HEAD)
 	for i in Profiles.hues.size():
 		_paint(_swatch(i), Profiles.hues[i], Profiles.hues[i][0] == me.hue, part == Part.HUE and look == i)
+	# Its effect: each is written the way it looks
+	_heading(_guise(0).position, "NAME EFFECT", part == Part.GUISE)
+	for i in Profiles.guises.size():
+		_sample(_guise(i), Profiles.guises[i], ink, Profiles.guises[i][0] == me.guise, part == Part.GUISE and look == i)
 	# The trail
 	var plate := _plate()
 	_heading(plate.position, "TRAIL", part == Part.TRAIL)
@@ -312,7 +345,7 @@ func _draw() -> void:
 	Style.bevel(self, Rect2(glass.position, GLASS).grow(2.0), true, 2.0)
 	# What is locked says what opens it
 	var back := _back()
-	var seen: Array = _list()[look] if part in [Part.HUE, Part.TRAIL] else []
+	var seen: Array = _list()[look] if _choosing() else []
 	if seen and not Profiles.open_to_me(seen):
 		var y := back.position.y - 13
 		padlock(self, Vector2(back.position.x + 8, y - 6), MenuRows.AMBER)
@@ -325,7 +358,7 @@ func _keys() -> String:
 		if Pad.active: # X and Y have other jobs here than anywhere else
 			return "D-pad: letters   [%s] A/a   [%s] space   " % [Pad.name_of(JOY_BUTTON_X), Pad.name_of(JOY_BUTTON_Y)] + Pad.says("[Enter] done")
 		return "[Enter] done     [Esc] leave it as it was"
-	return Pad.says({Part.NAME: "[Enter] write     ", Part.HUE: "Left, right: choose     ", Part.TRAIL: "Left, right: choose     "}.get(part, "") + "[Esc] back")
+	return Pad.says({Part.NAME: "[Enter] write     ", Part.HUE: "Left, right: choose     ", Part.GUISE: "Left, right: choose     ", Part.TRAIL: "Left, right: choose     "}.get(part, "") + "[Esc] back")
 
 func _heading(under: Vector2, text: String, lit: bool) -> void:
 	MenuRows.words(self, under + Vector2(1, -8), text, 15, Style.BONE if lit else MenuRows.DIM, Style.HEAD)
@@ -340,10 +373,28 @@ func _paint(r: Rect2, entry: Array, mine: bool, lit: bool) -> void:
 	Style.bevel(self, chip)
 	if not free:
 		padlock(self, chip.get_center(), col * Color(0.8, 0.8, 0.8))
+	_frame(r, mine, lit)
 	if mine:
-		draw_rect(r.grow(1.0), Style.BONE, false, 2.0)
 		var c := r.get_center()
 		draw_polyline([c + Vector2(-7, 0), c + Vector2(-2, 6), c + Vector2(8, -6)], Color(0.03, 0.03, 0.03), 3.0, true)
+
+## A little window with the name of an effect in it, looking like that. Those that are locked are dim.
+func _sample(r: Rect2, entry: Array, ink: Color, mine: bool, lit: bool) -> void:
+	var free := Profiles.open_to_me(entry)
+	draw_rect(r, Color(0.008, 0.010, 0.012))
+	Style.bevel(self, r, true, 1.0)
+	var px := 14
+	var room := 0.0 if free else 15.0
+	var at := Vector2(r.position.x + (r.size.x + room - Style.wide_of(entry[1], px, Style.DIAL)) / 2, r.get_center().y + 5)
+	NameTag.write(self, Style.DIAL, at, entry[1], px, Color(ink, 1.0 if free or lit else 0.55), entry[0])
+	if not free:
+		padlock(self, Vector2(r.position.x + 10, r.get_center().y - 1), Color(0.5, 0.5, 0.47))
+	_frame(r, mine, lit)
+
+## A ring round the one you have, and another round the one you are looking at.
+func _frame(r: Rect2, mine: bool, lit: bool) -> void:
+	if mine:
+		draw_rect(r.grow(1.0), Style.BONE, false, 2.0)
 	if lit:
 		draw_rect(r.grow(4.0), Style.BLOOD * 1.4, false, 2.0)
 
