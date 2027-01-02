@@ -7,7 +7,7 @@ extends Node
 signal changed
 
 const FILE := "user://settings.cfg"
-const KEPT := ["fullscreen", "volumes", "mouse", "stick", "tips", "keys", "pads", "level", "gfx", "vsync", "best", "book"]
+const KEPT := ["fullscreen", "volumes", "mouse", "stick", "tips", "keys", "pads", "level", "gfx", "vsync", "best", "book", "mode", "wants", "custom", "called", "hue", "trail"]
 ## The volume controls, in the order to show them. Which sound is on which: Sfx.CHANNEL.
 const CHANNELS := [["master", "Master"], ["ambience", "Ambience"], ["entity", "Entity"], ["tools", "Tools and player"], ["facility", "Facility"], ["interface", "Interface"], ["music", "Music"]]
 const MOUSE_RANGE := Vector2(0.2, 3.0)
@@ -30,7 +30,7 @@ const PADS := {
 }
 const WALK := {"forward": [JOY_AXIS_LEFT_Y, -1.0], "back": [JOY_AXIS_LEFT_Y, 1.0], "left": [JOY_AXIS_LEFT_X, -1.0], "right": [JOY_AXIS_LEFT_X, 1.0]}
 ## These always do the same thing.
-const RESERVED := [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_F1, KEY_F2, KEY_F3, KEY_F11]
+const RESERVED := [KEY_ESCAPE, KEY_ENTER, KEY_KP_ENTER, KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F11]
 const BUTTONS := {MOUSE_BUTTON_LEFT: "Left mouse", MOUSE_BUTTON_RIGHT: "Right mouse", MOUSE_BUTTON_MIDDLE: "Middle mouse", MOUSE_BUTTON_WHEEL_UP: "Wheel up", MOUSE_BUTTON_WHEEL_DOWN: "Wheel down", MOUSE_BUTTON_XBUTTON1: "Mouse 4", MOUSE_BUTTON_XBUTTON2: "Mouse 5"}
 
 var fullscreen := false
@@ -38,6 +38,12 @@ var volumes := {} ## channel -> 0 to 1; every one of CHANNELS is always in it
 var mouse := 1.0 ## times Tuning.MOUSE_SENS
 var stick := 1.0 ## times Pad.TURN
 var level: int = Levels.MEDIUM ## the difficulty last played
+var mode: int = Game.Mode.ESCAPE ## and how it was played
+var wants := Game.WANTS.duplicate() ## the optional objectives that are switched on for CONTRACTED
+var custom := CustomRules.DEFAULTS.duplicate() ## the choices for Levels.CUSTOM
+var called := "" ## the player's name; empty for none
+var hue := "white" ## the colour of it, and of their trail: an id, see Profiles
+var trail := "" ## the effect on it; empty for none
 var gfx := Graphics.HIGH.duplicate() ## what the graphics card has to do: see Graphics
 var vsync := true
 var best := {} ## the quickest way out, in seconds: see best_time
@@ -73,7 +79,10 @@ func load_file(path := FILE) -> void:
 	_check_volumes()
 	mouse = clampf(mouse, MOUSE_RANGE.x, MOUSE_RANGE.y)
 	stick = clampf(stick, MOUSE_RANGE.x, MOUSE_RANGE.y)
-	level = clampi(level, 0, Levels.ALL.size() - 1)
+	level = clampi(level, 0, Levels.CUSTOM)
+	mode = clampi(mode, 0, Game.Mode.size() - 1)
+	wants = Game.checked_wants(wants)
+	custom = CustomRules.checked(custom)
 	gfx = Graphics.checked(gfx)
 	if not f.has_section_key("settings", "book"): # from when there were three levels, and co-op came right after them
 		for id in [3, 4, 5]:

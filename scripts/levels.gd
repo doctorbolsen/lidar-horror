@@ -2,7 +2,7 @@ class_name Levels
 ## The four difficulties: how big the building is, what is in it, and how the entity
 ## behaves there. Everything else is in Tuning. The host's choice counts for everybody.
 
-enum { EASY, MEDIUM, HARD, COMPLEX }
+enum { EASY, MEDIUM, HARD, COMPLEX, CUSTOM } ## CUSTOM is not in ALL: see CustomRules
 
 const NAMES: Array[String] = ["OUTPOST", "STATION", "FACILITY", "COMPLEX"] ## what players see
 const NOTES: Array[String] = ["Easy", "Normal", "Hard", "Unfair"]
@@ -55,6 +55,17 @@ const ALL: Array[Dictionary] = [
 		tricks = {listen = 1.0, corners = 1.0, lurk = 1.0, tracks = 1.0, cut_off = 1.0, doors = 1.0, feint = 1.0}, body = 14.0, crowd = 0.0, scent = 2.4, pace = 1.5, crawl = 1.8, burrows = 8.0,
 		sprinklers = 6},
 ]
+
+## What players call it, custom or not.
+static func name_of(level: int) -> String:
+	return NAMES[level] if level < NAMES.size() else "CUSTOM"
+
+static func note_of(level: int) -> String:
+	return NOTES[level] if level < NOTES.size() else "Yours"
+
+## The numbers of a level. `custom` is what the host chose for a building of their own.
+static func rules_for(level: int, custom := {}) -> Dictionary:
+	return ALL[level] if level < ALL.size() else CustomRules.rules(custom)
 
 static func clock(secs: float) -> String:
 	return "%d:%02d" % [int(secs) / 60, int(secs) % 60]

@@ -175,7 +175,7 @@ func _move_to(i: int) -> void:
 
 ## The options, or the achievements, are open in front of it.
 func covered() -> bool:
-	return game.options.page != OptionsUI.Page.NONE or game.feats.visible
+	return game.options.page != OptionsUI.Page.NONE or game.feats.visible or game.custom_ui.visible or game.customise.visible
 
 func _unhandled_input(e: InputEvent) -> void:
 	if game.state != Game.State.MENU or backdrop == null or covered():

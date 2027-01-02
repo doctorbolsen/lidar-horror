@@ -52,7 +52,7 @@ func _draw() -> void:
 		Game.State.WON:
 			var soft := clampf((end_time - 3.0) / 1.5, 0.0, 1.0)
 			Style.banner(self, size.y * 0.73, size.x, "YOU GOT OUT", 72, Color(0.86, 0.85, 0.80, soft), Color(0.05, 0.06, 0.09))
-			Style.typed(self, size.y * 0.81, size.x, "%s   %s%s     %s" % [Levels.NAMES[game.level], Levels.clock(game.run_time), _best(), _again()], 19, Color(0.80, 0.80, 0.76, soft))
+			Style.typed(self, size.y * 0.81, size.x, "%s   %s%s     %s" % [Levels.name_of(game.level), Levels.clock(game.run_time), _best(), _again()], 19, Color(0.80, 0.80, 0.76, soft))
 
 ## Waiting for the others: a cabinet with the code in its window.
 func _draw_lobby() -> void:

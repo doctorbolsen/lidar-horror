@@ -6,7 +6,10 @@ extends Node3D
 ## events and shared objects; each player owns their own movement and gear.
 ## Solo play takes the same path, with the host simply having no guests.
 
-enum State { MENU, LOBBY, PLAY, DEAD, WON, INTRO }
+enum State { MENU, LOBBY, PLAY, DEAD, WON, INTRO, BRIEF } ## BRIEF: see Brief
+enum Mode { ESCAPE, CONTRACTED, PRACTICE } ## just get out; with optional objectives; with the function keys
+
+const WANTS := {valuables = true, contract = true, challenge = true}
 
 const MAX_PLAYERS := 8
 
@@ -26,7 +29,10 @@ var intro: Intro ## the opening scene, while it plays
 var tutorial := false ## this run is the tutorial map
 var advanced := false ## and it is the second one
 var level: int = Settings.level ## one of Levels; the host's, in co-op
-var rules: Dictionary = Levels.ALL[level] ## what that means in this run
+var mode: int = Settings.mode ## one of Mode; the host's, in co-op
+var wants := Settings.wants.duplicate() ## which objectives are switched on, as in WANTS; the host's
+var custom := Settings.custom.duplicate() ## the choices for Levels.CUSTOM; the host's
+var rules: Dictionary = Levels.rules_for(level, custom) ## what that means in this run
 var lesson: Tutorial
 var skip_intro := false ## for the tests
 var room_tone: AudioStreamPlayer
@@ -39,6 +45,14 @@ var pause := PauseUI.new()
 var options := OptionsUI.new()
 var feats := FeatsUI.new() ## the list of achievements; Feats has the rules
 var feat_note := FeatNote.new()
+var lobby := Lobby.new()
+var brief := Brief.new()
+var custom_ui := CustomUI.new()
+var customise := CustomiseUI.new()
+var profiles := Profiles.new()
+var job := Job.new()
+var loot := Loot.new()
+var practice := Practice.new()
 var tips := TipsUI.new() ## the cards about each tool, at the start of a run
 var address := LineEdit.new()
 var reach := Reach.new() ## how players find each other
@@ -90,7 +104,7 @@ var hunted := 0.0 ## seconds it has been after somebody, fading once it is not
 var held_breath := 0.0 ## 1 while it has you: every other sound is gone
 # Cheats, for testing. Solo or host only.
 var god := false
-var fair := true ## nobody has used god mode in this run, so its time counts
+var fair := true ## this run counts, for best times and achievements: not in practice, or on a custom level
 var new_best := false ## and it was the quickest yet
 var graphics := Graphics.new()
 var warning := WarningUI.new()
@@ -136,7 +150,14 @@ func _ready() -> void:
 	# The scare is meant to be loud, not to hurt or crackle.
 	if AudioServer.get_bus_effect_count(0) == 0:
 		AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
-	for ui: Control in [title, hud, hack, board, recap, tips, pause, options, feats, feat_note]:
+	# Messages between computers go by a node's name, so these need the same one everywhere
+	for part: Array in [["Profiles", profiles], ["Job", job], ["Loot", loot], ["Practice", practice]]:
+		part[1].game = self
+		part[1].name = part[0]
+		add_child(part[1])
+	layer.name = "Layer"
+	brief.name = "Brief"
+	for ui: Control in [title, hud, lobby, brief, hack, board, recap, tips, pause, custom_ui, customise, options, feats, feat_note]:
 		ui.set("game", self)
 		layer.add_child(ui)
 		ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -170,7 +191,7 @@ func _ready() -> void:
 		_wait_for_others(true)
 		print("Connected: %d in the game" % lobby_size())
 		if multiplayer.is_server():
-			_level_chosen.rpc_id(id, level))
+			_setup_told.rpc_id(id, mode, level, wants, custom))
 	multiplayer.connected_to_server.connect(func() -> void:
 		menu_note = "Connected. Waiting for the host."
 		_wait_for_others(true))
@@ -265,6 +286,9 @@ func to_menu(note := "") -> void:
 	menu_note = note
 	tutorial = false
 	level = Settings.level
+	mode = Settings.mode
+	wants = Settings.wants.duplicate()
+	custom = Settings.custom.duplicate()
 	title.sync()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -293,26 +317,64 @@ func _all_built() -> void:
 	if Array(multiplayer.get_peers()).all(func(id: int) -> bool: return _built.has(id)) and _built.has(multiplayer.get_unique_id()):
 		_wait_for_others(false)
 
-## The host (or somebody alone) picks a difficulty, and it is remembered.
+## The host (or somebody alone) picks how hard it is, and it is remembered.
 func choose_level(to: int) -> void:
-	level = clampi(to, 0, Levels.ALL.size() - 1)
+	level = clampi(to, 0, Levels.CUSTOM)
 	Settings.level = level
+	_chosen()
+
+func choose_mode(to: int) -> void:
+	mode = clampi(to, 0, Mode.size() - 1)
+	Settings.mode = mode
+	_chosen()
+
+## Which of the optional objectives to ask for.
+func choose_wants(to: Dictionary) -> void:
+	wants = checked_wants(to)
+	Settings.wants = wants.duplicate()
+	_chosen()
+
+func choose_custom(to: Dictionary) -> void:
+	custom = CustomRules.checked(to)
+	Settings.custom = custom.duplicate()
+	_chosen()
+
+func _chosen() -> void:
 	Settings.save()
 	if state == State.LOBBY and multiplayer.multiplayer_peer is ENetMultiplayerPeer and multiplayer.is_server():
-		_level_chosen.rpc(level)
+		_setup_told.rpc(mode, level, wants, custom)
 
 ## So that guests see what they are in for.
 @rpc("authority", "call_remote", "reliable")
-func _level_chosen(to: int) -> void:
-	level = clampi(to, 0, Levels.ALL.size() - 1)
+func _setup_told(how: int, hard: int, asked: Dictionary, own: Dictionary) -> void:
+	mode = clampi(how, 0, Mode.size() - 1)
+	level = clampi(hard, 0, Levels.CUSTOM)
+	wants = checked_wants(asked)
+	custom = CustomRules.checked(own)
 
-## Host (or solo): start a run on a fresh map for everyone connected.
+static func checked_wants(from: Dictionary) -> Dictionary:
+	var out := {}
+	for id: String in WANTS:
+		out[id] = from[id] if from.get(id) is bool else WANTS[id]
+	return out
+
+var _opening := false ## the next run starts with the opening scene
+
+## Host (or solo): on to the next run, by way of the briefing if anything is asked for.
 func start() -> void:
 	tutorial = false
 	reach.shut()
+	_opening = state in [State.MENU, State.LOBBY] and not skip_intro
+	if mode == Mode.CONTRACTED and wants.values().has(true):
+		brief.open(job.draw(Levels.rules_for(level, custom), wants, lobby_size()))
+	else:
+		launch({})
+
+## Host (or solo): start a run on a fresh map for everyone connected, with these goals.
+func launch(goals: Dictionary) -> void:
 	var ids := PackedInt32Array([1])
 	ids.append_array(multiplayer.get_peers())
-	_begin.rpc(randi(), ids, state in [State.MENU, State.LOBBY] and not skip_intro, level)
+	_begin.rpc(randi(), ids, _opening, level, {mode = mode, custom = custom, goals = goals})
 
 ## The small map that teaches the basics. Solo only.
 func start_tutorial(second := false) -> void:
@@ -325,6 +387,12 @@ func _clear_world() -> void:
 	board.close()
 	tips.close()
 	recap.close()
+	brief.close()
+	custom_ui.close()
+	customise.close()
+	job.clear()
+	loot.clear()
+	practice.clear()
 	record = RunLog.new()
 	watched = null
 	intro = null
@@ -370,15 +438,17 @@ func _clear_world() -> void:
 	_away = false
 
 @rpc("authority", "call_local", "reliable")
-func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1) -> void:
+func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1, plan := {}) -> void:
 	_wait_for_others(true)
 	_built.clear()
 	_say_built.call_deferred()
 	_clear_world()
 	Pad.calm()
 	if how_hard >= 0:
-		level = clampi(how_hard, 0, Levels.ALL.size() - 1)
-	rules = Levels.ALL[Levels.MEDIUM if tutorial else level]
+		level = clampi(how_hard, 0, Levels.CUSTOM)
+	mode = clampi(plan.get("mode", mode), 0, Mode.size() - 1)
+	custom = CustomRules.checked(plan.get("custom", custom))
+	rules = Levels.rules_for(Levels.MEDIUM if tutorial else level, custom)
 	world = Node3D.new()
 	world.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(world)
@@ -445,7 +515,10 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1)
 	escaping = false
 	paused = false
 	run_time = 0.0
-	fair = not god
+	fair = tutorial or mode != Mode.PRACTICE and level != Levels.CUSTOM
+	var goals: Dictionary = plan.get("goals", {}) if mode == Mode.CONTRACTED and not tutorial else {}
+	loot.begin(goals, map_seed)
+	job.begin(goals)
 	new_best = false
 	Feats.begin(self)
 	together = ids.size() > 1
