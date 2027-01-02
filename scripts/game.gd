@@ -810,6 +810,7 @@ func _dots_shared(data: PackedByteArray) -> void:
 		return
 	var id := multiplayer.get_remote_sender_id()
 	var dots := record.take(id, data, run_time)
+	loot.check_dots(dots)
 	if watched and watched.peer_id == id:
 		for p in dots:
 			player.lidar.add_dot(p)
@@ -1768,6 +1769,7 @@ func catch_player(p: Player) -> void:
 	_lose_tracker(p)
 	_empty_dock(p)
 	_drop_remains(p)
+	loot.drop(p)
 	_player_caught.rpc(p.peer_id, p.global_position)
 	job.note("death")
 	_check_over()
@@ -1847,6 +1849,7 @@ func drown_player(p: Player) -> void:
 	_lose_tracker(p)
 	_empty_dock(p)
 	_drop_remains(p)
+	loot.drop(p)
 	var out := ashore(p.global_position)
 	_player_drowned.rpc(p.peer_id, out)
 	job.note("death")
@@ -1898,6 +1901,7 @@ func _float_up() -> void:
 	for id: int in remains:
 		if Crawlways.inside(remains[id].global_position) and remains[id].can_go():
 			_remains_afloat.rpc(id, ashore(remains[id].global_position))
+	loot.float_up()
 	if tracker and Crawlways.inside(tracker.global_position):
 		_tracker_afloat.rpc(ashore(tracker.global_position))
 
@@ -2174,6 +2178,7 @@ func _player_out() -> void:
 	if multiplayer.is_server():
 		_empty_dock(p)
 		_drop_remains(p)
+		loot.got_out(p)
 		_check_over()
 
 func _on_peer_left(id: int) -> void:
@@ -2183,6 +2188,7 @@ func _on_peer_left(id: int) -> void:
 	_lose_tracker(p)
 	_empty_dock(p)
 	_drop_remains(p)
+	loot.drop(p)
 	_player_gone.rpc(id)
 	_check_over()
 

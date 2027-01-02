@@ -4,9 +4,10 @@ extends RefCounted
 ## screen, nothing here is ever recycled, washed away or corrupted. In co-op every
 ## player's dots are sent to the others, a few bytes each, so the map is everyone's.
 
-enum { WALL, ENTITY, OTHER } ## what a beam hit: the building, it, or smoke and people
+enum { WALL, ENTITY, OTHER, VALUABLE } ## what a beam hit: the building, it, smoke and people, or something worth taking
 const IT := 0 ## its track, next to the players' (by peer id)
 const FINE := 0.15 ## two readings closer together than this count as one place
+const FINER := 0.04 ## and on a valuable, which is small
 const MOST := 250000 ## a full map of COMPLEX fits
 const STEP := 0.25 ## seconds between footprints
 const SCALE := 0.005 ## metres per step in a packet: 6 bytes a dot
@@ -21,7 +22,9 @@ var ends: Array[Dictionary] = [] ## {id, pos, time, out, back, drowned}: who was
 var breaks := {} ## peer id -> the footprints they did not walk to, but were grown again at
 var closest := INF ## how near it came to you while you lived
 var others := {} ## peer id -> the dots that player has put up, newest last
+var amber := {} ## the exact places of all dots on valuables, anybody's -> whether the thing is still there
 var _known := {}
+var _known_fine := {}
 var _queue := PackedByteArray() ## our own dots, not yet sent
 var _wait := 0.0
 
@@ -29,10 +32,12 @@ func add(p: Vector3, kind: int, time: float) -> void:
 	beams += 1
 	if kind == OTHER or points.size() >= MOST:
 		return
-	var at := Vector3i((p / FINE).floor())
-	if _known.has(at):
+	var fine := kind == VALUABLE
+	var at := Vector3i((p / (FINER if fine else FINE)).floor())
+	var known := _known_fine if fine else _known
+	if known.has(at):
 		return
-	_known[at] = true
+	known[at] = true
 	points.append(p)
 	times.append(time)
 	kinds.append(kind)
@@ -61,6 +66,8 @@ func take(id: int, data: PackedByteArray, time: float) -> PackedVector3Array:
 		var p := Vector3(data.decode_u16(at), y & 16383, data.decode_u16(at + 4)) * SCALE + LOW
 		out.append(p)
 		add(p, y >> 14, time)
+		if y >> 14 == VALUABLE:
+			amber[p] = true
 	var all: PackedVector3Array = others.get(id, PackedVector3Array())
 	all.append_array(out)
 	if all.size() > Tuning.LIDAR_MAX_DOTS * 1.2:

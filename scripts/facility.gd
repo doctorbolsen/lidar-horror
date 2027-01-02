@@ -65,6 +65,7 @@ var speakers: Array[Speaker] = []
 var boards: Array[SecurityBoard] = []
 var batteries: Array[Battery] = []
 var puddles: Array[Vector3] = [] ## x, z, radius. Those that were always there
+var goods: Array[Vector3] = [] ## where valuables lie on the floor at the start, for the water to leave a way to
 var deluge: Deluge ## the sprinklers and their puddles, once they are on
 var door: Node3D
 var outside: Outside

@@ -347,6 +347,7 @@ func _of_use() -> Array[Vector3]:
 		out.append(fac.to_local(r.cradle.global_position))
 	if fac.clone_lab:
 		out.append(fac.to_local(fac.clone_lab.global_position))
+	out.append_array(fac.goods)
 	return out
 
 func _try(c: Vector2i) -> void:
@@ -369,6 +370,8 @@ func _try(c: Vector2i) -> void:
 	if fac.crawl:
 		for h in fac.crawl.hatches: # a lid lies clear of them
 			r = minf(r, at.distance_to(Vector2(h.position.x, h.position.z)) - 0.9)
+	for p in fac.goods:
+		r = minf(r, at.distance_to(Vector2(p.x, p.z)) - Tuning.DELUGE_DRY)
 	for o in puddles.slice(-12): # two in the same spot are one
 		if o.at.distance_to(at) < maxf(o.r, r):
 			return

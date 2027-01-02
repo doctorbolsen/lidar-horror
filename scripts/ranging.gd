@@ -56,6 +56,8 @@ var _lost := PackedByteArray() ## a teammate's dots that are gone again, one bit
 var _of := 0 ## and how many dots that was about
 var _dots := MeshInstance3D.new()
 var _dot_mat := _look("ranging_dots")
+var _worth := MeshInstance3D.new() ## those on valuables once more, in amber
+var _worth_mat := _look("ranging_worth")
 var _screen_mat := _look("ranging_screen")
 var _beam_mat := _look("ranging_beam")
 var _sheet := MeshInstance3D.new()
@@ -421,6 +423,11 @@ func _make_picture() -> void:
 	_dot_mat.set_shader_parameter("tall", float(PIXELS.y))
 	_dots.mesh = ArrayMesh.new()
 	view.add_child(_dots)
+	_worth.material_override = _worth_mat
+	_worth.custom_aabb = _dots.custom_aabb
+	_worth_mat.set_shader_parameter("tall", float(PIXELS.y))
+	_worth_mat.render_priority = 1
+	view.add_child(_worth)
 	var ink := Looks.glow(MARK)
 	var k := Kit.new() # you: a pin on the map
 	k.ball(Vector3(0, 1.5, 0), Vector3.ONE * 0.5, ink, 12)
@@ -658,6 +665,9 @@ static func survivors(all: PackedVector3Array, of: int, bits: PackedByteArray) -
 	return out
 
 func _load(points: PackedVector3Array) -> void:
+	var amber := game.record.amber if game else {}
+	if not amber.is_empty(): # nor those on something that has been taken
+		points = PackedVector3Array(Array(points).filter(func(p: Vector3) -> bool: return amber.get(p, true)))
 	shown = points.size()
 	var here := global_position
 	_inner = AABB(here, Vector3.ZERO).grow(9.0)
@@ -670,6 +680,7 @@ func _load(points: PackedVector3Array) -> void:
 		_far = maxf(_far, here.distance_to(p))
 	_frame()
 	_dots.mesh = ArrayMesh.new()
+	_worth.mesh = null
 	if points.is_empty():
 		return
 	var a := []
@@ -678,6 +689,14 @@ func _load(points: PackedVector3Array) -> void:
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, a)
 	_dots.mesh = m
+	if amber.is_empty():
+		return
+	a[Mesh.ARRAY_VERTEX] = PackedVector3Array(Array(points).filter(func(p: Vector3) -> bool: return amber.has(p)))
+	if a[Mesh.ARRAY_VERTEX].is_empty():
+		return
+	var w := ArrayMesh.new()
+	w.add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, a)
+	_worth.mesh = w
 
 ## What the picture has to hold: the dots, and as much of the building as the radar reaches.
 func _frame() -> void:
@@ -787,8 +806,9 @@ func _draw_picture() -> void:
 		return
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
 	aim(clock)
-	_dot_mat.set_shader_parameter("origin", global_position)
-	_dot_mat.set_shader_parameter("front", (_far + 6.0) * pow(progress(), 1.6) if clock < SWEEP else 1e6)
+	for m: ShaderMaterial in [_dot_mat, _worth_mat]:
+		m.set_shader_parameter("origin", global_position)
+		m.set_shader_parameter("front", (_far + 6.0) * pow(progress(), 1.6) if clock < SWEEP else 1e6)
 	_hand.visible = radar_in and not radar_dead
 	_hand.position = global_position * Vector3(1, 0, 1) + Vector3.UP * 0.2
 	_hand.rotation.y = -TAU * fmod(_swept / Tuning.RADAR_SWEEP_TIME, 1.0)
