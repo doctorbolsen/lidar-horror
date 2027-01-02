@@ -1,6 +1,7 @@
 class_name Lidar
 extends Node3D
-## Fires single beams in a cone. Every hit leaves a white sphere behind.
+## Fires single beams in a cone. Every hit leaves a white sphere behind, or an amber one on
+## something worth taking (see Loot). Which are amber is in RunLog.amber, by where they are.
 
 const LENS := Vector3(0.22, -0.2, -0.3)
 const GONE := -45.0 ## a lost dot is put down here, out of sight
@@ -122,9 +123,12 @@ func _fire() -> void:
 		_on_entity += 1
 	# Water swallows the beam: a puddle shows up as a hole in the scanned floor.
 	if hit and not player.game.facility.swallowed(end):
+		var worth: bool = hit.collider is Valuable
+		if worth:
+			player.game.record.amber[end] = true
 		add_dot(end)
 		var solid: bool = hit.collider.collision_layer & 17 != 0
-		player.game.log_dot(end, RunLog.ENTITY if it else (RunLog.WALL if solid else RunLog.OTHER))
+		player.game.log_dot(end, RunLog.ENTITY if it else RunLog.VALUABLE if worth else (RunLog.WALL if solid else RunLog.OTHER))
 	var muzzle := cam.global_position + cam.global_basis * lens
 	var len := muzzle.distance_to(end)
 	if len > 0.1:
@@ -141,8 +145,12 @@ func show_off(beams: int) -> void:
 	spread = was
 
 func add_dot(p: Vector3) -> void:
+	var amber := player.game.record.amber
+	var worth := not amber.is_empty() and amber.has(p)
+	if worth and not amber[p]:
+		return # what it was on has been taken since
 	pos[next] = p
-	mm.put(next, p)
+	mm.put(next, p, worth)
 	if next % DotCloud.EACH == DotCloud.EACH - 1:
 		mm.settle(next)
 	next = (next + 1) % Tuning.LIDAR_MAX_DOTS
@@ -188,6 +196,15 @@ func forget(box: AABB) -> void:
 			pos[i] = Vector3(0, -50, 0)
 			mm.put(i, pos[i])
 
+## Something worth taking has been taken: forget the amber dots that are not on anything now.
+func forget_amber() -> void:
+	var amber := player.game.record.amber
+	for i in count:
+		if mm.is_amber(i) and not amber.get(pos[i], true):
+			pos[i] = Vector3(0, -50, 0)
+			mm.put(i, pos[i])
+			changes += 1
+
 ## Forget dots on floor that is under water by now: a few hundred a frame, all day long.
 func _wash(dt: float) -> void:
 	_tell -= dt
@@ -222,5 +239,5 @@ func _run_glitches(dt: float) -> void:
 				mm.put(i, pos[i])
 			elif randf() < 0.3:
 				var jitter := Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.35
-				mm.put(i, pos[i] + jitter)
+				mm.put(i, pos[i] + jitter, mm.is_amber(i))
 	_glitches = _glitches.filter(func(g: Dictionary) -> bool: return g.left > 0.0)

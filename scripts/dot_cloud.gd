@@ -8,6 +8,7 @@ const EACH := 250 ## dots to a lot
 const DEEP := -9.0 ## metres down to the bottom of everything a beam can hit, and up to the top
 const HIGH := 20.0
 const SPARE := 0.1 ## the balls have some size too
+const AMBER := Color(1.0, 0.56, 0.08) ## on a valuable
 
 var fac: Facility ## whose Sight tells what is behind walls
 var ball: Mesh
@@ -18,12 +19,22 @@ var visible_instance_count := 0:
 		visible_instance_count = n
 		for i in range(mini(was, n) / EACH, mini(_lots.size(), maxi(was, n) / EACH + 1)):
 			_lots[i].multimesh.visible_instance_count = clampi(n - i * EACH, 0, EACH)
+		if n < was and not _amber.is_empty():
+			for i: int in _amber.keys():
+				if i >= n:
+					_whiten(i)
 var _lots: Array[MultiMeshInstance3D] = []
 var _cells: Array[Dictionary] = [] ## the cells that the dots of each are in -> Sight's number for them
 var _fresh: Array[Dictionary] = [] ## the same, but only for what came since it was last full
 var _last := Vector3i.MAX ## cell and lot of the latest dot: the next is mostly there too
 var _seen := {} ## what Sight said last
 var _all := false
+# The few that are amber are drawn by themselves, so that the white ones need no colour each.
+# Their places among the white ones stay, far below everything.
+var _amber := {} ## dot -> its place in _amber_lots
+var _amber_lots: Array[MultiMesh] = []
+var _amber_free: Array[int] = []
+var _amber_ball: Mesh
 
 func _init(mesh: Mesh, building: Facility) -> void:
 	ball = mesh
@@ -46,7 +57,12 @@ func _another() -> void:
 	_fresh.append({})
 
 ## Put dot `i` here. One that is lost goes far below everything, and does not count.
-func put(i: int, p: Vector3) -> void:
+func put(i: int, p: Vector3, amber := false) -> void:
+	if amber and p.y > Lidar.GONE:
+		_put_amber(i, p)
+		p = Vector3(0, -50, 0)
+	elif not _amber.is_empty() and _amber.has(i):
+		_whiten(i)
 	var lot := i / EACH
 	while lot >= _lots.size():
 		_another()
@@ -63,6 +79,44 @@ func put(i: int, p: Vector3) -> void:
 	if not _cells[lot].has(c):
 		_cells[lot][c] = _fresh[lot][c]
 		_enclose(lot)
+
+func is_amber(i: int) -> bool:
+	return not _amber.is_empty() and _amber.has(i)
+
+func _put_amber(i: int, p: Vector3) -> void:
+	if not _amber.has(i):
+		if _amber_free.is_empty():
+			_more_amber()
+		_amber[i] = _amber_free.pop_back()
+	var at: int = _amber[i]
+	_amber_lots[at / EACH].set_instance_transform(at % EACH, Transform3D(Basis.IDENTITY, p))
+
+func _whiten(i: int) -> void:
+	var at: int = _amber[i]
+	_amber.erase(i)
+	_amber_free.append(at)
+	_amber_lots[at / EACH].set_instance_transform(at % EACH, Transform3D(Basis.IDENTITY, Vector3(0, -50, 0)))
+
+func _more_amber() -> void:
+	if _amber_ball == null:
+		_amber_ball = ball.duplicate()
+		var look := ball.surface_get_material(0).duplicate() as StandardMaterial3D
+		look.albedo_color = AMBER
+		_amber_ball.surface_set_material(0, look)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = _amber_ball
+	mm.instance_count = EACH
+	var m := MultiMeshInstance3D.new()
+	m.multimesh = mm
+	m.layers = Looks.DATA_LAYER
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.custom_aabb = AABB(Vector3(-1000, -60, -1000), Vector3(2000, 100, 2000))
+	add_child(m)
+	for i in range(EACH - 1, -1, -1): # the first is used first
+		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(0, -50, 0)))
+		_amber_free.append(_amber_lots.size() * EACH + i)
+	_amber_lots.append(mm)
 
 ## Every dot of the lot this one is in has been put somewhere new: forget where they were.
 func settle(i: int) -> void:

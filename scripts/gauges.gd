@@ -41,6 +41,8 @@ var tool_plate: Control ## slides out of sight while you swap tools
 var body_plate: Control
 var strip: Control
 var load_plate: Control ## only there while you carry what is left of somebody
+var pocket: Control ## and only while you have any valuables: a small picture of each
+var _pocketed: Array[String] = []
 var _load_in := 0.0
 var _load_of := 0
 var rime: ColorRect
@@ -61,6 +63,7 @@ func _ready() -> void:
 	body_plate = _plate(BODY_SIZE, 2, _draw_body)
 	strip = _plate(Vector2(60, 22), 3, _draw_strip, false)
 	load_plate = _plate(Vector2(58, 58), 4, _draw_load, false)
+	pocket = _plate(Vector2(40, 40), 5, _draw_pocket, false)
 	rime = ColorRect.new()
 	rime.material = _shader("rime")
 	rime.size = TOOL_SIZE
@@ -151,6 +154,7 @@ func _process(dt: float) -> void:
 	elif game.carried.get(p.peer_id, _load_of) != _load_of:
 		_load_of = game.carried[p.peer_id]
 		load_plate.queue_redraw()
+	_fill_pocket(p)
 	_swing("charge", p.lidar.charge, dt)
 	_swing("heat", p.lidar.heat + (randf_range(-0.05, 0.05) if p.lidar.glitching else 0.0), dt)
 	_swing("cells", p.radar.battery, dt)
@@ -178,7 +182,7 @@ func _process(dt: float) -> void:
 			part.size.x = wide
 	strip.position = Vector2(EDGE, EDGE)
 	# Turn your head and the light runs along the steel
-	for part: Control in [tool_plate, body_plate, strip, load_plate]:
+	for part: Control in [tool_plate, body_plate, strip, load_plate, pocket]:
 		var light: ColorRect = part.get_node("Light")
 		light.material.set_shader_parameter("place", Vector4(part.position.x - p.rotation.y * 160.0, part.position.y, part.size.x, part.size.y))
 
@@ -517,6 +521,22 @@ func _draw_load() -> void:
 	on.draw_line(c + Vector2(-6, -17), c + Vector2(6, -17), Color(RED, 0.8), 2.5, true) # tied shut
 	var text := str(p.number)
 	on.draw_string(Style.HEAD, c + Vector2(-Style.wide_of(text, 20, Style.HEAD) / 2, 8), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Style.BONE)
+
+const IN_POCKET := 32.0 ## from one picture to the next
+
+func _fill_pocket(p: Player) -> void:
+	var ids := game.loot.carried_by(p.peer_id)
+	pocket.visible = not ids.is_empty()
+	if ids != _pocketed:
+		_pocketed = ids
+		for part: Control in [pocket, pocket.get_node("Steel"), pocket.get_node("Light")]:
+			part.size.x = IN_POCKET * ids.size() + 8.0
+		pocket.queue_redraw()
+	pocket.position = body_plate.position + Vector2(BODY_SIZE.x - pocket.size.x - ((58.0 + Style.GAP) * smoothstep(0.0, 1.0, _load_in)), -40.0 - Style.GAP)
+
+func _draw_pocket() -> void:
+	for i in _pocketed.size():
+		LootIcons.draw(pocket, _pocketed[i], Vector2(20.0 + IN_POCKET * i, 20), 24.0, 0.85)
 
 # --- The lockdown ---
 

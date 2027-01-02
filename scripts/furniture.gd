@@ -24,6 +24,8 @@ static func make(kind: String, variant := 0) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	Kit.fit(body, _made[key][0], _made[key][1])
 	Kit.scannable(body, _made[key][2])
+	body.set_meta("kind", kind) # for whoever looks for somewhere to put something: see Loot
+	body.set_meta("variant", variant)
 	return body
 
 ## Give an existing node the looks (and shapes) of a kind.

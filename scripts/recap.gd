@@ -326,6 +326,7 @@ func _draw_over() -> void:
 				continue
 			var p: Player = game.players.get(e.id)
 			_mark(shown(e.pos) + Vector3.UP * 0.5, RED, "LAST POSITION" if e.id == game.player.peer_id else "PLAYER %d" % (p.number if p else 0), true)
+	LootIcons.notes(over, over.size, game.loot.brought())
 	var at := Vector2(Style.MARGIN + Style.PAD, 0)
 	var head := "YOU GOT OUT" if won and game.player.escaped else ("%d OUT" % game.players.values().filter(func(p: Player) -> bool: return p.escaped).size() if won else "NO PULSE" if not game.co_op() else "NO SURVIVORS")
 	var inner := maxf(maxf(258.0, Style.wide_of(game.hud._again(), 15)), Style.wide_of(head, 32, Style.HEAD))
