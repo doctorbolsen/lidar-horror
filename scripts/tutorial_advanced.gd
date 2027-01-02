@@ -7,15 +7,16 @@ extends Tutorial
 const MORE := [
 	["pulse", "Select the radar, {tool_radar}, hold {use_tool}, and turn until the scope finds something.", "Machinery has a pulse too, and keeps still. Close by you can hear it hum. The occupant does not hum."],
 	["airlock", "Go through the airlock. {interact} works its doors.", "Only one opens at a time, and it takes a while. Do not be in a hurry when you need one."],
-	["silence", "Go into the acoustics room.", ""],
+	["silence", "Go into the acoustic room.", ""],
 	["wind", "Hold {crank} to wind the lidar.", "No sound leaves this room. In here the occupant neither hears nor finds you, unless it walks into you."],
+	["worth", "Something in here is worth taking. Scan for it, and take it with {interact}.", "Valuables show in amber. Bring them out of a CONTRACTED run for a star. If you are caught, you drop them."],
 	["dock", "In the lidar test room, dock the lidar with {interact}.", "The projector shows all you have scanned. It can be heard close by."],
 	["scope", "Dock the radar on the stand beside it, and wait.", "It sweeps by itself, further than in your hand, and its echoes go over the map. That slowly drains it."],
-	["take", "Take both back.", "The lidar has been charged. Red was the occupant."],
+	["take", "Take both back.", "The cradle charges the lidar. Red is anything with a pulse or a motor: that was the occupant."],
 	["lift", "Hold {interact} at the blast door to crank it up.", "Slow and loud, but no door can keep you in."],
 	["clones", "Leave a blood sample at the cloning tank with {interact}.", "Alone: once it has grown, which takes a minute, the first time you are caught you wake up in here."],
 	["mates", "Watch it grow.", "In co-op, carry a teammate's remains here instead, and they walk out again. The pinger, {tool_pinger}, finds the living and the dead."],
-	["tracker", "Take the tracker with {interact}.", "In a real run it lies in the occupant's own chamber."],
+	["tracker", "Take the tracker with {interact}.", "In a real run it lies in the containment chamber, where the occupant was kept."],
 	["press", "Select the tracker, {tool_tracker}, and press {use_tool}.", "It sets off the occupant's collar, so you hear where it is. That enrages it. The third time, it tears the collar off."],
 	["vat", "Go to the coolant bay, and watch from the door.", "It gnaws at the vats when it is left in peace."],
 	["cold", "Go through the bay, past it, and out of the gas.", "A vat has burst. For a minute the occupant is too cold to hear or hunt. The gas stays, and freezes the tool in your hand."],
@@ -23,11 +24,15 @@ const MORE := [
 	["hatch", "The gate is jammed. Climb through the hatch in the floor with {interact}.", "Maintenance tunnels join the far ends of the building. You crawl, and have no room for tools."],
 	["recess", "Crawl on, and squeeze into the recess in the wall.", "Hold {crouch} to go quietly, and slower. The signs point to the hatches."],
 	["still", "Something is coming. Keep still.", "It is far faster than you in here, and loud. Out of its way and motionless, it goes past."],
-	["water", "The sprinklers are on. Crawl to the other hatch and climb out.", "They come on when one panel is left, and the tunnels fill up: louder, then slower, then no air."],
+	["water", "The sprinklers are on. Crawl to the other hatch and climb out.", "In bigger buildings they come on once most panels are gone. The tunnels fill up: louder, then slower, then no air."],
 	["panel", "Break the panel.", "Each kind of lock works differently. The line at the bottom says how."],
 	["hush", "Get out of this room, and ready to run.", "Dark and quiet, for a few seconds. Then the alarm."],
 	["run", "RUN. Hold {sprint}. Follow the EXIT mark.", "It is a little faster than you. In a real run it wrecks the rooms by the exit, and comes when it hears you."],
 ]
+
+const LOOT := "tapes" ## what there is to take: it belongs in the room that step is in
+const SEEN := 10 ## this many amber dots, and it can be taken
+const STUCK := 30.0 ## seconds of looking for it before it gets a mark
 
 func steps() -> Array:
 	return MORE
@@ -58,12 +63,15 @@ func _begin_step() -> void:
 		"airlock":
 			_point(f.blast_doors[AdvancedMap.Door.IN].global_position, "AIRLOCK")
 		"silence":
-			_point(_middle(AdvancedMap.ECHO), "ACOUSTICS")
+			_point(_middle(AdvancedMap.ECHO), "ACOUSTIC ROOM")
 		"wind":
 			p.lidar.charge = minf(p.lidar.charge, 0.2)
 			if p.tool != Player.Tool.LIDAR:
 				p.select(Player.Tool.LIDAR)
+		"worth":
+			_lay_loot()
 		"dock":
+			game.loot.held.erase(LOOT) # it was only for show: nobody brings it out
 			_gate(AdvancedMap.Door.ECHO)
 			_point(f.ranging.cradle.global_position + Vector3.UP * 1.2, "LIDAR TEST")
 		"lift":
@@ -98,6 +106,22 @@ func _begin_step() -> void:
 
 func _middle(r: Rect2i) -> Vector3:
 	return (corner(r.position) + corner(r.end)) / 2 + Vector3.UP * 1.2
+
+## A real one, but not an objective, and not to be taken before it has been seen.
+func _lay_loot() -> void:
+	if game.loot.lying.has(LOOT) or game.loot.held.has(LOOT):
+		return
+	game.loot._put(LOOT, game.loot._home(LOOT)[0])
+	game.loot.lying[LOOT].remove_from_group("interactable")
+
+func _look_for_loot() -> void:
+	var it: Valuable = game.loot.lying.get(LOOT)
+	if it == null:
+		return
+	if not it.is_in_group("interactable") and game.record.amber.values().count(true) >= SEEN:
+		it.add_to_group("interactable")
+	if since > STUCK and _mark == Vector3.INF:
+		_point(it.global_position, "VALUABLE")
 
 ## Where the blood goes in.
 func _intake() -> Vector3:
@@ -144,6 +168,8 @@ func _count(dt: float, _moved: float) -> void:
 	match now():
 		"pulse", "scope": # never leave anybody stuck with a flat one
 			r.battery = maxf(r.battery, 0.2)
+		"worth":
+			_look_for_loot()
 		"water": # quicker than in a real run, but never so far that you drown
 			game.rain_age = minf(game.rain_age + dt * 9.0, Tuning.CRAWL_FILL * 0.8)
 
@@ -159,6 +185,7 @@ func _done() -> bool:
 		"airlock": return at.x >= 8
 		"silence": return _in(Facility.Kind.ANECHOIC)
 		"wind": return _in(Facility.Kind.ANECHOIC) and p.lidar.charge >= 0.95
+		"worth": return game.loot.held.has(LOOT)
 		"dock": return game.dock_holder != 0
 		"scope": return since > 6.0 and game.radar_holder != 0 and f.ranging.echoes.any(func(e: Dictionary) -> bool: return e.kind == Radar.PULSE)
 		"take": return game.dock_holder == 0 and game.radar_holder == 0
