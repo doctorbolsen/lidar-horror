@@ -5,7 +5,8 @@ extends Node
 ##
 ## "Get out" is out of the hatch alive. What you must not use is a matter of your own hands,
 ## but for the speakers, which belong to everybody, as does whatever the entity broke.
-## Nothing counts with god mode on, or in the tutorials, but for finishing those.
+## Nothing counts in practice, on a custom level or in the tutorials, but for finishing
+## those, and for "unaided", which is for practice alone.
 
 const FILE := "user://achievements.cfg" ## beside the settings. Like those, the tests never touch it
 const LESSONS: Array[String] = ["basic", "advanced"]
@@ -18,6 +19,9 @@ const BREATHLESS := 180.0
 const CHORUS := 4
 const ALL_OF_IT := 90 ## percent, as the map at the end says it
 const HARDLY_ANY := 10
+const ALOOF := 16.0 ## metres from the entity
+const UNSEEN_FOR := 300.0
+const IMPOSTOR := "drbolsen"
 
 var done := {} ## id -> when, in seconds since 1970
 var lessons := {} ## the tutorials finished, one of LESSONS -> true
@@ -33,10 +37,14 @@ var announced := false ## somebody has used a speaker
 var crawled := 0.0
 var breathless := 0.0
 var open_for := 0.0
+var aloof := 0.0 ## seconds since you were last near the entity
+var helped := false ## a cheat was on, if only for a moment, yours or the host's
 var _look := 0.0
 
 func _ready() -> void:
 	load_file()
+	Settings.changed.connect(_named) # and that is read before this: see the autoloads
+	_named()
 
 # --- What Game and the tools tell us ---
 
@@ -49,6 +57,8 @@ func begin(g: Game) -> void:
 	crawled = 0.0
 	breathless = 0.0
 	open_for = 0.0
+	aloof = 0.0
+	helped = g.practice.bits() != 0
 	for s in g.facility.speakers:
 		s.turned_on.connect(func(_s: Speaker) -> void: announced = announced or not g.lifted()) # the alarm is not your doing
 
@@ -87,6 +97,15 @@ func came_back() -> void:
 	if _inside():
 		award("back")
 
+## Something was switched on in practice, by whoever may.
+func cheated() -> void:
+	helped = true
+
+## The name in the settings, which is only there once it has been written to the end.
+func _named() -> void:
+	if Profiles.clean(Settings.called).to_lower() == IMPOSTOR:
+		award("itsme")
+
 ## Our own player is out of the hatch.
 func got_out() -> void:
 	if not counts():
@@ -106,22 +125,41 @@ func got_out() -> void:
 		award("echolocation")
 	if shocks == 0 and not announced:
 		award("ethical")
+	if game.level >= Levels.MEDIUM and _has_ice():
+		award("forbidden")
 
 ## It is over for everybody, and the map is drawn.
 func finished(won: bool) -> void:
-	if not is_instance_valid(game) or not game.fair:
+	if not is_instance_valid(game):
 		return
 	if game.tutorial:
 		if won:
 			learned(LESSONS[int(game.advanced)])
 		return
-	if game.level < Levels.HARD:
+	if won and game.player.escaped:
+		_judge_stars()
+		if game.mode == Game.Mode.PRACTICE and game.level != Levels.CUSTOM and not helped and game.practice.bits() == 0:
+			award("unaided")
+	if not game.fair or game.level < Levels.HARD:
 		return
 	var mapped := roundi(game.recap.share * 100.0)
 	if mapped >= ALL_OF_IT:
 		award("plan")
 	elif mapped < HARDLY_ANY and game.player.escaped:
 		award("blueprints")
+
+## Only now: some objectives are decided by whoever gets out last. The host has told
+## everybody how they stand before it says that the run is over.
+func _judge_stars() -> void:
+	if not game.fair:
+		return
+	var stars := game.job.results().filter(func(r: Dictionary) -> bool: return r.state == Job.State.DONE).size()
+	if stars >= 1 and game.level >= Levels.MEDIUM:
+		award("hired")
+	if stars >= 2 and game.level >= Levels.HARD:
+		award("contractor")
+	if stars >= 3 and game.level >= Levels.COMPLEX:
+		award("spyware")
 
 func learned(lesson: String) -> void:
 	if not lessons.has(lesson):
@@ -133,6 +171,26 @@ func learned(lesson: String) -> void:
 ## Our own lidar lies in the cradle of a lidar test room.
 func _left_lidar() -> bool:
 	return game.dock_of(game.player.peer_id) != null
+
+## Any tool that we have on us is frozen over, in our hands or not.
+func _has_ice() -> bool:
+	var me := game.player
+	return range(Player.Tool.size()).any(func(t: int) -> bool:
+		if t == Player.Tool.LIDAR and not me.has_lidar() or t == Player.Tool.RADAR and not me.has_radar() or t == Player.Tool.TRACKER and game.tracker_holder != me.peer_id:
+			return false
+		return me.frost(t) >= 1.0)
+
+## As the crow flies, through floors too: the tunnels are no safer than a wall. The clock
+## stands still while the entity is stunned or frozen, and in the quiet start, when it
+## leaves everybody alone; but going near it then is still going near it.
+func _keep_away(dt: float) -> void:
+	var it := game.monster
+	if game.player.global_position.distance_to(it.global_position) < ALOOF:
+		aloof = 0.0
+	elif not it.grace() and it.state not in [Monster.S.STUN, Monster.S.DOCILE]:
+		aloof += dt
+		if aloof >= UNSEEN_FOR:
+			award("nobody")
 
 func _process(dt: float) -> void: # stands still with the game
 	if not _running():
@@ -150,6 +208,9 @@ func _process(dt: float) -> void: # stands still with the game
 			open_for += dt
 			if open_for > DRAUGHT:
 				award("tundra")
+		_keep_away(dt)
+	else:
+		aloof = 0.0
 	_look -= dt
 	if _look <= 0.0:
 		_look = 0.25
@@ -184,10 +245,14 @@ func knows(item: String) -> bool:
 
 ## Somebody in your game has just taken this item.
 func find(item: String) -> void:
-	if not counts() or not Loot.ITEMS.has(item) or found.has(item):
+	if not counts() or not Loot.ITEMS.has(item):
 		return
-	found[item] = int(Time.get_unix_time_from_system())
-	save()
+	if not found.has(item):
+		found[item] = int(Time.get_unix_time_from_system())
+		save()
+	_count_items() # also if there was nothing new: another copy of the game may have found the rest
+
+func _count_items() -> void:
 	if Loot.ITEMS.keys().all(knows):
 		award("collector")
 
@@ -196,6 +261,7 @@ func load_file(path := FILE) -> void:
 	if (not Settings.persist and path == FILE) or f.load(path) != OK:
 		return
 	_add(f)
+	_count_items()
 
 ## What is in the file on top of what we have. Ids we do not know are kept: they may be
 ## from a newer version.

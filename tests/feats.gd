@@ -44,7 +44,8 @@ func _ready() -> void:
 		check(await until(func() -> bool: return g.lobby_size() == 2, 15.0), "a friend joined")
 		await wait(0.5)
 		g.choose_level(Levels.HARD)
-		g.start()
+		g.mode = Game.Mode.CONTRACTED
+		g.launch({valuables = {any = 1}, contract = {id = "offices", count = 2}, challenge = {id = "frozen"}})
 	else:
 		await wait(1.0)
 		g.join_game("127.0.0.1:%d" % PORT)
@@ -59,6 +60,9 @@ func _ready() -> void:
 		await _guest()
 	print("RESULT %s: %d failure(s)" % [who, failures])
 	get_tree().quit(1 if failures else 0)
+
+func _stars() -> int:
+	return g.job.results().filter(func(r: Dictionary) -> bool: return r.state == Job.State.DONE).size()
 
 func _host() -> void:
 	var friend: Player = g.players.values().filter(func(p: Player) -> bool: return not p.local)[0]
@@ -96,6 +100,7 @@ func _host() -> void:
 	await wait(0.5)
 	g.catch_player(g.player)
 	check(g.state == Game.State.WON, "it is over")
+	check(_stars() == 2, "two stars, and none of them for who was caught")
 	await have(["address", "radaro", "plan"], "the map, but not the way out")
 	await wait(2.0)
 
@@ -117,6 +122,11 @@ func _guest() -> void:
 	var so_far := ["cecil", "smell", "back", "address", "radaro"]
 	await have(so_far, "the tank, and what the host did")
 	check(await until(func() -> bool: return g.escaping, 15.0), "the way out is open")
+	var thing: String = g.loot.lying.keys()[0]
+	g.player.global_position = g.loot.lying[thing].global_position
+	await wait(0.6)
+	g.loot.request(thing)
+	check(await until(func() -> bool: return g.loot.held.get(thing) == g.player.peer_id, 3.0) and Feats.knows(thing), "has something to bring out, and it is found")
 	g.player.global_position = g.facility.ranging.to_global(Vector3(0, 0, 2.2)) * Vector3(1, 0, 1)
 	await wait(0.6)
 	g.request_dock(true)
@@ -126,4 +136,5 @@ func _guest() -> void:
 	so_far += ["progress", "cooling", "keep", "undetected", "echolocation"]
 	await have(so_far, "what getting out is worth: no love for broken speakers, and the host's are an ethical concern")
 	check(await until(func() -> bool: return g.state == Game.State.WON, 40.0), "it is over")
-	await have(so_far + ["plan"], "the map is everybody's")
+	check(_stars() == 2, "what I brought, and no tool froze: two stars")
+	await have(so_far + ["plan", "hired", "contractor"], "the map is everybody's, and so are the stars")
