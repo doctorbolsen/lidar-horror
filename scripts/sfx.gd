@@ -16,7 +16,7 @@ const CHANNEL := {
 		"fluoro", "hatch_groan", "hatch_slam", "klaxon", "bolt", "plate", "relay", "pipe_hammer", "vent_fail", "coolant_blast",
 		"dock", "projector_start", "projector_fan", "lamp_strike", "projector_stop",
 		"clone_start", "clone_run", "clone_drain", "clone_open", "rain_wash", "rain_floor", "rain_drip", "last_drop1", "last_drop2", "last_drop3", "power_up"],
-	"interface": ["key"],
+	"interface": ["key", "feat"],
 	"music": ["title"],
 }
 const RAIN := &"Rain" ## the sprinklers' own bus

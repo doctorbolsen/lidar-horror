@@ -55,6 +55,7 @@ func _ready() -> void:
 func tick(dt: float, firing: bool, cranking: bool) -> void:
 	beam.visible = false
 	if firing and charge > 0.0:
+		Feats.used("lidar")
 		charge = maxf(0.0, charge - dt / Tuning.LIDAR_CHARGE_TIME)
 		heat = minf(1.0, heat + dt / Tuning.LIDAR_HEAT_TIME)
 		_debt += dt * Tuning.LIDAR_BEAMS_PER_SEC

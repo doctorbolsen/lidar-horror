@@ -12,6 +12,7 @@ NoiseBus="*res://scripts/noise_bus.gd"
 Sfx="*res://scripts/sfx.gd"
 Settings="*res://scripts/settings.gd"
 Pad="*res://scripts/pad.gd"
+Feats="*res://scripts/feats.gd"
 
 [display]
 

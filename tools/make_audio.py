@@ -1120,3 +1120,14 @@ for at, g, f in ((.62, 1, 235), (1.02, .8, 215), (1.36, .5, 190)):
 y += .42 * hump(x, 1.72, .62, .45) * gullet(x, rng.normal(0, 1, len(x)), mouth) + .10 * spittle(x, 45) * np.exp(-np.maximum(0, x - 1.4) * 3)
 save("cough", soft(pipe(band(y, 90, 7000), .45, .16)[:int(SR * 2.6)], .8) * np.clip((2.6 - t(2.6)) / .3, 0, 1), .8)
 rng, wet = before22, before22_drops
+
+# An achievement: a plate is stamped, and a small bell on the same bench rings with it. It is
+# heard over a game about listening, so it is short, and nothing in there sounds like it
+stamp = np.random.default_rng(2626)
+x = t(1.3); y = np.zeros(len(x))
+n = stamp.normal(0, 1, len(x))
+y += 1.0 * np.sin(2 * np.pi * (92 * x + 1.6 * (1 - np.exp(-x * 60)))) * np.exp(-x * 34) + .8 * band(n, 500, 2600) * np.exp(-x * 120)
+for f, g, fall in ((784, .30, 4.2), (1569, .14, 6.0), (2163, .10, 8.5), (3290, .05, 13)):
+    k = np.maximum(0, x - .07)
+    y += g * np.sin(2 * np.pi * f * k) * np.exp(-k * fall) * np.minimum(1, k * 700)
+save("feat", y * np.clip((1.3 - x) / .3, 0, 1), .6)

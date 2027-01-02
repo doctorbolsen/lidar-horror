@@ -1,0 +1,210 @@
+extends Node
+## Achievements: when they are earned, and which this player has. Autoloaded as Feats.
+## What there is, is in Achievements; here are the rules. Each computer judges for its own
+## player, from what it is told anyway, so guests earn them like the host.
+##
+## "Get out" is out of the hatch alive. What you must not use is a matter of your own hands,
+## but for the speakers, which belong to everybody, as does whatever the entity broke.
+## Nothing counts with god mode on, or in the tutorials, but for finishing those.
+
+const FILE := "user://achievements.cfg" ## beside the settings. Like those, the tests never touch it
+const LESSONS: Array[String] = ["basic", "advanced"]
+
+const SHOCKS := 5 ## uses of the bypass board
+const UP_CLOSE := 2.0
+const UNDERGROUND := 600.0
+const DRAUGHT := 300.0
+const BREATHLESS := 180.0
+const CHORUS := 4
+const ALL_OF_IT := 90 ## percent, as the map at the end says it
+const HARDLY_ANY := 10
+
+var done := {} ## id -> when, in seconds since 1970
+var lessons := {} ## the tutorials finished, one of LESSONS -> true
+var waiting: Array[String] = [] ## earned, and not shown yet
+
+# This run
+var game: Game
+var lidar := false ## you have fired it
+var radar := false
+var shocks := 0
+var announced := false ## somebody has used a speaker
+var crawled := 0.0
+var breathless := 0.0
+var open_for := 0.0
+var _look := 0.0
+
+func _ready() -> void:
+	load_file()
+
+# --- What Game and the tools tell us ---
+
+func begin(g: Game) -> void:
+	game = g
+	lidar = false
+	radar = false
+	shocks = 0
+	announced = false
+	crawled = 0.0
+	breathless = 0.0
+	open_for = 0.0
+	for s in g.facility.speakers:
+		s.turned_on.connect(func(_s: Speaker) -> void: announced = announced or not g.lifted()) # the alarm is not your doing
+
+## Does this run count at all, and is it still going?
+func counts() -> bool:
+	return is_instance_valid(game) and game.fair and not game.tutorial
+
+func _running() -> bool:
+	return counts() and game.state == Game.State.PLAY and game.player != null
+
+func _inside() -> bool:
+	return _running() and game.player.alive and not game.player.escaped
+
+## You are using the "lidar" or the "radar".
+func used(tool: String) -> void:
+	if is_instance_valid(game) and game.state == Game.State.PLAY: # the opening scene does not count
+		set(tool, true)
+
+func shocked() -> void:
+	shocks += 1
+	if not _inside():
+		return
+	if shocks >= SHOCKS:
+		award("overstimulated")
+	var me := game.player.global_position
+	var it := game.monster.global_position
+	if Crawlways.inside(me) == Crawlways.inside(it) and Vector2(me.x - it.x, me.z - it.z).length() <= UP_CLOSE: # it may be on the ceiling
+		award("smell")
+
+## The collar sounds, whoever pressed the button.
+func called() -> void:
+	if _inside() and game.tracker_holder == game.player.peer_id and game.facility.speakers.filter(func(s: Speaker) -> bool: return s.on).size() >= CHORUS:
+		award("cecil")
+
+func came_back() -> void:
+	if _inside():
+		award("back")
+
+## Our own player is out of the hatch.
+func got_out() -> void:
+	if not counts():
+		return
+	_look_round()
+	var f := game.facility
+	award(["zero", "mawson", "progress", "alone"][game.level])
+	if not game.frozen:
+		award("cooling")
+		if not f.speakers.any(func(s: Speaker) -> bool: return s.dead) and not f.panels.any(func(p: Panel3D) -> bool: return p.smashed) and not f.blast_doors.any(func(d: BlastDoor) -> bool: return d.broken):
+			award("love")
+	if _left_lidar() and game.level >= Levels.MEDIUM:
+		award("keep")
+	if not lidar:
+		award("undetected")
+	if not radar:
+		award("echolocation")
+	if shocks == 0 and not announced:
+		award("ethical")
+
+## It is over for everybody, and the map is drawn.
+func finished(won: bool) -> void:
+	if not is_instance_valid(game) or not game.fair:
+		return
+	if game.tutorial:
+		if won:
+			learned(LESSONS[int(game.advanced)])
+		return
+	if game.level < Levels.HARD:
+		return
+	var mapped := roundi(game.recap.share * 100.0)
+	if mapped >= ALL_OF_IT:
+		award("plan")
+	elif mapped < HARDLY_ANY and game.player.escaped:
+		award("blueprints")
+
+func learned(lesson: String) -> void:
+	if not lessons.has(lesson):
+		lessons[lesson] = true
+		save()
+	if LESSONS.all(func(l: String) -> bool: return lessons.has(l)):
+		award("certified")
+
+## Our own lidar lies in the cradle of a lidar test room.
+func _left_lidar() -> bool:
+	return game.dock_holder == game.player.peer_id
+
+func _process(dt: float) -> void: # stands still with the game
+	if not _running():
+		return
+	if _inside():
+		if game.player.crawling():
+			crawled += dt
+			if crawled > UNDERGROUND:
+				award("ratman")
+		if game.player.holding:
+			breathless += dt
+			if breathless > BREATHLESS:
+				award("o2")
+		if game.escaping:
+			open_for += dt
+			if open_for > DRAUGHT:
+				award("tundra")
+	_look -= dt
+	if _look <= 0.0:
+		_look = 0.25
+		_look_round()
+
+## What everybody did together, for everybody who is still there to see it.
+func _look_round() -> void:
+	var f := game.facility
+	if not f.speakers.is_empty() and f.speakers.all(func(s: Speaker) -> bool: return s.dead):
+		award("address")
+	if game.level >= Levels.MEDIUM and not f.batteries.is_empty() and f.batteries.all(func(b: Variant) -> bool: return b == null):
+		award("radaro")
+
+# --- Having them ---
+
+func has(id: String) -> bool:
+	return done.has(id)
+
+func count() -> int:
+	return Achievements.ALL.filter(func(a: Array) -> bool: return done.has(a[0])).size()
+
+func award(id: String) -> void:
+	if done.has(id) or not Achievements.known(id):
+		return
+	done[id] = int(Time.get_unix_time_from_system())
+	waiting.append(id)
+	save()
+
+func load_file(path := FILE) -> void:
+	var f := ConfigFile.new()
+	if (not Settings.persist and path == FILE) or f.load(path) != OK:
+		return
+	_add(f)
+
+## What is in the file on top of what we have. Ids we do not know are kept: they may be
+## from a newer version.
+func _add(f: ConfigFile) -> void:
+	for id in f.get_section_keys("done") if f.has_section("done") else PackedStringArray():
+		var when: Variant = f.get_value("done", id)
+		if when is int and when > 0 and not done.has(id):
+			done[id] = when
+	for l in LESSONS:
+		if f.get_value("lessons", l, false) is bool and f.get_value("lessons", l, false):
+			lessons[l] = true
+
+func save(path := FILE) -> void:
+	if not Settings.persist and path == FILE:
+		return
+	var f := ConfigFile.new()
+	if f.load(path) == OK: # another copy of the game may have added to it
+		_add(f)
+	f = ConfigFile.new()
+	for id: String in done:
+		f.set_value("done", id, done[id])
+	for l: String in lessons:
+		f.set_value("lessons", l, true)
+	# In one go, or a crash halfway would cost everything
+	if f.save(path + ".new") == OK:
+		DirAccess.rename_absolute(ProjectSettings.globalize_path(path + ".new"), ProjectSettings.globalize_path(path))

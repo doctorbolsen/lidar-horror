@@ -5,8 +5,8 @@ extends Control
 const TITLE_SIZE := Vector2(1000, 170)
 ## What is on the plates. Three of the first ones open a sheet of their own.
 enum Sheet { MAIN, LEVEL, TUTORIAL, CO_OP }
-const ITEMS := ["PLAY", "TUTORIAL", "CO-OP", "OPTIONS", "CONTROLS", "QUIT"]
-const NOTES := ["One person", "Induction", "Up to eight, anywhere", "", "", ""]
+const ITEMS := ["PLAY", "TUTORIAL", "CO-OP", "ACHIEVEMENTS", "OPTIONS", "CONTROLS", "QUIT"]
+const NOTES := ["One person", "Induction", "Up to eight, anywhere", "Your record", "", "", ""]
 const LESSONS := ["BASIC", "ADVANCED"]
 const LESSON_NOTES := ["Start here", "The rest of the site"]
 const WAYS := ["HOST", "JOIN"]
@@ -173,9 +173,9 @@ func _move_to(i: int) -> void:
 	choice = posmod(i, items().size())
 	MenuRows.tick(self)
 
-## The options are open in front of it.
+## The options, or the achievements, are open in front of it.
 func covered() -> bool:
-	return game.options.page != OptionsUI.Page.NONE
+	return game.options.page != OptionsUI.Page.NONE or game.feats.visible
 
 func _unhandled_input(e: InputEvent) -> void:
 	if game.state != Game.State.MENU or backdrop == null or covered():
@@ -220,6 +220,7 @@ func choose() -> void:
 		"ADVANCED": game.start_tutorial(true)
 		"HOST": game.host_game()
 		"JOIN": game.ask_address()
+		"ACHIEVEMENTS": game.feats.open()
 		"OPTIONS": game.options.open(OptionsUI.Page.OPTIONS)
 		"CONTROLS": game.options.open(OptionsUI.Page.CONTROLS)
 		"QUIT": get_tree().quit()

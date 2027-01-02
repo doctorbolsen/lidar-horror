@@ -37,6 +37,8 @@ var hack := HackUI.new()
 var board := BoardUI.new()
 var pause := PauseUI.new()
 var options := OptionsUI.new()
+var feats := FeatsUI.new() ## the list of achievements; Feats has the rules
+var feat_note := FeatNote.new()
 var tips := TipsUI.new() ## the cards about each tool, at the start of a run
 var address := LineEdit.new()
 var reach := Reach.new() ## how players find each other
@@ -134,7 +136,7 @@ func _ready() -> void:
 	# The scare is meant to be loud, not to hurt or crackle.
 	if AudioServer.get_bus_effect_count(0) == 0:
 		AudioServer.add_bus_effect(0, AudioEffectHardLimiter.new())
-	for ui: Control in [title, hud, hack, board, recap, tips, pause, options]:
+	for ui: Control in [title, hud, hack, board, recap, tips, pause, options, feats, feat_note]:
 		ui.set("game", self)
 		layer.add_child(ui)
 		ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -440,6 +442,7 @@ func _begin(map_seed: int, ids: PackedInt32Array, opening: bool, how_hard := -1)
 	run_time = 0.0
 	fair = not god
 	new_best = false
+	Feats.begin(self)
 	together = ids.size() > 1
 	dead_for = 0.0
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -822,6 +825,7 @@ func world_sound(id: String, pos: Vector3, db: float, dist: float, pitch := 1.0)
 
 ## Overload it: every lamp stutters and every speaker blares, all over the building.
 func use_flash() -> void:
+	Feats.shocked()
 	_overload_wanted.rpc_id(1)
 
 @rpc("any_peer", "call_local", "reliable")
@@ -1195,6 +1199,7 @@ func _jammed() -> void:
 func _tracker_sounds(uses: int) -> void:
 	tracker_uses = uses
 	tracker_left = Tuning.TRACKER_TIME
+	Feats.called()
 	if monster.has_method("sound_tracker"):
 		monster.call("sound_tracker", uses <= 0)
 
@@ -1497,6 +1502,7 @@ func _clone_steps_out(id: int) -> void:
 
 ## Alive again: nothing is left of dying, or of looking through somebody else's eyes.
 func _own_eyes() -> void:
+	Feats.came_back()
 	if watched and is_instance_valid(watched):
 		watched.body_mesh.visible = true
 	watched = null
@@ -2045,6 +2051,8 @@ func _player_out() -> void:
 		return
 	record.gone(p, true, run_time)
 	p.escaped = true
+	if p == player:
+		Feats.got_out() # before anything of theirs is put away
 	p.remove_from_play()
 	if co_op() and p != player:
 		say("PLAYER %d OUT" % p.number)
@@ -2098,6 +2106,7 @@ func _finish(won: bool) -> void:
 		new_best = Settings.got_out(level, together, run_time)
 	if not tutorial:
 		recap.prepare(record, won)
+	Feats.finished(won)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 ## You got out: a few more steps into the snow, and then you stop and look up.
