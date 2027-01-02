@@ -11,7 +11,7 @@ const FINER := 0.04 ## and on a valuable, which is small
 const MOST := 250000 ## a full map of COMPLEX fits
 const STEP := 0.25 ## seconds between footprints
 const SCALE := 0.005 ## metres per step in a packet: 6 bytes a dot
-const LOW := Vector3(-60, -40, -60)
+const LOW := Vector3(-60, -40, -150) ## the biggest custom building goes that far north
 
 var points := PackedVector3Array()
 var times := PackedFloat32Array()

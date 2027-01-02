@@ -64,6 +64,8 @@ want=$(($(echo $parts | wc -w) + 38))
 grep -hE '^(PASS|FAIL|RESULT|  [a-z])|ERROR|at: .*gd' "$out"/*
 echo "Same map, puddles, cold rooms and dots on the test room's screen for all three players (expect 3 of each):"
 grep -hE '^(MAP|PUDDLES|COLD|SCREEN)' "$out"/coop_* | sort | uniq -c
+echo "And the same custom building for both (expect 2):"
+grep -hE '^MAP' "$out"/slow_* | sort | uniq -c
 echo "And the same tunnels, and the drowned washed up at the same spot, for both (expect 2 of each):"
 grep -hE '^(TUNNELS|ASHORE)' "$out"/tunnel_* | sort | uniq -c
 echo "And the same stars (expect 2 of each):"

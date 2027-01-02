@@ -32,7 +32,11 @@ const LINTEL := 2.35
 const WORKS := [Kind.COOLANT, Kind.GENERATOR] ## the loud and dirty end of the building
 const QUIET_GAP := 4 ## cells between that and the two test rooms, at least
 const TEST_GAP := 4 ## and between those two, at most
+const BAY_GAP := 6 ## from one coolant bay to the next, where there are more, or one burst would fill both
 const PAIR_GAP := 10 ## and from one pair of them to the next, at least, where there are more
+const GIVE_TRIES := 20 ## how often a custom building is tried before it gives way, and after each step
+const GIVE_PLOT := 3 ## steps of that after which the plot grows as well
+const GIVE_ROOMS := 7 ## and after which there may be special rooms missing, one more each step
 const CLONING_WALK := 8 ## cells from the entity's chamber to the cloning chamber, at most
 ## The generator hall on a 5 x 5 patch: a stem and two diagonal arms.
 const Y_WALK: Array[Vector2i] = [Vector2i(2, 4), Vector2i(2, 3), Vector2i(2, 2), Vector2i(1, 1), Vector2i(0, 0), Vector2i(3, 1), Vector2i(4, 0)]
@@ -109,6 +113,8 @@ var plot := Rect2i(0, 0, GW, GH) ## the part of the grid this building may use
 var grid := Rect2i(0, 0, GW, GH)
 var tutorial := false ## build the fixed tutorial map instead (see TutorialMap)
 var advanced := false ## the second of them (see AdvancedMap)
+var gave := 0 ## how far a custom building had to give way before it fitted: see _make_room
+var _short := 0 ## special rooms it may go without, and has
 var hatch_cells: Array[Vector2i] = [] ## where the tunnels come up, if the map has its own idea of that
 
 func build() -> void:
@@ -117,13 +123,16 @@ func build() -> void:
 	elif tutorial:
 		TutorialMap.lay(self)
 	else:
-		while not _layout():
-			pass
+		if rules.get("custom", false):
+			_make_room()
+		else:
+			while not _layout():
+				pass
 		_choose_airlocks()
 		_choose_blast_doors()
 		_choose_tunnels()
 	_build_astar()
-	if not tutorial or advanced:
+	if (not tutorial or advanced) and rules.hatches > 0:
 		crawl = Crawlways.new()
 		crawl.plan(self)
 	var after := randi() # some engine nodes draw random numbers too, but only with a real screen
@@ -331,6 +340,17 @@ func _add_cell(c: Vector2i, room: int) -> void:
 	cells.append(c)
 	room_of[c] = room
 
+## A custom building may be too full for its plot. It gets a few tries as it was asked for;
+## then the rooms may stand closer together, then the plot grows and there are fewer ordinary
+## rooms, and last of all some of the special ones are left out. All of it follows from the
+## seed, so it ends the same way everywhere, and it does end.
+func _make_room() -> void:
+	while true:
+		for i in GIVE_TRIES:
+			if _layout():
+				return
+		gave += 1
+
 func _layout() -> bool:
 	cells.clear()
 	room_of.clear()
@@ -339,7 +359,10 @@ func _layout() -> bool:
 	voids.clear()
 	windows.clear()
 	diagonals.clear()
-	plot = Rect2i(Vector2i(maxi(0, (GW - rules.plot.x) / 2), GH - rules.plot.y), rules.plot)
+	_short = 0
+	var wider := clampi(gave - GIVE_PLOT + 1, 0, 8)
+	var room_for: Vector2i = (rules.plot + Vector2i(2, 2) * wider).min(Vector2i(64, 64)) # RunLog can tell no more apart
+	plot = Rect2i(Vector2i(maxi(0, (GW - room_for.x) / 2), GH - room_for.y), room_for)
 	grid = Rect2i(0, 0, GW, GH).merge(plot)
 	# Random limits, so buildings come out long, squat, lopsided...
 	var area := Rect2i(plot.position + Vector2i(randi_range(0, 4), randi_range(0, 4)), Vector2i.ZERO)
@@ -357,9 +380,9 @@ func _layout() -> bool:
 		stubs = _add_generator()
 		if stubs.is_empty():
 			return false
-	_grow_halls(randi_range(rules.halls.y, rules.halls.z), area)
+	_grow_halls(randi_range(rules.halls.y, rules.halls.z) + wider * 10, area)
 	for i in rules.offices:
-		if not _add_room(Kind.SECURITY, Vector2i(2, 2) if randf() < 0.5 else Vector2i(3, 2)):
+		if not _add_room(Kind.SECURITY, Vector2i(2, 2) if randf() < 0.5 else Vector2i(3, 2)) and not _without():
 			return false
 	# The entity's chamber, far from the way out
 	if not _add_room(Kind.CONTAINMENT, Vector2i(3, 3)):
@@ -368,20 +391,24 @@ func _layout() -> bool:
 	if not _add_deck() or not _add_cloning():
 		return false
 	# The works: coolant by the generator. Then, well away from its noise, the test rooms.
-	if not _add_room(Kind.COOLANT, [Vector2i(3, 3), Vector2i(4, 3), Vector2i(3, 4)].pick_random()):
-		return false
+	for i in Levels.many(rules, Kind.COOLANT):
+		if not _add_room(Kind.COOLANT, [Vector2i(3, 3), Vector2i(4, 3), Vector2i(3, 4)].pick_random()) and not _without():
+			return false
 	var lobbies := 0
 	for i in 4:
 		if _add_lobby():
 			lobbies += 1
-	if lobbies < 2 or not _add_shaft():
+	if (lobbies < 2 or not _add_shaft()) and gave < GIVE_ROOMS:
 		return false
-	for i in rules.tests:
-		if not _add_room(Kind.ANECHOIC, [Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random()):
+	# In pairs, as far as there are two of them
+	var silent := Levels.many(rules, Kind.ANECHOIC)
+	var measured := Levels.many(rules, Kind.RANGING)
+	for i in maxi(silent, measured):
+		if i < silent and not _add_room(Kind.ANECHOIC, [Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random()) and not _without():
 			return false
-		if not _add_room(Kind.RANGING, [Vector2i(2, 3), Vector2i(3, 2)].pick_random()):
+		if i < measured and not _add_room(Kind.RANGING, [Vector2i(2, 3), Vector2i(3, 2)].pick_random()) and not _without():
 			return false
-	for i in randi_range(rules.fillers.x, rules.fillers.y):
+	for i in randi_range(rules.fillers.x, rules.fillers.y) / (1 + gave / GIVE_PLOT):
 		if _add_room(Kind.STORAGE, [Vector2i(2, 2), Vector2i(2, 3), Vector2i(3, 2), Vector2i(3, 3)].pick_random()):
 			rooms[-1].kind = _kind_for(rooms[-1].rect)
 	# Second and third doors, so most rooms lead somewhere.
@@ -393,11 +420,20 @@ func _layout() -> bool:
 		if rooms[i].kind not in [Kind.SECURITY, Kind.RANGING, Kind.CLONING] and randf() < 0.35:
 			_extra_door(i)
 	# Every arm of the generator hall has to go on to somewhere.
-	if rooms.size() < rules.rooms or not stubs.all(func(c: Vector2i) -> bool: return ways(c).size() >= 2):
+	if rooms.size() < rules.rooms - gave * 3 or not stubs.all(func(c: Vector2i) -> bool: return ways(c).size() >= 2):
 		return false
-	# And a burst in the coolant bay has to get out of it (see Frost).
-	var cold := Frost.reach(self)
-	return cold.size() >= cold.values().count(0) + 4
+	# And a burst in a coolant bay has to get out of it (see Frost).
+	for i in rooms.size():
+		if rooms[i].kind == Kind.COOLANT:
+			var cold := Frost.reach(self, i)
+			if cold.size() < cold.values().count(0) + 4:
+				return false
+	return true
+
+## Can this building do without the special room that has just not fitted?
+func _without() -> bool:
+	_short += 1
+	return _short <= gave - GIVE_ROOMS
 
 func _grow_halls(goal: int, area: Rect2i) -> void:
 	for i in 1200:
@@ -505,15 +541,24 @@ func _gap_to(rect: Rect2i, kinds: Array) -> int:
 			best = mini(best, gap(rect, r.rect))
 	return best
 
-## Would anybody have built one of these here?
+## Would anybody have built one of these here? In a custom building there can be several
+## coolant bays, and a test room without its counterpart; and distances that give way.
 func _makes_sense(kind: Kind, rect: Rect2i) -> bool:
+	var quiet_gap := maxi(0, QUIET_GAP - gave)
+	var pair_gap := maxi(0, PAIR_GAP - gave * 2)
 	match kind:
 		Kind.COOLANT: # it feeds the generator, and nobody wants it by the desk or the front door
-			return _gap_to(rect, [Kind.SECURITY, Kind.DEVICES]) >= 2 and _gap_to(rect, [Kind.GENERATOR]) in [0, 1, 2, 3, 99]
+			if _gap_to(rect, [Kind.SECURITY, Kind.DEVICES]) < (2 if gave < GIVE_PLOT else 1):
+				return false
+			var other := _gap_to(rect, [Kind.COOLANT])
+			return other >= maxi(1, BAY_GAP - gave) if other < 99 else gave >= GIVE_PLOT or _gap_to(rect, [Kind.GENERATOR]) in [0, 1, 2, 3, 99]
 		Kind.ANECHOIC: # they measure silence in one and distance in the other
-			return _gap_to(rect, WORKS) >= QUIET_GAP and _gap_to(rect, [Kind.ANECHOIC, Kind.RANGING]) >= PAIR_GAP
+			return _gap_to(rect, WORKS) >= quiet_gap and _gap_to(rect, [Kind.ANECHOIC, Kind.RANGING]) >= pair_gap
 		Kind.RANGING:
-			return _gap_to(rect, WORKS) >= QUIET_GAP and _gap_to(rect, [Kind.ANECHOIC]) <= TEST_GAP and _gap_to(rect, [Kind.RANGING]) >= PAIR_GAP
+			if _gap_to(rect, WORKS) < quiet_gap or _gap_to(rect, [Kind.RANGING]) < pair_gap:
+				return false
+			var has := func(k: Kind) -> int: return rooms.filter(func(r: Room) -> bool: return r.kind == k).size()
+			return has.call(Kind.RANGING) >= has.call(Kind.ANECHOIC) or _gap_to(rect, [Kind.ANECHOIC]) <= TEST_GAP + gave * 2
 	return true
 
 ## What an ordinary room is for depends on what is round it, but never for certain.
@@ -534,7 +579,7 @@ func _kind_for(rect: Rect2i) -> Kind:
 	return bag.pick_random()
 
 func _add_room(kind: Kind, room_size: Vector2i) -> bool:
-	for attempt in 600 if kind in [Kind.COOLANT, Kind.ANECHOIC, Kind.RANGING] else 150:
+	for attempt in (600 if kind in [Kind.COOLANT, Kind.ANECHOIC, Kind.RANGING] else 150) * (1 + mini(gave, 3)):
 		var base: Vector2i = cells.pick_random()
 		var d: Vector2i = DIRS.pick_random()
 		var n := base + d
@@ -1284,7 +1329,23 @@ func _pick_cell(avoid: Array[Vector2i], spacing: float, clear_of: Array[Vector2i
 				taken[c] = true
 				return c
 		spacing -= 0.5
-	return cells[1]
+	return _last_cell(clear_of) if rules.get("custom", false) else cells[1]
+
+## Nothing came of picking at random: whatever is free, as far as can be from those.
+func _last_cell(clear_of: Array[Vector2i]) -> Vector2i:
+	var best := cells[1]
+	var most := -1.0
+	for c in cells:
+		if taken.has(c) or c == exit_cell or wall_dirs(c).is_empty() or in_office(cell_pos(c)):
+			continue
+		var d := minf(rules.lone_path, path_distance(cell_pos(exit_cell), cell_pos(c)))
+		for a in clear_of:
+			d = minf(d, path_distance(cell_pos(a), cell_pos(c)))
+		if d > most:
+			most = d
+			best = c
+	taken[best] = true
+	return best
 
 ## Fix a node to a wall of the cell, facing into the room.
 func _mount(node: Node3D, c: Vector2i, height: float, side := 0.0, wall := -1, kind := "") -> void:
@@ -1338,8 +1399,8 @@ func _populate() -> void:
 		speakers[i].index = i
 		speakers[i].label = "SPK-%02d" % (i + 1)
 	var offices := rooms.filter(func(room: Room) -> bool: return room.kind == Kind.SECURITY)
-	for i in rules.offices:
-		_security_office(offices[i], i)
+	for i in offices.size():
+		_security_office(offices[i], i, offices.size())
 	var spots: Array[Vector2i] = [exit_cell]
 	for i in rules.machines:
 		var c := _pick_cell(spots, 5.0)
@@ -1355,7 +1416,7 @@ func _populate() -> void:
 		batteries.append(b)
 
 ## A lit room with a control desk, lockers, and the speaker board on the wall.
-func _security_office(room: Room, index: int) -> void:
+func _security_office(room: Room, index: int, of := 1) -> void:
 	var spots: Array[Vector2i] = []
 	for x in room.rect.size.x:
 		for y in room.rect.size.y:
@@ -1367,10 +1428,10 @@ func _security_office(room: Room, index: int) -> void:
 	var board := SecurityBoard.new()
 	_mount(board, spots[0], 1.4)
 	for s in speakers.size():
-		if s % rules.offices == index:
+		if s % of == index:
 			board.speakers.append(speakers[s])
 	for d in blast_doors:
-		if d.airlock < 0 and d.index % rules.offices == index:
+		if d.airlock < 0 and d.index % of == index:
 			board.doors.append(d)
 	boards.append(board)
 	for i in range(1, spots.size()):
@@ -1526,7 +1587,7 @@ func _shadowless(piece: Node3D) -> void:
 func _sector(c: Vector2i, d: Vector2i) -> void:
 	var out := Vector3(d.x, 0, d.y)
 	var at := c - grid.position
-	var name_of := "%s%d" % ["ABCEFH"[at.x / 9], at.y / 7 + 1]
+	var name_of := "%s%d" % ["ABCEFHJKLMN"[at.x / 9], at.y / 7 + 1]
 	for line: Array in [[name_of, 1.25, 1.62], ["SECTOR", 0.17, 2.55], ["NO UNACCOMPANIED STAFF", 0.09, 0.72]]:
 		var w := Heavy.words(line[0], line[1]) if line[1] < 1.0 else Heavy.big(line[0], line[1])
 		add_child(w)

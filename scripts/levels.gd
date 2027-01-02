@@ -67,5 +67,16 @@ static func note_of(level: int) -> String:
 static func rules_for(level: int, custom := {}) -> Dictionary:
 	return ALL[level] if level < ALL.size() else CustomRules.rules(custom)
 
+## How many rooms of this kind there are to be, for those that are counted. In the four
+## buildings there is one coolant bay, and the test rooms come in pairs.
+static func many(of: Dictionary, kind: Facility.Kind) -> int:
+	match kind:
+		Facility.Kind.SECURITY: return of.offices
+		Facility.Kind.COOLANT: return of.get("bays", 1)
+		Facility.Kind.ANECHOIC: return of.get("silent", of.tests)
+		Facility.Kind.RANGING: return of.get("measured", of.tests)
+		Facility.Kind.GENERATOR: return 1 if of.generator else 0
+	return 1
+
 static func clock(secs: float) -> String:
 	return "%d:%02d" % [int(secs) / 60, int(secs) % 60]

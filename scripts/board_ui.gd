@@ -305,7 +305,8 @@ func _draw_controls(o: Vector2) -> void:
 	_box(Rect2(o, Vector2(LEFT, TALL - tall - BETWEEN)), "BLAST DOORS")
 	if board.doors.is_empty():
 		_write(o + Vector2(12, 44), "NO CIRCUIT AT THIS STATION", 14, RED * 0.8)
-		_write(o + Vector2(12, 66), "SEE OTHER STATION", 13, TEAL * 0.6)
+		if game.facility.boards.any(func(b: SecurityBoard) -> bool: return not b.doors.is_empty()):
+			_write(o + Vector2(12, 66), "SEE OTHER STATION", 13, TEAL * 0.6)
 	for i in board.doors.size():
 		var d := board.doors[i]
 		var col := GREY if d.broken else (RED if d.closed else AMBER)
