@@ -131,7 +131,7 @@ func learned(lesson: String) -> void:
 
 ## Our own lidar lies in the cradle of a lidar test room.
 func _left_lidar() -> bool:
-	return game.dock_holder == game.player.peer_id
+	return game.dock_of(game.player.peer_id) != null
 
 func _process(dt: float) -> void: # stands still with the game
 	if not _running():

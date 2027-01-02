@@ -7,7 +7,7 @@ extends RefCounted
 enum { WALL, ENTITY, OTHER } ## what a beam hit: the building, it, or smoke and people
 const IT := 0 ## its track, next to the players' (by peer id)
 const FINE := 0.15 ## two readings closer together than this count as one place
-const MOST := 120000
+const MOST := 250000 ## a full map of COMPLEX fits
 const STEP := 0.25 ## seconds between footprints
 const SCALE := 0.005 ## metres per step in a packet: 6 bytes a dot
 const LOW := Vector3(-60, -40, -60)

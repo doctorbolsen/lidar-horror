@@ -124,6 +124,12 @@ static func _out(t) -> void:
 		t.check(g.dock_holder == 1, "the lidar is in the cradle")
 		g._player_out.rpc()
 		t.check(Feats.has("keep") == (lv == Levels.MEDIUM), "and stays there: %s" % ["not enough in the OUTPOST", "they can keep it"][lv])
+	g = begin(t, Levels.COMPLEX)
+	g.player.global_position = g.facility.rangings[1].cradle.global_position
+	g.request_dock(true)
+	t.check(g.dock_of(1) == g.facility.rangings[1], "COMPLEX has a second cradle")
+	g._player_out.rpc()
+	t.check(Feats.has("keep"), "which will do as well")
 
 static func _tools(t) -> void:
 	var g := begin(t)
