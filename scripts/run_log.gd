@@ -10,7 +10,7 @@ const FINE := 0.15 ## two readings closer together than this count as one place
 const MOST := 250000 ## a full map of COMPLEX fits
 const STEP := 0.25 ## seconds between footprints
 const SCALE := 0.005 ## metres per step in a packet: 6 bytes a dot
-const LOW := Vector3(-60, -40, -60)
+const LOW := Vector3(-60, -40, -150) ## the biggest custom building goes that far north
 
 var points := PackedVector3Array()
 var times := PackedFloat32Array()

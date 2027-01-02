@@ -5,25 +5,43 @@ extends Node
 ## it, what is in it, and sums of the plan, the things in it, the tunnels and every node. Those
 ## are the same before and after a change that should leave the maps of a level alone. `draw`
 ## prints the building, a letter for each kind of room, with the tunnels (#) under it.
+##
+## LEVEL can also be a custom building: `any` for other choices with every seed, or the
+## choices, as in size=5,panels=12 or most,size=1 (`least` and `most` stand for the ends of all
+## that are not named). With `plan` at the end it only works out where the rooms go, which is
+## quick, and says how far it had to give way and what it left out.
 func _ready() -> void:
 	Settings.persist = false
 	Reach.online = false
 	var a := OS.get_cmdline_user_args()
+	var own := not a[0].is_valid_int()
+	if own and a.size() > 3 and a[3] == "plan":
+		_plans(a[0], int(a[1]), int(a[2]))
+		get_tree().quit()
+		return
 	var g := Game.new()
 	g.skip_intro = true
 	add_child(g)
 	for s in range(int(a[1]), int(a[2]) + 1):
 		var t := Time.get_ticks_usec()
 		seed(s)
+		var c := _choices(a[0], s) if own else {}
+		if own:
+			g.custom = c
+			print("CUSTOM %d %s" % [s, c])
 		var trial := Facility.new()
-		trial.rules = Levels.ALL[int(a[0])]
+		trial.rules = CustomRules.rules(c) if own else Levels.ALL[int(a[0])]
 		var tries := 1
-		while not trial._layout():
-			tries += 1
+		if own:
+			trial._make_room()
+			tries += trial.gave * Facility.GIVE_TRIES
+		else:
+			while not trial._layout():
+				tries += 1
 		var lay := (Time.get_ticks_usec() - t) / 1000
 		trial.free()
 		t = Time.get_ticks_usec()
-		g._begin(s, PackedInt32Array([1]), false, int(a[0]))
+		g._begin(s, PackedInt32Array([1]), false, Levels.CUSTOM if own else int(a[0]))
 		var all := (Time.get_ticks_usec() - t) / 1000
 		_say(g.facility, s, tries, lay, all)
 		print("SUMS level %s seed %d: %s" % [a[0], s, _sum(g.facility)])
@@ -35,8 +53,40 @@ func _ready() -> void:
 			print("SUMS tutorial %d: %s" % [2 if second else 1, _sum(g.facility)])
 	get_tree().quit()
 
+static func _choices(of: String, s: int) -> Dictionary:
+	var out := {}
+	var rng := RandomNumberGenerator.new()
+	rng.seed = s
+	for id: String in CustomRules.DEFAULTS:
+		var within := CustomRules.limits(id, out)
+		out[id] = within.y if "most" in of else within.x if "least" in of else rng.randi_range(within.x, within.y) if "any" in of else CustomRules.DEFAULTS[id]
+		for part in of.split(","):
+			if part.get_slice("=", 0) == id:
+				out[id] = clampi(int(part.get_slice("=", 1)), within.x, within.y)
+	return CustomRules.checked(out)
+
+func _plans(of: String, from: int, to: int) -> void:
+	var gave := {}
+	var slowest := 0
+	var short := 0
+	for s in range(from, to + 1):
+		var c := _choices(of, s)
+		seed(s)
+		var f := Facility.new()
+		f.rules = CustomRules.rules(c)
+		var t := Time.get_ticks_usec()
+		f._make_room()
+		var took := (Time.get_ticks_usec() - t) / 1000
+		slowest = maxi(slowest, took)
+		gave[f.gave] = gave.get(f.gave, 0) + 1
+		short += 1 if f._short else 0
+		if f.gave > 2:
+			print("gave %d, without %d, %d ms: %s" % [f.gave, f._short, took, c])
+		f.free()
+	print("PLANS %s: steps given %s, %d with rooms missing, slowest %d ms" % [of, gave, short, slowest])
+
 func _say(f: Facility, s: int, tries: int, lay: int, all: int) -> void:
-	var w := f.crawl
+	var w := f.crawl if f.crawl else Crawlways.new()
 	var links := 0
 	for c: Vector2i in w.bore:
 		links += w.bore[c].size()
@@ -70,8 +120,8 @@ func _draw(f: Facility) -> void:
 			if f.room_of.has(c):
 				up = "." if f.room_of[c] < 0 else "abcdefghijklmno"[f.kind_at(c)]
 			if f.voids.has(c): up = "~"
-			var i: int = f.crawl.hatches.find_custom(func(h: CrawlHatch) -> bool: return f.cell_of(h.position) == c)
-			line += up + (str(i + 1) if i >= 0 else ("#" if f.crawl.bore.has(c) else " "))
+			var i: int = -1 if f.crawl == null else f.crawl.hatches.find_custom(func(h: CrawlHatch) -> bool: return f.cell_of(h.position) == c)
+			line += up + (str(i + 1) if i >= 0 else ("#" if f.crawl and f.crawl.bore.has(c) else " "))
 		print(line)
 
 func _sum(f: Facility) -> String:

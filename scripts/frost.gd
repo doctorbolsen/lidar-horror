@@ -21,11 +21,17 @@ var chill := 0.0 ## how much of it is on your own eyes
 var glare := 0.0
 
 ## Everything the gas reaches: the bay, and whole rooms or stretches of hall near it.
-static func reach(f: Facility) -> Dictionary:
+## `bay` is its place in Facility.rooms, or the first there is: a custom building can have
+## several, and only one of them bursts.
+static func reach(f: Facility, bay := -1) -> Dictionary:
+	if bay < 0:
+		bay = f.rooms.find_custom(func(r: Facility.Room) -> bool: return r.kind == Facility.Kind.COOLANT)
+		if bay < 0:
+			return {}
 	var out := {}
 	var edge: Array[Vector2i] = []
 	for c in f.cells:
-		if f.kind_at(c) == Facility.Kind.COOLANT:
+		if f.room_of[c] == bay:
 			out[c] = 0
 			edge.append(c)
 	for far in range(1, Tuning.COLD_REACH + 1):
@@ -58,7 +64,7 @@ static func vats(f: Facility) -> Array[Node3D]:
 	return out
 
 func _ready() -> void:
-	zone = reach(fac)
+	zone = reach(fac, fac.room_of[fac.cell_of(at)])
 	_wreck()
 	_blast()
 	for far in Tuning.COLD_REACH + 1:
