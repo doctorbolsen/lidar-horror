@@ -83,6 +83,18 @@ static func checked_presets(list: Array) -> Array:
 				out.append([called, checked(p[1])])
 	return out
 
+## A name for these choices that nobody has used: how big it is, and how fierce what is in it.
+static func propose(c: Dictionary, list: Array) -> String:
+	var called := SIZES[c.size].capitalize() + " " + TEMPERS[c.temper].to_lower()
+	if called.length() > PRESET_NAME:
+		called = TEMPERS[c.temper].capitalize()
+	var out := called
+	var n := 2
+	while list.any(func(p: Array) -> bool: return p[0] == out):
+		out = called.left(PRESET_NAME - 3).strip_edges() + " %d" % n
+		n += 1
+	return out
+
 ## Every choice there is, and nothing else, each within its limits. Never trust a file or
 ## another computer.
 static func checked(choices: Dictionary) -> Dictionary:

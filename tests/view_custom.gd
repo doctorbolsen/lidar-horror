@@ -5,25 +5,72 @@ static func run(t: Node) -> void:
 	var g: Game = t.g
 	await t.wait(3.0)
 	g.choose_custom(CustomRules.DEFAULTS)
-	g.custom_ui.open()
-	await t.snap("page")
-	g.custom_ui.set_value("size", 0)
-	g.custom_ui.set_value("offices", 0)
-	g.custom_ui.choice = 12
+	var u := g.custom_ui
+	for m: String in Game.Mode:
+		g.choose_mode(Game.Mode[m])
+		u.open()
+		await t.snap("page_" + m.to_lower())
+	g.choose_mode(Game.Mode.CONTRACTED)
+	g.choose_wants({valuables = true, contract = false, challenge = true})
+	u.set_value("size", 0)
+	u.set_value("offices", 0)
+	u.choice = 12
 	await t.snap("page_tiny")
-	g.custom_ui.load_level(3)
-	g.custom_ui.set_value("size", 5)
-	g.custom_ui.set_value("temper", 5)
-	g.custom_ui.choice = 8
+	u.choice = u.lines().find("contract")
+	await t.snap("page_wants")
+	u.load_level(3)
+	u.set_value("size", 5)
+	u.set_value("temper", 5)
+	u.choice = 8
 	await t.snap("page_vast")
-	g.custom_ui.close()
+	# Saving and loading
+	u.presets.open(PresetUI.Sheet.LOAD)
+	await t.snap("load_none")
+	u.presets.open(PresetUI.Sheet.SAVE)
+	await t.snap("save")
+	u.presets.save()
+	u.choice = u.lines().find("save")
+	await t.snap("page_saved")
+	for i in 5:
+		var c := CustomRules.like(i % 4)
+		c.size = i
+		c.temper = 5 - i
+		Settings.presets.append([["The Cellar", "WWWWWWWWWWWWWWWW", "Öland", "no way out", "x"][i], CustomRules.checked(c)])
+	u.presets.open(PresetUI.Sheet.LOAD)
+	u.presets.choice = 2
+	await t.snap("load_half")
+	u.presets.bin = true
+	await t.snap("load_bin")
+	u.presets._choose()
+	await t.snap("load_ask")
+	for i in 6:
+		Settings.presets.append(["Number %d" % i, CustomRules.DEFAULTS.duplicate()])
+	u.presets.open(PresetUI.Sheet.LOAD)
+	await t.snap("load_full")
+	u.presets._take(2)
+	await t.snap("page_wide_name")
+	u.set_value("doors", 0)
+	u.presets.open(PresetUI.Sheet.SAVE)
+	await t.snap("save_over")
+	u.presets.save()
+	await t.snap("save_ask")
+	u.presets.open(PresetUI.Sheet.SAVE)
+	u.presets.line.text = "One too many"
+	await t.snap("save_full")
+	Pad.active = true
+	await t.snap("save_pad")
+	Pad.active = false
+	u.close()
+	Settings.presets = []
 	g.state = Game.State.LOBBY
 	g.reach.way = Reach.Way.HOME
-	g.custom_ui.open()
+	u.open()
 	await t.snap("page_lobby")
 	g.reach.way = Reach.Way.NONE
-	g.custom_ui.close()
+	u.close()
 	g.state = Game.State.MENU
+	if "pages" in OS.get_cmdline_user_args(): # only those
+		return
 	for what: String in ["least", "most"]:
 		g.choose_custom(Stat._choices(what, 1))
 		g.level = Levels.CUSTOM

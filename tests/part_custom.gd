@@ -13,6 +13,9 @@ static func run(t: Node) -> void:
 	await _built(t)
 	await _played(t)
 	await _page(t)
+	await _played_from(t)
+	_kept(t)
+	await _presets(t)
 	t.g.choose_custom(CustomRules.DEFAULTS)
 	t.g.level = Levels.MEDIUM
 	t.g.mode = Game.Mode.ESCAPE
@@ -207,18 +210,22 @@ static func _page(t: Node) -> void:
 	var was: int = g.title.choice
 	u.open()
 	t.check(u.visible and g.title.covered() and Pad.mode() == Pad.Mode.MENU and u.same() == Levels.MEDIUM, "the page opens over the title")
-	for px: Vector2 in [Vector2(1280, 720), Vector2(1706, 720), Vector2(1280, 1600)]:
+	t.check(u.lines()[u.choice] == "play", "on PLAY, so that Enter is enough")
+	for px: Vector2 in [Vector2(1280, 720), Vector2(1706, 720), Vector2(1280, 1600), Vector2(1280, 721)]:
+		g.choose_mode(Game.Mode.CONTRACTED if px.y != 721 else Game.Mode.ESCAPE)
 		u.size = px
 		var on := u._sheet()
-		var ok := Rect2(Vector2.ZERO, px).encloses(on)
+		var ok := Rect2(Vector2.ZERO, px).grow(-Style.MARGIN).encloses(on)
 		for i in u.rows():
 			ok = ok and on.encloses(u._row(i))
 			for j in i:
 				ok = ok and not u._row(i).intersects(u._row(j))
-		t.check(ok, "it fits %d x %d" % [px.x, px.y])
+		t.check(ok, "it fits %d x %d (%d)" % [px.x, px.y, on.size.y])
 	u.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	await t.frames(2)
 	# By keyboard
+	t.press(KEY_DOWN)
+	t.check(u.choice == 0, "down from the bottom is the top")
 	t.press(KEY_DOWN)
 	t.press(KEY_RIGHT)
 	t.check(u.choice == 1 and g.custom.size == 3 and Settings.custom.size == 3 and u.same() == -1, "the arrows choose and change, and it is kept")
@@ -270,6 +277,7 @@ static func _page(t: Node) -> void:
 	t.check(not u.visible, "so does BACK")
 	# With a controller
 	u.open()
+	u.choice = 0
 	var pad := preload("res://tests/part_pad.gd")
 	pad.tap(t, JOY_BUTTON_DPAD_DOWN)
 	pad.tap(t, JOY_BUTTON_DPAD_LEFT)
@@ -297,3 +305,203 @@ static func _page(t: Node) -> void:
 	g._setup_told(0, Levels.CUSTOM, {}, {size = 99, panels = 3, x = 1})
 	t.check(g.custom.size == 5 and g.custom.panels == 3 and not g.custom.has("x"), "a guest takes over what the host chose, as far as it makes sense")
 	g.to_menu()
+
+## Starting from the page, with and without the objectives on it.
+static func _played_from(t: Node) -> void:
+	var g: Game = t.g
+	var u := g.custom_ui
+	var on := func() -> String: return u.lines()[u.choice]
+	g.choose_wants(Game.WANTS)
+	g.choose_custom(CustomRules.like(Levels.EASY))
+	g.choose_mode(Game.Mode.CONTRACTED)
+	g.title.open(Title.Sheet.LEVEL)
+	g.title.choice = Levels.CUSTOM
+	t.press(KEY_ENTER)
+	t.check(u.visible and on.call() == "play" and g.level == Levels.CUSTOM, "CUSTOM opens the page")
+	t.press(KEY_RIGHT)
+	t.press(KEY_RIGHT)
+	t.press(KEY_RIGHT)
+	t.check(on.call() == "back", "along the plates at the bottom")
+	t.press(KEY_RIGHT)
+	t.press(KEY_UP)
+	t.check(on.call() == "valuables", "above them are the objectives")
+	t.press(KEY_RIGHT)
+	t.press(KEY_ENTER)
+	t.check(on.call() == "contract" and g.wants == {valuables = true, contract = false, challenge = true} and Settings.wants == g.wants, "Enter throws the switch")
+	t.press(KEY_UP)
+	t.check(on.call() == "doors", "up again is the building")
+	t.press(KEY_DOWN)
+	t.press(KEY_DOWN)
+	t.check(on.call() == "play", "and back down")
+	await Style_.point(t, u._row(u.lines().find("contract")).get_center())
+	Style_.click(t)
+	t.check(g.wants.contract, "a click throws it too")
+	await Style_.point(t, u._row(u.lines().find("play")).get_center())
+	Style_.click(t)
+	await t.frames(2)
+	t.check(not u.visible and g.state == Game.State.BRIEF, "PLAY goes on to the contracts")
+	t.press(KEY_ESCAPE)
+	await t.frames(2)
+	t.check(g.state == Game.State.MENU and u.visible and g.title.sheet == Title.Sheet.LEVEL, "and Esc from there leads back to the page")
+	g.choose_mode(Game.Mode.ESCAPE)
+	u.open()
+	t.check(not u.lines().has("contract"), "without contracts there are no switches")
+	t.press(KEY_ENTER)
+	await t.frames(2)
+	t.check(g.state == Game.State.PLAY and g.level == Levels.CUSTOM and not u.visible and g.rules.has("custom"), "Enter, and you are in it")
+	g.to_menu()
+	await t.frames(2)
+	t.check(g.state == Game.State.MENU and not u.visible and g.title.sheet == Title.Sheet.MAIN, "leaving that is the title again")
+	g.state = Game.State.LOBBY
+	g.reach.way = Reach.Way.HOME
+	u.open()
+	t.check(on.call() == "", "in the lobby it opens at the top")
+	t.press(KEY_UP)
+	t.press(KEY_ENTER)
+	await t.frames(2)
+	t.check(g.state == Game.State.PLAY, "and PLAY there starts for everybody")
+	g.to_menu()
+
+## What is in a file may be anything.
+static func _kept(t: Node) -> void:
+	var junk: Array = [7, null, [], ["x"], ["x", 3], [4, {}], ["", {}], ["   ", {}], ["A\nB", {size = 99, panels = "no", bays = -5, evil = [1]}], ["AB", {}], ["W".repeat(9000), {wits = 1 << 62}], ["a", {}, 3]]
+	for i in 40:
+		junk.append(["n%d" % i, {}])
+	var got := CustomRules.checked_presets(junk)
+	t.check(got.size() == CustomRules.PRESETS and got[0][0] == "AB" and got[1][0].length() == CustomRules.PRESET_NAME and got.all(func(p: Array) -> bool: return CustomRules.checked(p[1]) == p[1] and p[1].size() == CustomRules.DEFAULTS.size()), "nonsense among the presets is dropped or put right")
+	var file := "user://test_presets.cfg"
+	Settings.presets = junk
+	Settings.save(file)
+	Settings.presets = []
+	Settings.load_file(file)
+	t.check(Settings.presets == got, "also on the way in from a file")
+	Settings.presets = got.slice(0, 2)
+	Settings.save(file)
+	Settings.presets = []
+	Settings.load_file(file)
+	t.check(Settings.presets == got.slice(0, 2), "and good ones come back as they were")
+	var f := ConfigFile.new()
+	f.load(file)
+	f.set_value("settings", "presets", "none")
+	f.save(file)
+	Settings.presets = []
+	Settings.load_file(file)
+	t.check(Settings.presets == [], "something that is no list is none")
+	DirAccess.remove_absolute(file)
+
+static func _presets(t: Node) -> void:
+	var g: Game = t.g
+	var u := g.custom_ui
+	var p := u.presets
+	var pad := preload("res://tests/part_pad.gd")
+	var pick := func(id: String) -> void:
+		u.choice = u.lines().find(id)
+		t.press(KEY_ENTER)
+	Settings.presets = []
+	g.choose_mode(Game.Mode.ESCAPE)
+	g.choose_custom(CustomRules.DEFAULTS)
+	u.open()
+	pick.call("load")
+	t.check(p.visible and p.choice == 0, "with nothing saved the list has only Back")
+	t.press(KEY_ENTER)
+	t.check(not p.visible and u.visible, "which leads to the page")
+	pick.call("save")
+	t.check(p.typing() and Pad.mode() == Pad.Mode.TYPING and p.line.text == "Medium hungry", "saving proposes a name")
+	p.line.text = ""
+	for l in "Den h":
+		_write(t, l)
+	t.check(p.line.text == "Den h" and g.state == Game.State.MENU and not g.address.visible, "which can be written over, and nothing else hears the letters")
+	t.press(KEY_ENTER)
+	t.check(not p.visible and u.visible and Settings.presets == [["Den h", CustomRules.DEFAULTS]] and u.kept() == 0, "Enter saves it")
+	u.set_value("size", 4)
+	t.check(Settings.presets[0][1].size == 2 and u.kept() == -1, "a change is not in it")
+	pick.call("save")
+	t.check(p.line.text == "Den h", "the one you are changing is proposed")
+	t.press(KEY_ENTER)
+	t.check(p.question != "" and not p.typing() and Settings.presets[0][1].size == 2, "it asks before it replaces one")
+	t.press(KEY_ENTER)
+	t.check(p.question == "" and p.typing() and Settings.presets[0][1].size == 2, "Enter alone keeps the old one")
+	t.press(KEY_ENTER)
+	t.press(KEY_LEFT)
+	t.press(KEY_ENTER)
+	t.check(not p.visible and Settings.presets.size() == 1 and Settings.presets[0][1].size == 4 and u.kept() == 0, "and the other answer replaces it")
+	pick.call("save")
+	t.press(KEY_ENTER)
+	t.check(not p.visible and Settings.presets.size() == 1, "the same once more needs no question")
+	# With a controller
+	u.load_level(Levels.EASY)
+	pick.call("save")
+	p.line.text = ""
+	pad.tap(t, JOY_BUTTON_DPAD_DOWN)
+	pad.tap(t, JOY_BUTTON_DPAD_RIGHT)
+	pad.tap(t, JOY_BUTTON_DPAD_DOWN)
+	pad.tap(t, JOY_BUTTON_Y)
+	pad.tap(t, JOY_BUTTON_DPAD_RIGHT)
+	pad.tap(t, JOY_BUTTON_X)
+	t.check(p.line.text == "Ab a", "a controller spells (%s)" % p.line.text)
+	pad.tap(t, JOY_BUTTON_A)
+	t.check(not p.visible and Settings.presets.size() == 2 and Settings.presets[1][0] == "Ab a", "and saves")
+	pick.call("load")
+	pad.tap(t, JOY_BUTTON_DPAD_UP)
+	pad.tap(t, JOY_BUTTON_A)
+	t.check(not p.visible and g.custom.size == 4 and u.kept() == 0 and u.lines()[u.choice] == "play", "loading one leads to PLAY")
+	pick.call("save")
+	pad.tap(t, JOY_BUTTON_B)
+	t.check(not p.visible and u.visible and g.state == Game.State.MENU, "B only leaves the name")
+	t.press(KEY_F5)
+	# Full
+	for i in CustomRules.PRESETS - 2:
+		Settings.presets.append(["N%d" % i, CustomRules.DEFAULTS.duplicate()])
+	pick.call("save")
+	p.line.text = "One more"
+	t.press(KEY_ENTER)
+	t.check(p.typing() and Settings.presets.size() == CustomRules.PRESETS and p.note()[1], "no more than there is room for, and it says so")
+	p.line.text = " "
+	t.press(KEY_ENTER)
+	t.check(p.typing() and p.note()[1], "nor one without a name")
+	t.press(KEY_ESCAPE)
+	t.check(not p.visible and u.visible, "Esc saves nothing")
+	pick.call("load")
+	for px: Vector2 in [Vector2(1280, 720), Vector2(1706, 720)]:
+		u.size = px
+		t.check(Rect2(Vector2.ZERO, px).grow(-Style.MARGIN).encloses(p._sheet()) and p._sheet().encloses(p.back_plate()) and p._sheet().encloses(p.bin_at(11)) and not p.line_at(11).intersects(p.back_plate()), "a full list fits %d x %d (%d)" % [px.x, px.y, p._sheet().size.y])
+	u.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await t.frames(2)
+	await Style_.point(t, p.bin_at(0).get_center())
+	Style_.click(t)
+	t.check("Den h" in p.question, "deleting asks too")
+	await Style_.point(t, p.answer_plate(false).get_center())
+	Style_.click(t)
+	t.check(Settings.presets.size() == CustomRules.PRESETS and p.visible and p.question == "", "Keep keeps it")
+	await Style_.point(t, p.bin_at(0).get_center())
+	Style_.click(t)
+	await Style_.point(t, p.answer_plate(true).get_center())
+	Style_.click(t)
+	t.check(Settings.presets.size() == CustomRules.PRESETS - 1 and Settings.presets[0][0] == "Ab a", "Delete deletes that one")
+	await Style_.point(t, p.line_at(0).get_center())
+	Style_.click(t)
+	t.check(not p.visible and g.custom == CustomRules.like(Levels.EASY) and u.kept() == 0, "a click loads one")
+	u.close()
+	# In the lobby
+	g.state = Game.State.LOBBY
+	g.reach.way = Reach.Way.HOME
+	u.open()
+	pick.call("load")
+	t.press(KEY_DOWN)
+	t.press(KEY_ENTER)
+	t.check(g.custom == CustomRules.DEFAULTS and g.state == Game.State.LOBBY and u.visible, "the host loads one in the lobby")
+	pick.call("save")
+	g.to_menu()
+	t.check(not u.visible and not p.typing(), "and it all goes when the lobby does")
+	var c := CustomRules.DEFAULTS.duplicate()
+	c.temper = 4
+	var names := [CustomRules.propose(c, []), CustomRules.propose(c, [["Relentless", {}]]), CustomRules.propose(CustomRules.DEFAULTS, [["Medium hungry", {}]])]
+	t.check(names == ["Relentless", "Relentless 2", "Medium hungry 2"], "every name it proposes is a new one that fits (%s)" % [names])
+	Settings.presets = []
+
+static func _write(t: Node, l: String) -> void:
+	var e := InputEventKey.new()
+	e.unicode = l.unicode_at(0)
+	e.keycode = OS.find_keycode_from_string(l.to_upper()) if l != " " else KEY_SPACE
+	e.pressed = true
+	t.get_viewport().push_input(e)
