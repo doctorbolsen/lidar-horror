@@ -473,9 +473,9 @@ static func _list(t) -> void:
 	t.check(not l.visible and g.state == Game.State.MENU, "B closes it")
 	t.press(KEY_F5)
 	l.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	# The title has seven plates now
+	# The title has eight plates now
 	g.title.sheet = Title.Sheet.MAIN
-	t.check(g.title._row(Title.ITEMS.size() - 1).end.y < g.title.size.y - Style.MARGIN - 20, "seven plates fit on the title")
+	t.check(g.title._row(Title.ITEMS.size() - 1).end.y < g.title.size.y - Style.MARGIN - 20, "all plates fit on the title")
 
 static func _mouse(t, at: Vector2, b := MOUSE_BUTTON_NONE) -> void:
 	var m := InputEventMouseMotion.new()

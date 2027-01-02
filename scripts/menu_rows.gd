@@ -41,6 +41,10 @@ static func row(on: CanvasItem, r: Rect2, text: String, chosen: bool, note := ""
 	if note != "" and note_x >= 0.0:
 		etched(on, r.position + Vector2(note_x, r.size.y / 2 + 6), note, 15, chosen)
 
+## A breaker at the end of a plate that `row` has drawn.
+static func switch(on: CanvasItem, r: Rect2, closed: bool, chosen: bool) -> void:
+	Style.breaker(on, Rect2(r.end.x - 84, r.position.y + 5, 76, r.size.y - 10), closed, chosen)
+
 ## What to write with on a plate.
 static func ink(chosen: bool) -> Color:
 	return WHITE if chosen else Color(0.03, 0.03, 0.03)

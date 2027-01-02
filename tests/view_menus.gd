@@ -7,9 +7,20 @@ static func run(t: Node) -> void:
 	g.title._out = 4
 	g.title._out_for = 1.0
 	await t.snap("m_title2")
+	g.title.open(Title.Sheet.MODE)
+	await t.snap("m_mode")
 	g.title.open(Title.Sheet.LEVEL)
 	Settings.best = {1: 754.0, 101: 1190.0}
 	await t.snap("m_level")
+	g.title.open(Title.Sheet.WANTS)
+	g.title.choice = 1
+	await t.snap("m_wants")
+	g.choose_level(Levels.CUSTOM)
+	g.title.open(Title.Sheet.WANTS)
+	await t.snap("m_wants_custom")
+	g.title.open(Title.Sheet.CUSTOM)
+	await t.snap("m_custom")
+	g.choose_level(Levels.MEDIUM)
 	g.title.open(Title.Sheet.TUTORIAL)
 	await t.snap("m_tutorial")
 	g.title.open(Title.Sheet.CO_OP)

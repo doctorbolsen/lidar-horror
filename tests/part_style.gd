@@ -19,7 +19,7 @@ static func run(t: Node) -> void:
 	t.check(o.page == OptionsUI.Page.OPTIONS, "a click on the very corner of OPTIONS opens them")
 	o.close()
 	# Its sheets
-	for way: Array in [["PLAY", Title.Sheet.LEVEL], ["TUTORIAL", Title.Sheet.TUTORIAL], ["CO-OP", Title.Sheet.CO_OP]]:
+	for way: Array in [["PLAY", Title.Sheet.MODE], ["TUTORIAL", Title.Sheet.TUTORIAL], ["CO-OP", Title.Sheet.CO_OP]]:
 		await plate(t, way[0])
 		t.check(g.title.sheet == way[1] and g.state == Game.State.MENU, "a click on %s opens its sheet" % way[0])
 		if way[1] == Title.Sheet.CO_OP:
